@@ -1,6 +1,6 @@
 import type {
   AnalysisResponse, DataMode, DemoResponse, ErrorEnvelope, EventOut,
-  IngestionResponse, NewsPage, SourceOut, StatusResponse,
+  ImpactGraph, IngestionResponse, NewsPage, SourceOut, StatusResponse,
 } from "./types";
 
 const API_ROOT = "/api/v1";
@@ -87,6 +87,8 @@ export const api = {
   demo: (signal?: AbortSignal) => request<DemoResponse>("/demo", { method: "POST", body: "{}", signal }),
   analyze: (id: string, signal?: AbortSignal) => request<EventOut>(`/news/${encodeURIComponent(id)}/analyze`, { method: "POST", signal }),
   event: (id: string, signal?: AbortSignal) => request<EventOut>(`/events/${encodeURIComponent(id)}`, { signal }),
+  impacts: (id: string, signal?: AbortSignal) => request<ImpactGraph>(`/events/${encodeURIComponent(id)}/impacts`, { signal }),
+  buildImpacts: (id: string, signal?: AbortSignal) => request<ImpactGraph>(`/events/${encodeURIComponent(id)}/impacts`, { method: "POST", signal }),
   analysis: (id: string, signal?: AbortSignal) => request<AnalysisResponse>(`/events/${encodeURIComponent(id)}/analysis`, { signal }),
 };
 

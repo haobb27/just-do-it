@@ -37,3 +37,32 @@
 2. M3：允许选择事件变化创建持久化假设分支，比较基线与覆写值，明确规则可推导的范围。
 3. M4：记录可判定命题、观察期限和判定依据，接入结果回收。证据不足时保留空概率，已有概率才计 Brier 分数。
 4. M5：整体验收本地启动与迁移，整理数据源授权及交付边界。真实模型仍需独立配置和授权。
+
+## 2026-11-22 · M2 事件影响关系
+
+### 服务和数据
+
+- 经监听端口、可执行文件及父进程核验后，重启 8000 服务。原 Qoder 共用会话随后退出，并带停前端和数据库。复用已正常关闭的原数据库目录及现有启动方式恢复三项本机服务。当前均监听 `127.0.0.1`，端口为 PostgreSQL 55432、FastAPI 8000、Next.js 3000。
+- 主库已升级至 `0003`，仅新增 `impact_details`、`impact_change_links`、`impact_parent_links`。先在测试库独立事务中按旧迁移恢复逻辑备份，再验证 `0003` 升级和降级。历史业务表逐行核对一致，仍有 31 条资讯、1 个自编事件和 2 条模型审计。
+- 模型上限为 0。实际浏览器首页已确认零限额提示和分析按钮禁用。只对历史自编事件新增整理好的关系记录，来源、事件、证据及模型审计的原始数据一致。
+
+### 关系数据与 API
+
+- 模型解析可在既有审计服务中接收 `impact_paths`。每条路径支持多个变化和多个上游影响。结构化影响对象必须对应事件中唯一的实体，路径统一检查引用范围、重复、缺失主体及循环。先完成校验，再与事件及审计状态一并提交。直接影响、间接影响都保留推断或假设类别。
+- `GET /api/v1/events/{id}/impacts` 返回变化和实体 ID、影响 ID、上游 ID、证据 UUID、方向、说明、推理、不确定性、生成时间和引擎版本。证据 UUID 由本事件中经过验证的原始引用索引映射，刷新后保持稳定。
+- `POST /api/v1/events/{id}/impacts` 使用已有分析整理旧事件。可通过共同引文定位候选起点，缺失主体或证据时标注限制。已有结果重复请求直接回读。历史分析缺少可核实的上游信息时保留现状，关系引擎不会从短文描述补出上游事件。
+- 事件详情使用列表展示起点、影响、后果和证据。每个变化具有可引用的 UUID 和页面锚点，后续 M3 可以从同一变化建立独立分支，M4 可以引用保存的影响和证据。
+
+### 文件清单
+
+- 后端业务与契约为 `backend/app/models.py`、`schemas.py`、`evidence.py`、`adapters/llm.py`、`services/analysis.py`、`services/impacts.py`、`api.py`。
+- 迁移和后端测试为 `backend/migrations/versions/0003_impact_graph.py` 与 `backend/tests/test_api.py`。
+- 前端和测试为 `frontend/components/event-view.tsx`、`impact-graph.tsx`、`frontend/lib/api.ts`、`types.ts`、`frontend/tests/impact-graph.test.tsx`。
+- 文档为 `README.md`、`docs/architecture.md`、`docs/development-log.md`、`docs/CODEX_HANDOFF_STATUS.md`。
+
+### 验收与下一步
+
+- 后端 500 项和前端 192 项均通过，Ruff、TypeScript 和两库的 Alembic check 通过。后端仍有 Starlette 和 feedparser 的原有弃用警告。
+- Chrome 验证本机首页、历史演示的一次整理与刷新，以及由独立测试库回读的四条影响、三层路径、两个起点、证据链接和刷新稳定性。三层路径使用明确标注的 Mock；本轮真实模型请求和外部浏览器请求均为 0。
+- 脱敏验收在 `.artifacts/codex-m2-20261122/`，同目录的 `private-pre-0003-logical-backup.json` 是仅供本机恢复的逻辑备份。
+- M3 接下来读取变化 UUID 和现有影响网络，建立不覆盖现实基线的假设分支。M4 的预测与结果收集仍排在 M3 之后。

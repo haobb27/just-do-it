@@ -153,6 +153,34 @@ class ImpactRelation(Identity, Base):
     evidence_indices: Mapped[list] = mapped_column(JSONB)
 
 
+class ImpactDetail(Base):
+    __tablename__ = "impact_details"
+    impact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("impact_relations.id", ondelete="CASCADE"), primary_key=True)
+    target_entity_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("entities.id"))
+    reasoning: Mapped[str] = mapped_column(Text)
+    uncertainties: Mapped[list] = mapped_column(JSONB)
+    analysis_version: Mapped[str] = mapped_column(String(40))
+    origin: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+impact_change_links = Table(
+    "impact_change_links",
+    Base.metadata,
+    Column("impact_id", ForeignKey("impact_details.impact_id", ondelete="CASCADE"), primary_key=True),
+    Column("change_id", ForeignKey("event_changes.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
+impact_parent_links = Table(
+    "impact_parent_links",
+    Base.metadata,
+    Column("impact_id", ForeignKey("impact_details.impact_id", ondelete="CASCADE"), primary_key=True),
+    Column("parent_id", ForeignKey("impact_details.impact_id", ondelete="CASCADE"), primary_key=True, index=True),
+    CheckConstraint("impact_id <> parent_id", name="ck_impact_no_self_parent"),
+)
+
+
 class Forecast(Identity, Base):
     __tablename__ = "forecasts"
     __table_args__ = (

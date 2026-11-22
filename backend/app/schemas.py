@@ -43,6 +43,25 @@ class ImpactInput(Claim):
     direction: Literal["positive", "negative", "mixed", "unknown"]
 
 
+class ImpactPath(StrictModel):
+    change_indices: References
+    parent_indices: References
+    reasoning: Text
+    uncertainties: Annotated[list[Text], Field(min_length=1, max_length=10)]
+
+    @model_validator(mode="after")
+    def valid_path_references(self):
+        if not self.change_indices and not self.parent_indices:
+            raise ValueError("An impact path requires a change or parent")
+        for refs in (self.change_indices, self.parent_indices):
+            if len(refs) != len(set(refs)):
+                raise ValueError("Duplicate path references")
+        return self
+
+
+ImpactPaths = Annotated[list[ImpactPath], Field(max_length=30)]
+
+
 class AnalysisOutput(StrictModel):
     summary: Text
     summary_kind: KnowledgeKind
@@ -51,6 +70,8 @@ class AnalysisOutput(StrictModel):
     evidence: Annotated[list[EvidenceInput], Field(min_length=1, max_length=20)]
     impacts: Annotated[list[ImpactInput], Field(max_length=30)]
     uncertainties: Annotated[list[Text], Field(min_length=1, max_length=20)]
+    # Structured paths are persisted separately from the original analysis response.
+    impact_paths: ImpactPaths | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def references_exist(self):
@@ -163,6 +184,52 @@ class AnalysisResponse(BaseModel):
     analysis: AnalysisOutput
     evidence: list[EvidenceOut]
     limitations: list[str]
+
+
+class ImpactChangeOut(BaseModel):
+    id: UUID
+    description: str
+    kind: KnowledgeKind
+    evidence_ids: list[UUID]
+
+
+class ImpactEntityOut(EntityInput):
+    id: UUID
+
+
+class ImpactEvidenceOut(EvidenceOut):
+    id: UUID
+    position: int
+
+
+class ImpactRelationOut(BaseModel):
+    id: UUID
+    target: str
+    target_entity_id: UUID | None
+    change_ids: list[UUID]
+    parent_ids: list[UUID]
+    level: Literal["direct", "indirect", "unlinked"]
+    description: str
+    reasoning: str
+    direction: Literal["positive", "negative", "mixed", "unknown"]
+    kind: Literal[KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION]
+    evidence_ids: list[UUID]
+    uncertainties: list[str]
+    origin: Literal["structured", "shared_evidence", "unlinked"]
+    analysis_version: str
+    created_at: datetime
+
+
+class ImpactGraphOut(BaseModel):
+    event_id: UUID
+    event_title: str
+    is_demo: bool
+    prompt_version: str
+    can_build: bool
+    changes: list[ImpactChangeOut]
+    entities: list[ImpactEntityOut]
+    evidence: list[ImpactEvidenceOut]
+    impacts: list[ImpactRelationOut]
 
 
 class DemoResponse(BaseModel):

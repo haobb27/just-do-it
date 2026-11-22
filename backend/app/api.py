@@ -16,6 +16,7 @@ from app.schemas import (
     DemoResponse,
     EventOut,
     EvidenceOut,
+    ImpactGraphOut,
     IngestionRequest,
     IngestionResponse,
     NewsOut,
@@ -25,6 +26,7 @@ from app.schemas import (
 )
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
+from app.services.impacts import build_existing_impacts, read_impact_graph
 from app.services.ingestion import ingest_source, select_sources
 
 router = APIRouter(prefix="/api/v1")
@@ -162,6 +164,20 @@ def analyze(news_id: UUID, request: Request, db: DB):
 @router.get("/events/{event_id}", response_model=EventOut)
 def event_detail(event_id: UUID, db: DB):
     return event_out(find_event(db, event_id))
+
+
+@router.get("/events/{event_id}/impacts", response_model=ImpactGraphOut)
+def event_impacts(event_id: UUID, db: DB):
+    return read_impact_graph(db, find_event(db, event_id))
+
+
+@router.post("/events/{event_id}/impacts", response_model=ImpactGraphOut)
+def build_event_impacts(event_id: UUID, db: DB):
+    event = find_event(db, event_id)
+    build_existing_impacts(db, event)
+    graph = read_impact_graph(db, event)
+    db.commit()
+    return graph
 
 
 @router.get("/events/{event_id}/analysis", response_model=AnalysisResponse)

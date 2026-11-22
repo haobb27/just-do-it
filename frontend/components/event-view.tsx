@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
 import type { AnalysisResponse, Claim, EntityInput, EventOut, ImpactInput } from "@/lib/types";
+import ImpactGraphPanel from "./impact-graph";
 import { DemoNotice, ErrorNotice, KindBadge, KindLegend, Loading, OriginalLink, SourceLabel } from "./ui";
 
 const entityLabels: Record<EntityInput["entity_type"], string> = {
@@ -34,6 +36,7 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
     {analysis ? <AnalysisContent response={analysis} /> : <div className="workspace-grid">
       <div className="event-main page-stack">
         <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{event.summary}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
+        <ImpactGraphPanel key={id} eventId={id} />
         <section className="card"><p className="eyebrow">原始资讯</p><h2>{event.news.title}</h2><div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} /></div><p className="body-copy">{event.news.summary || "来源未提供摘要，请阅读原文。"}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>打开原始资讯</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
       </div>
       <aside className="sidebar"><GenerationInfo info={event} /><section className="card"><h2>信息类别</h2><KindLegend /></section></aside>
@@ -58,6 +61,13 @@ function ClaimContent({ claim, evidenceCount }: { claim: Claim; evidenceCount: n
 
 export function AnalysisContent({ response }: { response: AnalysisResponse }) {
   const { analysis } = response;
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!/^#evidence-\d+$/.test(hash)) return;
+    const evidence = document.getElementById(hash.slice(1));
+    evidence?.scrollIntoView({ block: "start" });
+    evidence?.focus({ preventScroll: true });
+  }, [response.event_id]);
   return <>
     {response.is_demo && <p className="notice notice-demo">以下分析为自编演示结构，非模型输出。</p>}
     <div className="notice"><strong>先区分表述，再核对证据</strong><p>本阶段只有单条资讯摘要，不具备独立核实条件，因此不会自动标为事实。官方声明仍未经独立核验。以下仅分析现有材料，不提供预测。</p></div>

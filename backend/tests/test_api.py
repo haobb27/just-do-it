@@ -522,3 +522,137 @@ def test_failed_analysis_creates_no_event_or_partial_graph(
     assert db_session.scalar(select(Event).where(Event.news_item_id == news.id)) is None
     detail = client.get(f"/api/v1/news/{news.id}")
     assert detail.status_code == 200 and detail.json()["event_id"] is None
+
+
+
+def graph_response(source, analysis_output, model_response):
+    payload = json.loads(model_response(source, analysis_output))
+    payload["changes"].append(dict(payload["changes"][0], kind="inference", description="测试：评测工作可能调整。"))
+    tool, lab = analysis_output.entities[1].name, analysis_output.entities[0].name
+    payload["impacts"] = [
+        {"target": tool, "description": "工具可能降低测试成本。", "kind": "inference", "direction": "positive", "evidence_indices": [0]},
+        {"target": tool, "description": "新流程可能增加迁移工作。", "kind": "inference", "direction": "negative", "evidence_indices": [0]},
+        {"target": lab, "description": "假如采用增加，实验室可能需要扩大支持。", "kind": "assumption", "direction": "mixed", "evidence_indices": []},
+        {"target": lab, "description": "若扩大支持，发布节奏可能改变。", "kind": "inference", "direction": "unknown", "evidence_indices": []},
+    ]
+    payload["impact_paths"] = [
+        {"change_indices": changes, "parent_indices": parents, "reasoning": reasoning, "uncertainties": ["仅为固定测试替身。"]}
+        for changes, parents, reasoning in [
+            ([0, 1], [], "若工具开放，可复用评测功能。"),
+            ([0], [], "既有流程可能需要兼容新工具。"),
+            ([], [0, 1], "只有在实际采用增加时，才可能需要扩大支持。"),
+            ([], [2], "支持工时可能与发布排期竞争。"),
+        ]
+    ]
+    return payload
+
+
+def test_m2_impact_graph_round_trip(client, db_session, news, analysis_output, settings, install_model, model_response):
+    def handler(request):
+        source = json.loads(json.loads(request.content)["messages"][1]["content"])
+        return completion(json.dumps(graph_response(source, analysis_output, model_response)))
+
+    requests = install_model(handler)
+    result = client.post(f"/api/v1/news/{news.id}/analyze")
+    assert result.status_code == 200, result.text
+    event = result.json()
+    url = f"/api/v1/events/{event['id']}/impacts"
+    settings.llm_max_calls = 0
+    first = client.get(url)
+    assert first.status_code == 200, first.text
+    graph = first.json()
+    assert graph["event_id"] == event["id"] and graph["can_build"] is False
+    assert len(graph["changes"]) == 2 and len(graph["entities"]) == 2
+    impacts = {item["description"]: item for item in graph["impacts"]}
+    assert len(impacts) == 4
+    one, two, third, fourth = [impacts[description] for description in (
+        "工具可能降低测试成本。", "新流程可能增加迁移工作。", "假如采用增加，实验室可能需要扩大支持。", "若扩大支持，发布节奏可能改变。",
+    )]
+    assert one["level"] == two["level"] == "direct" and not one["parent_ids"]
+    assert one["target_entity_id"] == two["target_entity_id"]
+    assert set(one["change_ids"]) == set(third["change_ids"]) == set(fourth["change_ids"]) == {item["id"] for item in graph["changes"]}
+    assert len(two["change_ids"]) == 1
+    assert third["level"] == fourth["level"] == "indirect"
+    assert set(third["parent_ids"]) == {one["id"], two["id"]}
+    assert fourth["parent_ids"] == [third["id"]]
+    assert fourth["kind"] == "inference" and fourth["evidence_ids"] == []
+    assert any("上游关系" in note for note in fourth["uncertainties"])
+    assert any("没有可定位" in note for note in fourth["uncertainties"])
+    assert one["evidence_ids"] == [graph["evidence"][0]["id"]]
+    assert graph["evidence"][0]["url"] == news.url
+    assert one["analysis_version"] == "event-impact-v1" and one["created_at"]
+    db_session.expire_all()
+    assert client.get(url).json() == graph
+    assert client.post(url).json() == graph
+    assert len(requests) == 1
+    assert "impact_paths" not in client.get(f"/api/v1/events/{event['id']}/analysis").json()["analysis"]
+
+
+@pytest.mark.parametrize(("fault", "code"), [
+    ("evidence", "LLM_INVALID_OUTPUT"),
+    ("change", "IMPACT_GRAPH_INVALID_REFERENCE"),
+    ("parent", "IMPACT_GRAPH_INVALID_REFERENCE"),
+    ("cycle", "IMPACT_GRAPH_CYCLE"),
+    ("self", "IMPACT_GRAPH_CYCLE"),
+    ("duplicate", "IMPACT_GRAPH_DUPLICATE"),
+    ("missing_entity", "IMPACT_GRAPH_TARGET_NOT_FOUND"),
+    ("ambiguous_entity", "IMPACT_GRAPH_TARGET_NOT_FOUND"),
+])
+def test_m2_invalid_graph_rolls_back(client, db_session, news, analysis_output, install_model, model_response, fault, code):
+    from app.models import ImpactDetail, ModelCall
+
+    def handler(request):
+        source = json.loads(json.loads(request.content)["messages"][1]["content"])
+        payload = graph_response(source, analysis_output, model_response)
+        if fault == "evidence":
+            payload["impacts"][0]["evidence_indices"] = [19]
+        elif fault == "change":
+            payload["impact_paths"][0]["change_indices"] = [19]
+        elif fault == "parent":
+            payload["impact_paths"][0]["parent_indices"] = [19]
+        elif fault == "cycle":
+            payload["impact_paths"][0]["parent_indices"] = [3]
+        elif fault == "self":
+            payload["impact_paths"][0]["parent_indices"] = [0]
+        elif fault == "duplicate":
+            payload["impacts"][1] = dict(payload["impacts"][0])
+        elif fault == "missing_entity":
+            payload["impacts"][0]["target"] = "缺失主体（测试替身）"
+        else:
+            payload["entities"].append({"name": payload["impacts"][0]["target"], "entity_type": "other"})
+        return completion(json.dumps(payload))
+
+    models = (Event, Entity, EventChange, Evidence, ImpactRelation, ImpactDetail)
+    before = {model: count_rows(db_session, model) for model in models}
+    requests = install_model(handler)
+    response = client.post(f"/api/v1/news/{news.id}/analyze")
+    assert_error(response, 502, code)
+    assert len(requests) == 1
+    assert {model: count_rows(db_session, model) for model in models} == before
+    call = db_session.scalar(select(ModelCall).where(ModelCall.news_item_id == news.id))
+    assert call.status == "failed" and call.error_code == code
+
+
+def test_m2_legacy_build_with_zero_budget(client, db_session, news, analysis_output, settings, install_model, model_response, monkeypatch):
+    from app.models import ModelCall
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.services.analysis.save_impact_graph", lambda *args: None)
+        requests = install_model(lambda request: completion(model_response(
+            json.loads(json.loads(request.content)["messages"][1]["content"]), analysis_output,
+        )))
+        result = client.post(f"/api/v1/news/{news.id}/analyze")
+    assert result.status_code == 200
+    url = f"/api/v1/events/{result.json()['id']}/impacts"
+    settings.llm_max_calls = 0
+    assert client.get(url).json()["can_build"] is True
+    before = count_rows(db_session, ModelCall)
+    reply = client.post(url)
+    assert reply.status_code == 200, reply.text
+    graph = reply.json()
+    impact = graph["impacts"][0]
+    assert impact["origin"] == "shared_evidence" and impact["level"] == "direct"
+    assert impact["change_ids"] == [graph["changes"][0]["id"]]
+    assert impact["target_entity_id"] is None and any("未能唯一识别" in note for note in impact["uncertainties"])
+    assert client.post(url).json() == graph and client.get(url).json() == graph
+    assert len(requests) == 1 and count_rows(db_session, ModelCall) == before

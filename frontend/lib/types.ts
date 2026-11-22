@@ -123,6 +123,30 @@ export interface AnalysisResponse {
   limitations: string[];
 }
 
+export interface ImpactGraph {
+  event_id: string;
+  event_title: string;
+  is_demo: boolean;
+  prompt_version: string;
+  can_build: boolean;
+  changes: { id: string; description: string; kind: KnowledgeKind; evidence_ids: string[] }[];
+  entities: (EntityInput & { id: string })[];
+  evidence: (EvidenceOut & { id: string; position: number })[];
+  impacts: (Omit<ImpactInput, "evidence_indices"> & {
+    id: string;
+    target_entity_id: string | null;
+    change_ids: string[];
+    parent_ids: string[];
+    level: "direct" | "indirect" | "unlinked";
+    reasoning: string;
+    evidence_ids: string[];
+    uncertainties: string[];
+    origin: "structured" | "shared_evidence" | "unlinked";
+    analysis_version: string;
+    created_at: string;
+  })[];
+}
+
 export interface DemoResponse {
   news_id: string;
   event_id: string;

@@ -1,6 +1,6 @@
 # FutureLens
 
-海外 AI 行业资讯 → 可追溯的结构化事件分析。本交付为 **V1 第一阶段**，不是新闻聚合成品，也未实现预测或假设推演引擎。真实抓取 RSS 元数据，区分官方声明、推断与假设；没有授权模型时明确报错，不伪造模型输出。
+海外 AI 行业资讯 → 可追溯的结构化事件分析。本交付为 **V1 M2**，不是新闻聚合成品，也未实现预测或假设推演引擎。真实抓取 RSS 元数据，区分官方声明、推断与假设；没有授权模型时明确报错，不伪造模型输出。
 
 技术栈：Next.js 16 / React / TypeScript / Tailwind CSS 4；Python 3.12+ / FastAPI / Pydantic / SQLAlchemy；PostgreSQL / Alembic；pytest / Vitest。依赖由 `backend/uv.lock` 和 `frontend/package-lock.json` 锁定。
 
@@ -10,11 +10,12 @@
 - OpenAI News、Hugging Face Blog 的真实 RSS 请求、有限摘要、发布时间/获取时间/来源/原文链接、去重与逐源失败记录。
 - 可替换数据源与模型适配层：官方 Qoder Agent SDK（需显式独立授权）及 OpenAI-compatible HTTP。
 - 严格结构验证、引用出处校验、认知类别校验、事务存储、输入快照/哈希/提示词版本、重复请求复用。
+- 事件变化、受影响主体、直接和间接影响、证据及不确定性的关系列表。历史已存事件可离线整理，未来可从变化或影响 UUID 继续推演。
 - 资讯列表、事件详情、结构化分析三个页面；加载/空态/错误、来源与数据类型筛选、分页。
 - 自编演示资料必须主动加载，始终显示“非实时、非模型”；真实来源失败不会自动切换演示。
 - 迁移、OpenAPI、统一错误响应、请求编号与无密钥日志、后端及前端测试。
 
-2026-11-22 Codex 接管及 M1 离线验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
+2026-11-22 Codex 接管、M1 收尾及 M2 验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
 
 实际执行结果和未验证事项见 [验收记录](docs/verification.md)，设计见 [架构](docs/architecture.md)，过程见 [开发记录](docs/development-log.md)。
 
@@ -251,6 +252,8 @@ COMMIT;
 | GET /api/v1/news/{id} | 路径 UUID | NewsOut，含 event_id 或 null |
 | POST /api/v1/news/{id}/analyze | 手动单条，路径 UUID，无需 body | EventOut；已有成功结果即使 cap=0 仍复用；新调用本地累计上限 429 LLM_CALL_LIMIT_REACHED、模型未配置 503、无效输出 502、进行中/遗留 running 409 |
 | GET /api/v1/events/{id} | 路径 UUID | EventOut、原始资讯 |
+| GET /api/v1/events/{id}/impacts | 路径 UUID | 变化、实体、原始证据与影响路径的稳定 ID 和关系 |
+| POST /api/v1/events/{id}/impacts | 路径 UUID，无需正文 | 从保存分析离线整理关系，重复整理回读已有结果 |
 | GET /api/v1/events/{id}/analysis | 路径 UUID | analysis、带核实状态的 evidence、模型信息、limitations |
 | POST /api/v1/demo | 无需 body | news_id、event_id、明确演示说明 |
 

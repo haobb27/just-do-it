@@ -12,6 +12,7 @@ from app.schemas import (
     Claim,
     EntityInput,
     ImpactInput,
+    ImpactPaths,
     KnowledgeKind,
     StrictModel,
     Text,
@@ -31,6 +32,7 @@ class ModelAnalysisOutput(StrictModel):
     changes: Annotated[list[Claim], Field(min_length=1, max_length=30)]
     evidence: Annotated[list[ModelEvidenceReference], Field(min_length=1, max_length=20)]
     impacts: Annotated[list[ImpactInput], Field(max_length=30)]
+    impact_paths: ImpactPaths | None = None
     uncertainties: Annotated[list[Text], Field(min_length=1, max_length=20)]
 
 
@@ -91,7 +93,7 @@ def model_source(source: dict) -> dict:
 
 def _schema_diagnostic(exc: ValidationError, source: dict):
     issue = exc.errors(include_url=False, include_context=False, include_input=False)[0]
-    allowed = set(ModelAnalysisOutput.model_fields) | {"evidence_id", "quote", "url", "description", "kind", "evidence_indices", "target", "direction", "name", "entity_type"}
+    allowed = set(ModelAnalysisOutput.model_fields) | {"evidence_id", "quote", "url", "description", "kind", "evidence_indices", "change_indices", "parent_indices", "reasoning", "target", "direction", "name", "entity_type"}
     path = "$"
     for part in issue["loc"]:
         if type(part) is int:

@@ -14,6 +14,7 @@ from app.errors import AppError
 from app.evidence import evidence_candidates, validate_official_support, validation_failure
 from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, ModelCall, NewsItem, utcnow
 from app.schemas import AnalysisOutput, KnowledgeKind
+from app.services.impacts import save_impact_graph
 
 
 def source_snapshot(news: NewsItem) -> dict:
@@ -96,8 +97,8 @@ def persist_event(
         )
         if entity not in event.entities:
             event.entities.append(entity)
-    for change in output.changes:
-        db.add(EventChange(event_id=event.id, **change.model_dump(mode="json")))
+    changes = [EventChange(event_id=event.id, **change.model_dump(mode="json")) for change in output.changes]
+    db.add_all(changes)
     for position, evidence in enumerate(output.evidence):
         db.add(
             Evidence(
@@ -109,9 +110,10 @@ def persist_event(
                 verification_status="demo" if demo else "unverified",
             )
         )
-    for impact in output.impacts:
-        db.add(ImpactRelation(event_id=event.id, **impact.model_dump(mode="json")))
+    impacts = [ImpactRelation(event_id=event.id, **impact.model_dump(mode="json")) for impact in output.impacts]
+    db.add_all(impacts)
     db.flush()
+    save_impact_graph(db, event, changes, impacts, output.impact_paths, output.uncertainties)
     return event
 
 

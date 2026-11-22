@@ -1,0 +1,94 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import type { ImpactGraph, ImpactInput } from "@/lib/types";
+import { useResource } from "@/lib/use-resource";
+import { ErrorNotice, KindBadge, Loading, OriginalLink } from "./ui";
+
+const directions: Record<ImpactInput["direction"], string> = {
+  positive: "正向", negative: "负向", mixed: "混合", unknown: "方向不明",
+};
+const levels = { direct: "直接影响", indirect: "间接推断", unlinked: "起点待补" } as const;
+
+export default function ImpactGraphPanel({ eventId }: { eventId: string }) {
+  const graph = useResource(`impacts:${eventId}`, (signal) => api.impacts(eventId, signal));
+  const active = useRef<AbortController | null>(null);
+  const [building, setBuilding] = useState(false);
+  const [buildError, setBuildError] = useState<unknown>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function build() {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBuilding(true);
+    setBuildError(null);
+    try {
+      await api.buildImpacts(eventId, controller.signal);
+      if (!controller.signal.aborted) graph.reload();
+    } catch (error) {
+      if (!controller.signal.aborted) setBuildError(error);
+    } finally {
+      active.current = null;
+      if (!controller.signal.aborted) setBuilding(false);
+    }
+  }
+
+  return <section className="card" aria-labelledby="impacts-heading">
+    <h2 id="impacts-heading">事件影响关系</h2>
+    {graph.loading ? <Loading text="正在加载影响关系…" /> : graph.error || !graph.data ?
+      <ErrorNotice title="无法读取影响关系" error={graph.error} retry={graph.reload} /> : <>
+        {graph.data.can_build && <div className="notice">
+          <p>可用已保存的分析整理影响关系。整理过程无需调用模型。</p>
+          <button className="button" disabled={building} onClick={build}>{building ? "正在整理…" : "整理影响关系"}</button>
+          {!!buildError && <ErrorNotice title="整理影响关系失败" error={buildError} retry={build} />}
+        </div>}
+        <ImpactGraphContent graph={graph.data} />
+      </>}
+  </section>;
+}
+
+export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
+  const analysisPath = `/events/${encodeURIComponent(graph.event_id)}/analysis`;
+  const evidence = new Map(graph.evidence.map((item) => [item.id, item]));
+  const changeIndex = new Map(graph.changes.map((item, index) => [item.id, index + 1]));
+  const impactIndex = new Map(graph.impacts.map((item, index) => [item.id, index + 1]));
+  const entityById = new Map(graph.entities.map((item) => [item.id, item.name]));
+
+  function citations(ids: string[]) {
+    return <div className="citation-links">{ids.map((id) => {
+      const item = evidence.get(id);
+      return item ? <span className="item-meta" key={id}>
+        <Link className="text-link" href={`${analysisPath}#evidence-${item.position + 1}`}>引用 [{item.position + 1}]</Link>
+        <OriginalLink url={item.url}>原始来源</OriginalLink>
+      </span> : null;
+    })}</div>;
+  }
+
+  return <>
+    <h3>关键变化</h3>
+    {graph.changes.length ? <ol className="claim-list">{graph.changes.map((change) =>
+      <li id={`change-${change.id}`} key={change.id} tabIndex={-1}>
+        <KindBadge kind={change.kind} /><p className="body-copy">{change.description}</p>
+        {citations(change.evidence_ids)}
+      </li>,
+    )}</ol> : <p className="muted">当前事件没有已保存的关键变化。</p>}
+    <h3>可能后果</h3>
+    {graph.impacts.length ? <ol className="claim-list">{graph.impacts.map((impact) =>
+      <li id={`impact-${impact.id}`} key={impact.id} tabIndex={-1}>
+        <div className="section-heading"><h4>{impact.target_entity_id ? entityById.get(impact.target_entity_id) ?? impact.target : impact.target}</h4><KindBadge kind={impact.kind} /></div>
+        <p className="small muted">{levels[impact.level]} · {directions[impact.direction]}</p>
+        <div className="citation-links">
+          {impact.change_ids.map((id) => <a className="text-link" href={`#change-${id}`} key={id}>变化 {changeIndex.get(id)}</a>)}
+          {impact.parent_ids.map((id) => <a className="text-link" href={`#impact-${id}`} key={id}>上游影响 {impactIndex.get(id)}</a>)}
+        </div>
+        <p className="body-copy">{impact.description}</p>
+        <p className="small">推理依据 · {impact.reasoning}</p>
+        {citations(impact.evidence_ids)}
+        <ul className="plain-list small muted">{impact.uncertainties.map((note) => <li key={note}>{note}</li>)}</ul>
+      </li>,
+    )}</ol> : !graph.can_build && <p className="muted">目前没有已保存的影响关系。</p>}
+  </>;
+}
