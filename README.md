@@ -1,15 +1,15 @@
 # FutureLens
 
-FutureLens **V1.2** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系、假设推演和可验证预测。预测支持历史基准频率、版本快照、人工结果核验和留出回测。
+FutureLens **V1.3** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系、假设推演和可验证预测。预测支持历史基准频率、版本快照、人工结果核验和留出回测。
 
-V1.2 通过 GOV.UK Search 接入英国科学、创新与技术部的 AI 公告元数据，并在「历史验证」展示 vLLM 官方发布档案的留出回测。本机模型调用上限继续为 0，抓取的真实资讯可阅读和追溯到原文，仍需授权的运行时模型才能生成新的结构分析。来源条款、历史样本口径、复现步骤和实测结果见 [V1.2 数据验收](docs/V12_DATA_VALIDATION.md)。
+V1.3 的 Windows 本机 Demo 使用真实官方资讯、自编业务演示和官方档案回测。Google Gen AI Python SDK 与 Hugging Face Transformers 的正式发布可逐条追溯，历史验证可切换 vLLM 和 Transformers 两个独立数据集。模型调用上限为 0，真实资讯的自动事件分析待单独授权验收。启动、完整演示、数据条款、测试和风险见 [V1 Demo 交付指南](docs/V1_DEMO_DELIVERY.md)。
 
 技术栈：Next.js 16 / React / TypeScript / Tailwind CSS 4；Python 3.12+ / FastAPI / Pydantic / SQLAlchemy；PostgreSQL / Alembic；pytest / Vitest。依赖由 `backend/uv.lock` 和 `frontend/package-lock.json` 锁定。
 
 ## 已实现范围
 
 - 11 类领域对象及 Event–Entity 关联表，跨领域可扩展，V1 API 仅开放 AI。
-- OpenAI News、Hugging Face Blog 的真实 RSS 请求、有限摘要、发布时间/获取时间/来源/原文链接、去重与逐源失败记录。
+- OpenAI News、GOV.UK / DSIT 和两家官方 GitHub 发布机构的真实元数据。保留来源、发布时间、获取时间、原文和逐源健康状态。Hugging Face 博客连接超时由同机构的正式版本发布源补足，GDELT 作为可选的第三方索引。
 - 可替换数据源与模型适配层：官方 Qoder Agent SDK（需显式独立授权）及 OpenAI-compatible HTTP。
 - 严格结构验证、引用出处校验、认知类别校验、事务存储、输入快照/哈希/提示词版本、重复请求复用。
 - 事件变化、受影响主体、直接和间接影响、证据及不确定性的关系列表。历史已存事件可离线整理，未来可从变化或影响 UUID 继续推演。

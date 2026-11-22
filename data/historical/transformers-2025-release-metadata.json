@@ -1,0 +1,272 @@
+{
+  "protocol": "transformers-stable-30d-2025-v1",
+  "collected_at": "2026-11-22T14:05:58.975090+00:00",
+  "origin": "https://api.github.com/repos/huggingface/transformers/releases",
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://api.github.com/repos/huggingface/transformers/releases?per_page=100&page=1",
+      "http": 200,
+      "records": 100,
+      "rate_remaining": "58"
+    },
+    {
+      "page": 2,
+      "url": "https://api.github.com/repos/huggingface/transformers/releases?per_page=100&page=2",
+      "http": 200,
+      "records": 100,
+      "rate_remaining": "57"
+    },
+    {
+      "page": 3,
+      "url": "https://api.github.com/repos/huggingface/transformers/releases?per_page=100&page=3",
+      "http": 200,
+      "records": 84,
+      "rate_remaining": "56"
+    }
+  ],
+  "stable_releases": [
+    {
+      "id": 192468291,
+      "tag_name": "v4.48.0",
+      "published_at": "2025-01-10T12:14:21Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.48.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/192468291"
+    },
+    {
+      "id": 195686632,
+      "tag_name": "v4.48.1",
+      "published_at": "2025-01-20T16:36:05Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.48.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/195686632"
+    },
+    {
+      "id": 197633898,
+      "tag_name": "v4.48.2",
+      "published_at": "2025-01-30T19:52:27Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.48.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/197633898"
+    },
+    {
+      "id": 199014911,
+      "tag_name": "v4.48.3",
+      "published_at": "2025-02-07T10:10:54Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.48.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/199014911"
+    },
+    {
+      "id": 200084353,
+      "tag_name": "v4.49.0",
+      "published_at": "2025-02-17T15:19:57Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.49.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/200084353"
+    },
+    {
+      "id": 206907189,
+      "tag_name": "v4.50.0",
+      "published_at": "2025-03-21T13:40:28Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.50.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/206907189"
+    },
+    {
+      "id": 208133724,
+      "tag_name": "v4.50.1",
+      "published_at": "2025-03-25T14:34:24Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.50.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/208133724"
+    },
+    {
+      "id": 208611002,
+      "tag_name": "v4.50.2",
+      "published_at": "2025-03-27T09:08:09Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.50.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/208611002"
+    },
+    {
+      "id": 209024430,
+      "tag_name": "v4.50.3",
+      "published_at": "2025-03-28T18:21:03Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.50.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/209024430"
+    },
+    {
+      "id": 210114216,
+      "tag_name": "v4.51.0",
+      "published_at": "2025-04-05T20:07:09Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.51.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/210114216"
+    },
+    {
+      "id": 210959858,
+      "tag_name": "v4.51.1",
+      "published_at": "2025-04-08T09:23:42Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.51.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/210959858"
+    },
+    {
+      "id": 211611610,
+      "tag_name": "v4.51.2",
+      "published_at": "2025-04-10T16:00:16Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.51.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/211611610"
+    },
+    {
+      "id": 212255000,
+      "tag_name": "v4.51.3",
+      "published_at": "2025-04-14T15:51:52Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.51.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/212255000"
+    },
+    {
+      "id": 219433059,
+      "tag_name": "v4.52.1",
+      "published_at": "2025-05-20T16:32:38Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.52.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/219433059"
+    },
+    {
+      "id": 220072528,
+      "tag_name": "v4.52.2",
+      "published_at": "2025-05-21T13:47:03Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.52.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/220072528"
+    },
+    {
+      "id": 220399008,
+      "tag_name": "v4.52.3",
+      "published_at": "2025-05-22T14:40:55Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.52.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/220399008"
+    },
+    {
+      "id": 222027265,
+      "tag_name": "v4.52.4",
+      "published_at": "2025-05-30T09:18:50Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.52.4",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/222027265"
+    },
+    {
+      "id": 227947456,
+      "tag_name": "v4.53.0",
+      "published_at": "2025-06-26T16:07:22Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.53.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/227947456"
+    },
+    {
+      "id": 229961618,
+      "tag_name": "v4.53.1",
+      "published_at": "2025-07-04T08:29:22Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.53.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/229961618"
+    },
+    {
+      "id": 231749392,
+      "tag_name": "v4.53.2",
+      "published_at": "2025-07-11T12:39:25Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.53.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/231749392"
+    },
+    {
+      "id": 234142782,
+      "tag_name": "v4.53.3",
+      "published_at": "2025-07-22T07:30:59Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.53.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/234142782"
+    },
+    {
+      "id": 234818729,
+      "tag_name": "v4.54.0",
+      "published_at": "2025-07-25T18:58:35Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.54.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/234818729"
+    },
+    {
+      "id": 237648933,
+      "tag_name": "v4.55.0",
+      "published_at": "2025-08-05T16:11:32Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.55.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/237648933"
+    },
+    {
+      "id": 239596574,
+      "tag_name": "v4.55.1",
+      "published_at": "2025-08-13T08:57:53Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.55.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/239596574"
+    },
+    {
+      "id": 239773185,
+      "tag_name": "v4.55.2",
+      "published_at": "2025-08-13T18:25:51Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.55.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/239773185"
+    },
+    {
+      "id": 241447746,
+      "tag_name": "v4.55.3",
+      "published_at": "2025-08-21T09:45:11Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.55.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/241447746"
+    },
+    {
+      "id": 241875288,
+      "tag_name": "v4.55.4",
+      "published_at": "2025-08-22T15:18:46Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.55.4",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/241875288"
+    },
+    {
+      "id": 243094468,
+      "tag_name": "v4.56.0",
+      "published_at": "2025-08-29T18:24:00Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.56.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/243094468"
+    },
+    {
+      "id": 244911108,
+      "tag_name": "v4.56.1",
+      "published_at": "2025-09-04T20:47:27Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.56.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/244911108"
+    },
+    {
+      "id": 247897629,
+      "tag_name": "v4.56.2",
+      "published_at": "2025-09-17T09:13:17Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.56.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/247897629"
+    },
+    {
+      "id": 251936992,
+      "tag_name": "v4.57.0",
+      "published_at": "2025-10-03T17:04:51Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.57.0",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/251936992"
+    },
+    {
+      "id": 254417148,
+      "tag_name": "v4.57.1",
+      "published_at": "2025-10-14T15:39:34Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.57.1",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/254417148"
+    },
+    {
+      "id": 264765393,
+      "tag_name": "v4.57.2",
+      "published_at": "2025-11-24T17:54:34Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.57.2",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/264765393"
+    },
+    {
+      "id": 265176796,
+      "tag_name": "v4.57.3",
+      "published_at": "2025-11-25T15:51:36Z",
+      "html_url": "https://github.com/huggingface/transformers/releases/tag/v4.57.3",
+      "url": "https://api.github.com/repos/huggingface/transformers/releases/265176796"
+    }
+  ],
+  "verified_link": {
+    "url": "https://github.com/huggingface/transformers/releases/tag/v4.48.0",
+    "http": 200
+  }
+}

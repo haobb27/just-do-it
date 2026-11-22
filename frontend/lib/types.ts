@@ -17,6 +17,7 @@ export interface SourceOut {
   license_url?: string | null;
   enabled: boolean;
   last_fetched_at: string | null;
+  next_fetch_at?: string | null;
   last_status: string | null;
   last_error: string | null;
 }
@@ -51,7 +52,8 @@ export interface NewsPage {
 export interface IngestionResult {
   source_id: string;
   source_name: string;
-  status: "ok" | "error";
+  status: "ok" | "error" | "cached";
+  next_fetch_at?: string | null;
   inserted: number;
   skipped: number;
   error: string | null;

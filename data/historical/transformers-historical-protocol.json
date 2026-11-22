@@ -1,0 +1,12 @@
+{
+  "protocol": "transformers-stable-30d-2025-v1",
+  "start": "2025-01-01T00:00:00Z",
+  "end": "2025-12-27T00:00:00Z",
+  "window_days": 30,
+  "reference_windows": 6,
+  "holdout_windows": 6,
+  "threshold": 2,
+  "cohort_rule": "Count public, non-prerelease vX.Y.Z tags by published_at, fixed chronological split; exclude deleted or unavailable entries.",
+  "availability_rule": "One UTC day after each window closes, a replay convention with the official release timestamps kept separately.",
+  "protocol_saved_at": "2026-11-22T14:05:54.429920+00:00"
+}

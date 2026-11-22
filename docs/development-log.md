@@ -129,3 +129,9 @@ Qoder 适配器要求显式 PAT，不读取编辑器内部凭证；禁工具/MCP
 - 接入 GOV.UK DSIT 公告元数据，5 条官方链接均返回 200，第二次抓取新增 0 条。GDELT DOC 实测 429，Hugging Face 连接超时单独记录。
 - 官方 vLLM 2025 存档包含 21 条稳定版本，按预先固定的 12 个 30 日窗口生成 6 个参考和 6 个留出案例。回测参考频率法，Brier Score 0.235000，总计 6 个评分。实际发布时间与回放可用时点分别记录。
 - 主库迁移 0005 → 0006，31 条旧资讯和其余历史记录的行指纹不变。FastAPI 在确认后以原 8000 端口重启。520 项后端测试、203 项 Vitest、Ruff、TypeScript、Alembic 检查和 Chrome 浏览器通过。详情见 [V1.2 数据验收](V12_DATA_VALIDATION.md)。
+
+## 2026-11-22 · V1.3 数据补强与 Demo 定版
+
+- V1.2 基线为 `c96e43c`，主库迁移 `0007` 仅增加来源冷却时间。通过业务 API 新增 Google 官方发布 10 条、Hugging Face Transformers 官方发布 9 条，本机共 54 条真实资讯和 1 条自编演示。原 36 条资讯及既有业务记录均逐表核对。
+- GDELT 为显式选择的可选来源，本机结果为 `FEED_RATE_LIMITED`。Hugging Face 博客的 DNS 可解析、TCP 超时，保持逐源失败隔离。Transformers 历史档案新增 34 条发布记录和 12 个案例窗口，6 个留出窗口平均 Brier Score 0.134259。
+- 后端 525、前端 203 项通过，原 M1–M4 共 12 个 Chrome 检查点及当前运行环境的回读和移动端检查通过。发布来源、使用限制、演示和真实模型待验证边界见 [V1 Demo 交付指南](V1_DEMO_DELIVERY.md)。

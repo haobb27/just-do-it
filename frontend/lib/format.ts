@@ -27,6 +27,7 @@ export function sourceKindLabel(kind: string): string {
   if (kind === "official") return "官方来源";
   if (kind === "demo") return "演示来源";
   if (kind === "media") return "媒体来源";
+  if (kind === "aggregator") return "第三方聚合索引";
   if (kind === "publisher") return "发布平台 / 社区作者";
   if (kind === "community") return "社区来源";
   if (!kind || kind === "unknown") return "来源性质未标注";

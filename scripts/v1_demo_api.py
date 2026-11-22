@@ -86,7 +86,7 @@ def run(root: Path, artifact: Path):
     from fastapi.testclient import TestClient
 
     from app import forecast_api, seed
-    from app.adapters.sources import GovUKSearchAdapter, RSSAdapter
+    from app.adapters.sources import GitHubReleaseAdapter, GovUKSearchAdapter, RSSAdapter
     from app.config import get_settings
     from app.database import get_engine, session_scope
     from app.evidence import evidence_candidates, resolve_model_output
@@ -113,6 +113,8 @@ def run(root: Path, artifact: Path):
     def mock_feed(req):
         if req.url.host == "huggingface.co":
             raise httpx.ReadTimeout("fixed integration timeout", request=req)
+        if req.url.host == "api.github.com":
+            return httpx.Response(200, json=[])
         if req.url.host == "www.gov.uk":
             return httpx.Response(200, json={"results": []})
         assert req.url.host == "openai.com"
@@ -129,7 +131,7 @@ def run(root: Path, artifact: Path):
     httpx.AsyncHTTPTransport.handle_async_request = no_network
     transport = httpx.Client(transport=httpx.MockTransport(mock_feed))
     def mock_adapter(adapter_type, settings):
-        adapter = GovUKSearchAdapter if adapter_type == "govuk_search" else RSSAdapter
+        adapter = {"govuk_search": GovUKSearchAdapter, "github_releases": GitHubReleaseAdapter}.get(adapter_type, RSSAdapter)
         return adapter(settings, transport)
 
     ingestion.get_source_adapter = mock_adapter

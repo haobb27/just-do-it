@@ -53,6 +53,7 @@ function ArchiveDataset({ id }: { id: string }) {
         <p><strong>Brier Score {latest.mean_brier_score ?? "暂无"}</strong> · 已评分 {latest.scored_count} 个窗口</p>
         <p>方法为参考频率，模型版本 {latest.model_version}。得分为预测概率与实际二元结果的平方误差均值，越低越好。</p>
         <p className="small muted">{latest.interpretation} 回放截止 {formatTime(latest.cutoff)}。</p>
+        <p className="small muted">参考窗口全达标或全未达标时，经验频率会显示 100% 或 0%，只表示这些历史样本的比例。</p>
       </> : <p>暂无回测评分。</p>}
     </section>
     <section className="card">

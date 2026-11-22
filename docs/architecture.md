@@ -2,7 +2,7 @@
 
 ## 范围与决策
 
-V1 第一阶段只开放 `domain=ai`：真实 RSS 元数据接入、事件结构化分析和三个基础页面。预测、情景推演、概率校准、跨领域检索和用户账户不在本轮实现范围。采用前后端分离的模块化单体，无消息队列、向量库或微服务；手动抓取与单条分析以同步 HTTP 完成，降低部署复杂度。未来高并发需任务队列与全局限额，而不是直接公开本地版本。
+V1 仅开放 `domain=ai`，支持来源接入、证据结构化、影响关系、假设推演、预测版本、结果审查和历史回测。概率校准、跨领域检索与多用户账户仍待开发。采用前后端分离的模块化单体，无消息队列、向量库或微服务；手动抓取与单条分析以同步 HTTP 完成，降低部署复杂度。未来高并发需任务队列与全局限额，而不是直接公开本地版本。
 
 Next.js + TypeScript + Tailwind → 同源 `/api/v1` 重写 → FastAPI/Pydantic → SQLAlchemy/Alembic → PostgreSQL。生产目标数据库为 PostgreSQL；测试也使用 PostgreSQL，不使用 SQLite 代替其 JSONB、约束或并发语义。
 
@@ -23,24 +23,24 @@ Next.js + TypeScript + Tailwind → 同源 `/api/v1` 重写 → FastAPI/Pydantic
 
 ## 数据关系
 
-所有业务对象为 UUID 主键、UTC 语义 timestamptz 创建时间。12 张业务表包含需求指定的 11 类对象及一张多对多关联表；迁移额外维护 alembic_version。
+主要业务对象使用 UUID 与带时区的时间字段，关联表使用外键组合约束。Alembic 单独维护 schema 版本。下表为基础对象，M2–M4 扩展见对应章节。
 
 | 表 | 核心关系与约束 |
 |---|---|
 | sources | 名称唯一；适配器类型、feed、网站、来源性质、使用说明、获取状态 |
-| news_items | source_id 外键；source_id + external_id 唯一；external_id 是原始 feed GUID/链接的 SHA-256；摘要≤600 字符；原始链接、发布/获取时间、domain、is_demo |
+| news_items | source_id 外键；source_id + external_id 唯一；external_id 来自适配器定义的稳定标识；摘要≤600 字符；原始链接、发布/获取时间、domain、is_demo |
 | events | news_item_id 唯一；domain 索引；分析 JSONB、输入快照及哈希、模型、provider、提示词版本、generation_method |
 | entities | name + entity_type + domain 唯一；未做跨语言主体消歧 |
 | event_entities | event_id + entity_id 复合主键 |
 | event_changes | event_id 外键；描述、认知类别、证据索引 |
 | evidence | event_id + position 唯一；news_item_id 外键、原文短引、URL、来源性质、verification_status |
 | impact_relations | event_id 与可选 target_event_id 外键；目标、机制、方向、认知类别、证据索引；不是概率预测 |
-| forecasts | event_id 外键；命题、预测区间、0≤probability≤1、horizon_end>horizon_start；仅建表 |
-| scenarios | event_id 外键、名称、假设、状态；仅建表 |
-| scenario_variables | scenario_id + name 唯一；原值/改值 JSONB、单位；仅建表 |
-| forecast_outcomes | forecast_id 唯一；判定结果、时间、理由、证据 ID 集合；仅建表 |
+| forecasts | event_id 外键；命题、预测区间、0≤probability≤1、horizon_end>horizon_start；定义与不可变版本由 M4 服务维护 |
+| scenarios | event_id 外键、名称、假设、状态、冻结的 M2 基线与变更差异 |
+| scenario_variables | scenario_id + name 唯一；原值/改值 JSONB、单位及关键变化关联 |
+| forecast_outcomes | forecast_id 唯一；判定结果、时间、理由、证据 ID 集合及当前审核结果 |
 
-领域不是数据库枚举，未来可新增 economics/finance/politics/technology/culture，而 V1 API 始终限定 ai。当前一条资讯对应一个分析事件，重复请求返回已保存事件；未来多资讯融合、版本化重分析和证据修订需要另行迁移。证据索引只指向该事件有序证据列表，写入前必须通过应用校验。保留对象的业务 API 和执行引擎尚不存在。
+领域不是数据库枚举，未来可新增 economics/finance/politics/technology/culture，而 V1 API 始终限定 ai。当前一条资讯对应一个分析事件，重复请求返回已保存事件；未来多资讯融合、版本化重分析和证据修订需要另行迁移。证据索引只指向该事件有序证据列表，写入前必须通过应用校验。下游 API 保留原事件、影响、假设版本和证据关系，回测使用独立历史数据集。
 
 ## 信任与事实边界
 
@@ -57,7 +57,7 @@ Qoder 适配器显式使用独立 PAT，禁止隐式使用编辑器登录；`too
 - 来源失败逐项记录，不自动回退演示。演示数据自编、URL 使用保留的 `.invalid` 域、无假发布时间、generation_method=demo_fixture、模型名为空。
 - 导入使用 PostgreSQL ON CONFLICT；单资讯分析采用事务级 advisory lock，避免并发重复付费；失败事务不留下半成品事件。
 - 日志包含 request_id、状态、路径、时长，不记录密钥、模型原始请求或数据库凭证；错误响应不暴露上游正文。
-- 两端使用同一演示 Basic 凭证，恒定时间比较、缺配置拒绝访问、401 challenge、no-store；后端仅精确健康路径可匿名读取。`.env.access` 独立保存随机口令，不改原 `.env`，不向 SDK 子进程传递口令。
+- 本机启动脚本启用回环免登录模式，仍校验准确 Host 和写入 Origin。共享启动模式使用同一演示 Basic 凭证，缺配置拒绝访问。`.env.access` 独立保存随机口令，不改原 `.env`，不向 SDK 子进程传递口令。
 - 仍仅回环监听；公网必须使用 HTTPS 及精确 Host/Origin 允许列表。无多租户隔离、单用户撤销、生产限流或费用上限，不能将基本演示门禁当作完整生产安全方案。Origin 检查不是鉴权。
 
 ## 比赛与后续
@@ -94,3 +94,10 @@ Qoder 适配器显式使用独立 PAT，禁止隐式使用编辑器登录；`too
 - Alembic `0006` 给 `sources` 加入可空的 `license_url`，给 `news_items` 加入可空的 `official_url`、`source_updated_at`、`source_category`。资讯 API 区分 `demo`、`pending`、`official_source`；最后一项表示可回溯官方公告，正文陈述仍待独立核验。原有 M1 的证据分级和审计接口继续执行。
 - 审核过的 vLLM 发布清单由本地 CLI 经 M4 的 `create_dataset`、`run_backtest` 写入历史数据集和回测。数据集版本绑定发布记录内容，观测窗口、证据和各次评分的参考 IDs 一并留存。公开的数据集写入 API 不能上传官方档案标识。回测是事后重建的结果，使用原有 JSONB 快照，无需新增业务表。
 - `/history` 使用现有数据集、详情、回测读接口。GOV.UK 资讯、vLLM 历史数据与自编演示有独立来源和显示状态。
+
+## V1.3 来源稳定性与扩展边界
+
+- 两个固定的 GitHub Releases API 地址复用 `SourceAdapter` 及现有事务。源内以正式版本标签唯一，发布时间取 `published_at`。短摘要按标签生成，正文和附件不进入资料库。
+- GDELT 是明确选择的第三方索引，常规抓取批次排除。抓取服务按源锁行，从 PostgreSQL 回读 `next_fetch_at`，间隔内返回 `cached` 并仍使用已入库数据。GitHub 源间隔 5 分钟，GDELT 10 分钟。HTTP 429 取 `Retry-After` 与最短间隔的较晚时间，缺失指示时退避 30 分钟。没有后台重试；失败不覆盖已有资讯。
+- Transformers 与 vLLM 使用相同的历史观测口径，各有独立来源、参考集、留出集、归档版本和回测快照。两组结果分别展示，历史可用时间与此次收集时间分开。
+- V2 可在 SourceAdapter、ModelAdapter 和 ProbabilityEstimator 三个边界扩展来源、模型与统计法。领域列、证据关系与版本对象可复用。开放其他领域前，需分别定义领域词表、事件判定规则、授权来源和评估集，继续经过结构校验与成本审计。

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.release_catalog import TRANSFORMERS
 from app.seed import seed_sources
 from app.services.release_history import (
     END,
@@ -64,3 +65,28 @@ def test_archive_registration_uses_m4_backtest_and_public_api(client, db_session
     assert client.get(f"{path}/backtests").json() == [report.model_dump(mode="json")]
     forged = dataset.model_dump(mode="json", include={"name", "source_id", "is_demo", "rule", "cases", "archive"})
     assert client.post("/api/v1/forecast-datasets", json=forged).status_code == 422
+
+
+def test_transformers_is_a_separate_archive_with_frozen_holdout(client, db_session, archive_snapshot):
+    snapshot = ReleaseSnapshot.model_validate_json(
+        SNAPSHOT_PATH.with_name("transformers-2025-release-metadata.json").read_text(encoding="utf-8"),
+    )
+    seed_sources(db_session)
+    old_dataset, old_report = register_archive(db_session, archive_snapshot)
+    dataset, report = register_archive(db_session, snapshot)
+    db_session.commit()
+    assert (dataset.id, dataset.source_id) != (old_dataset.id, old_dataset.source_id)
+    assert dataset.archive is not None and str(dataset.archive.publisher_url) == TRANSFORMERS.page
+    assert dataset.archive.release_count == sum(case.value for case in dataset.cases) == 34
+    assert report.dataset_version == dataset.archive.version
+    assert len(report.rows) == report.scored_count == 6
+    assert [row.estimate.sample_count for row in report.rows] == [5, 6, 6, 6, 6, 6]
+    by_id = {case.case_id: case for case in dataset.cases}
+    for row in report.rows:
+        assert all(by_id[key].role == "reference" and by_id[key].available_at <= row.as_of
+                   for key in row.estimate.sample_case_ids)
+        assert row.outcome_available_at > row.as_of
+    assert client.get(f"/api/v1/forecast-datasets/{old_dataset.id}/backtests").json() == [old_report.model_dump(mode="json")]
+    assert client.get(f"/api/v1/forecast-datasets/{dataset.id}/backtests").json() == [report.model_dump(mode="json")]
+    with pytest.raises(ValueError, match="origin"):
+        archive_cases(snapshot.model_copy(update={"origin": archive_snapshot.origin}), snapshot.collected_at)

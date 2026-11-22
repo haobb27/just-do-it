@@ -3,7 +3,8 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 from urllib.parse import urljoin, urlsplit
 from uuid import UUID
@@ -14,9 +15,13 @@ from bs4 import BeautifulSoup
 
 from app.config import Settings
 from app.errors import AppError
+from app.release_catalog import GOOGLE_GENAI, TRANSFORMERS
 
 ALLOWED_FEED_HOSTS = {"openai.com", "www.openai.com", "huggingface.co"}
 GOVUK_SEARCH_URL = "https://www.gov.uk/api/search.json"
+GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
+RELEASE_FEEDS = {project.api: project for project in (GOOGLE_GENAI, TRANSFORMERS)}
+STABLE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 GOVUK_CATEGORIES = ("press_release", "news_story")
 GOVUK_NEWS_PATH = re.compile(r"/government/news/[a-z0-9-]+")
 AI_TOPIC = re.compile(r"\b(?:AI|artificial intelligence|machine learning)\b", re.IGNORECASE)
@@ -165,6 +170,125 @@ class RSSAdapter:
         return articles
 
 
+class FeedRateLimited(AppError):
+    def __init__(self, service_name: str, retry_after: str | None):
+        super().__init__("FEED_RATE_LIMITED", f"{service_name} 返回限流响应。", 502)
+        self.retry_at = parse_retry_after(retry_after, datetime.now(timezone.utc))
+
+
+def parse_retry_after(header: str | None, now: datetime) -> datetime | None:
+    if not header:
+        return None
+    value = header.strip()
+    if value.isascii() and value.isdecimal():
+        try:
+            return now + timedelta(seconds=int(value))
+        except (ValueError, OverflowError):
+            return datetime.max.replace(tzinfo=timezone.utc)
+    try:
+        date = parsedate_to_datetime(value)
+        return date.astimezone(timezone.utc) if date.tzinfo else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+class JsonSource:
+    def __init__(self, settings: Settings, client: httpx.Client | None = None):
+        self.settings = settings
+        self.client = client
+
+    def request(self, url: str, params, service_name: str, accept: str = "application/json"):
+        if self.client is not None:
+            return self._request(self.client, url, params, service_name, accept)
+        with httpx.Client(
+            timeout=self.settings.feed_timeout_seconds,
+            trust_env=False,
+            proxy=str(self.settings.outbound_proxy) if self.settings.outbound_proxy else None,
+        ) as client:
+            return self._request(client, url, params, service_name, accept)
+
+    def _request(self, client: httpx.Client, url: str, params, service_name: str, accept: str):
+        try:
+            with client.stream(
+                "GET", url, params=params, follow_redirects=False,
+                headers={"User-Agent": "FutureLens/1.3 (public metadata reader)", "Accept": accept},
+            ) as response:
+                if response.status_code == 429:
+                    raise FeedRateLimited(service_name, response.headers.get("Retry-After"))
+                response.raise_for_status()
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data.extend(chunk)
+                    if len(data) > self.settings.feed_max_bytes:
+                        raise AppError("FEED_TOO_LARGE", "资讯源响应超过允许大小。", 502)
+                return json.loads(data)
+        except ValueError as exc:
+            raise AppError("FEED_INVALID", f"{service_name} 返回了无法解析的 JSON。", 502) from exc
+        except httpx.TimeoutException as exc:
+            stage = "连接/TLS" if isinstance(exc, httpx.ConnectTimeout) else "读取" if isinstance(exc, httpx.ReadTimeout) else "请求"
+            raise AppError("FEED_TIMEOUT", f"{service_name} {stage}超时。", 502) from exc
+        except httpx.HTTPStatusError as exc:
+            raise AppError("FEED_HTTP_ERROR", f"{service_name} 返回 HTTP {exc.response.status_code}。", 502) from exc
+        except httpx.HTTPError as exc:
+            raise AppError("FEED_NETWORK_ERROR", f"无法连接 {service_name}。", 502) from exc
+
+
+class GitHubReleaseAdapter(JsonSource):
+    def fetch(self, feed_url: str) -> list[SourceArticle]:
+        project = RELEASE_FEEDS.get(feed_url)
+        if project is None:
+            raise AppError("FEED_URL_FORBIDDEN", "发布仓库不在允许列表中。", 502)
+        cap = min(10, self.settings.feed_max_items)
+        rows = self.request(feed_url, {"per_page": cap}, project.label, "application/vnd.github+json")
+        if not isinstance(rows, list):
+            raise AppError("FEED_INVALID", "GitHub 发布响应缺少发布列表。", 502)
+        articles = {}
+        for row in rows[:cap]:
+            if not isinstance(row, dict) or row.get("draft") is not False or row.get("prerelease") is not False:
+                continue
+            tag, identifier = row.get("tag_name"), row.get("id")
+            if (
+                not isinstance(tag, str) or len(tag) > 64 or not STABLE_TAG.fullmatch(tag)
+                or type(identifier) is not int or identifier <= 0
+            ):
+                continue
+            url = f"{project.page}/tag/{tag}"
+            published_at = source_datetime(row.get("published_at"))
+            if row.get("html_url") != url or published_at is None:
+                continue
+            articles.setdefault(tag, SourceArticle(
+                external_id=tag, title=f"{project.label} {tag}",
+                summary=f"官方发布档案记录了稳定版 {tag}。具体变更见原始发布页。",
+                url=url, published_at=published_at, official_url=url, source_category="software_release",
+            ))
+        return list(articles.values())
+
+
+class GdeltDocAdapter(JsonSource):
+    def fetch(self, feed_url: str) -> list[SourceArticle]:
+        if feed_url != GDELT_DOC_URL:
+            raise AppError("FEED_URL_FORBIDDEN", "GDELT 地址不在允许列表中。", 502)
+        cap = min(5, self.settings.feed_max_items)
+        payload = self.request(feed_url, {
+            "query": '"artificial intelligence"', "mode": "ArtList", "format": "json",
+            "maxrecords": cap, "timespan": "3d", "sort": "DateDesc",
+        }, "GDELT DOC")
+        if not isinstance(payload, dict) or not isinstance(payload.get("articles"), list):
+            raise AppError("FEED_INVALID", "GDELT DOC 响应缺少报道列表。", 502)
+        articles = {}
+        for item in payload["articles"][:cap]:
+            if not isinstance(item, dict):
+                continue
+            title = metadata_text(item.get("title"), 500)
+            url = item.get("url")
+            if not title or not isinstance(url, str) or not public_article_url(url):
+                continue
+            url = urlsplit(url)._replace(fragment="").geturl()
+            external_id = hashlib.sha256(url.encode()).hexdigest()
+            articles.setdefault(external_id, SourceArticle(external_id, title, "", url, None))
+        return list(articles.values())
+
+
 class GovUKSearchAdapter:
     def __init__(self, settings: Settings, client: httpx.Client | None = None):
         self.settings = settings
@@ -267,4 +391,8 @@ def get_source_adapter(adapter_type: str, settings: Settings) -> SourceAdapter:
         return RSSAdapter(settings)
     if adapter_type == "govuk_search":
         return GovUKSearchAdapter(settings)
+    if adapter_type == "github_releases":
+        return GitHubReleaseAdapter(settings)
+    if adapter_type == "gdelt_doc":
+        return GdeltDocAdapter(settings)
     raise AppError("SOURCE_ADAPTER_UNSUPPORTED", "尚未配置该资讯源的适配器。", 502)

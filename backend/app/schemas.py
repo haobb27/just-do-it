@@ -108,6 +108,7 @@ class SourceOut(BaseModel):
     license_url: str | None = None
     enabled: bool
     last_fetched_at: datetime | None
+    next_fetch_at: datetime | None = None
     last_status: str | None
     last_error: str | None
 
@@ -146,7 +147,8 @@ class IngestionRequest(StrictModel):
 class IngestionResult(BaseModel):
     source_id: UUID
     source_name: str
-    status: Literal["ok", "error"]
+    status: Literal["ok", "error", "cached"]
+    next_fetch_at: datetime | None = None
     inserted: int
     skipped: int
     error: str | None = None

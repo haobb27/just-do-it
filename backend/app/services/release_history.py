@@ -1,4 +1,4 @@
-"""Register the fixed vLLM archive cohort in the existing M4 backtest service."""
+"""Register reviewed release archive cohorts in the existing M4 backtest service."""
 
 import hashlib
 import json
@@ -11,12 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.forecast_schemas import ArchiveProvenance, ArchiveRelease, BacktestOut, DatasetCreate, DatasetOut
 from app.models import ForecastBacktest, ForecastDataset, Source, utcnow
+from app.release_catalog import TRANSFORMERS, VLLM
 from app.schemas import StrictModel
 from app.services.forecast_datasets import create_dataset, dataset_out, run_backtest
 
-PROTOCOL = "vllm-stable-30d-2025-v1"
-PUBLISHER = "https://github.com/vllm-project/vllm/releases"
-RELEASES_API = "https://api.github.com/repos/vllm-project/vllm/releases"
+ARCHIVE_PROJECTS = {"vllm-stable-30d-2025-v1": VLLM, "transformers-stable-30d-2025-v1": TRANSFORMERS}
 START = datetime(2025, 1, 1, tzinfo=timezone.utc)
 WINDOW = timedelta(days=30)
 REFERENCE_COUNT = 6
@@ -50,11 +49,12 @@ class ReleaseSnapshot(StrictModel):
 
 
 def archive_cases(snapshot: ReleaseSnapshot, now: datetime) -> tuple[ArchiveProvenance, list[dict]]:
-    if snapshot.protocol != PROTOCOL or snapshot.origin != RELEASES_API or not END <= snapshot.collected_at <= now:
+    project = ARCHIVE_PROJECTS.get(snapshot.protocol)
+    if project is None or snapshot.origin != project.api or not END <= snapshot.collected_at <= now:
         raise ValueError("Archive protocol, origin or collection time is inconsistent.")
     for index, page in enumerate(snapshot.pages, start=1):
         if (
-            page.page != index or page.url != f"{RELEASES_API}?per_page=100&page={index}"
+            page.page != index or page.url != f"{project.api}?per_page=100&page={index}"
             or page.http != 200 or (index < len(snapshot.pages) and page.records != 100)
         ):
             raise ValueError("Archive page metadata is inconsistent.")
@@ -71,14 +71,14 @@ def archive_cases(snapshot: ReleaseSnapshot, now: datetime) -> tuple[ArchiveProv
         if (
             not START <= row.published_at < END
             or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", row.tag_name)
-            or str(row.html_url) != f"{PUBLISHER}/tag/{row.tag_name}"
-            or str(row.url) != f"{RELEASES_API}/{row.id}"
+            or str(row.html_url) != f"{project.page}/tag/{row.tag_name}"
+            or str(row.url) != f"{project.api}/{row.id}"
         ):
             raise ValueError("Release tag, time or original evidence URL is inconsistent.")
     content = json.dumps([row.model_dump(mode="json") for row in releases], sort_keys=True)
-    version = f"{PROTOCOL}-{hashlib.sha256(content.encode()).hexdigest()[:16]}"
+    version = f"{snapshot.protocol}-{hashlib.sha256(content.encode()).hexdigest()[:16]}"
     provenance = ArchiveProvenance(
-        version=version, protocol=PROTOCOL, publisher_url=PUBLISHER, source_url=RELEASES_API,
+        version=version, protocol=snapshot.protocol, publisher_url=project.page, source_url=project.api,
         collected_at=snapshot.collected_at, release_count=len(releases),
         reference_count=REFERENCE_COUNT, holdout_count=HOLDOUT_COUNT,
         availability_rule="按官方 published_at 归入 UTC 的 30 日窗口；窗口结束 24 小时后才允许作为回放参考。"
@@ -90,9 +90,9 @@ def archive_cases(snapshot: ReleaseSnapshot, now: datetime) -> tuple[ArchiveProv
         end = start + WINDOW
         tags = [row.tag_name for row in releases if start <= row.published_at < end]
         cases.append({
-            "case_id": f"{PROTOCOL}-{index + 1:02d}",
+            "case_id": f"{snapshot.protocol}-{index + 1:02d}",
             "role": "reference" if index < REFERENCE_COUNT else "holdout",
-            "report_url": RELEASES_API,
+            "report_url": project.api,
             "excerpt": f"官方发布档案包含 {len(tags)} 个符合条件的记录（{', '.join(tags) or '无符合记录'}）。",
             "period_start": start,
             "period_end": end,
@@ -109,14 +109,18 @@ def register_archive(db: Session, snapshot: ReleaseSnapshot) -> tuple[DatasetOut
         ForecastDataset.data["archive"]["version"].astext == provenance.version,
     ))
     if dataset is None:
-        source = db.scalar(select(Source).where(Source.adapter_type == "release_archive", Source.website_url == RELEASES_API))
+        project = ARCHIVE_PROJECTS[snapshot.protocol]
+        source = db.scalar(select(Source).where(
+            Source.adapter_type == "release_archive", Source.website_url == project.api, Source.source_kind == "official",
+        ))
         if source is None:
             raise ValueError("Initialize the official archive source before registration.")
+        metric = f"{project.label} 正式稳定版发布"
         registered = create_dataset(db, DatasetCreate(
-            name="vLLM 正式稳定版发布 · 2025 历史回放",
+            name=f"{metric} · 2025 历史回放",
             source_id=source.id,
             is_demo=False,
-            rule={"metric": "vLLM 正式稳定版发布", "unit": "次", "threshold": THRESHOLD, "window_days": WINDOW.days},
+            rule={"metric": metric, "unit": "次", "threshold": THRESHOLD, "window_days": WINDOW.days},
             cases=cases,
         ))
         dataset = db.get(ForecastDataset, registered.id)

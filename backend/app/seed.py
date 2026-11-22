@@ -4,13 +4,51 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.adapters.sources import GOVUK_SEARCH_URL
+from app.adapters.sources import GDELT_DOC_URL, GOVUK_SEARCH_URL
 from app.database import session_scope
 from app.models import Event, NewsItem, Source
+from app.release_catalog import GOOGLE_GENAI, TRANSFORMERS
 from app.schemas import AnalysisOutput
 from app.services.analysis import persist_event
 
+GITHUB_TERMS = "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms"
+
 SOURCE_DEFINITIONS = [
+    *(
+        {
+            "name": project.label,
+            "adapter_type": "github_releases",
+            "feed_url": project.api,
+            "website_url": project.page,
+            "source_kind": "official",
+            "enabled": True,
+            "license_url": GITHUB_TERMS,
+            "usage_notes": "Publisher's official GitHub release metadata only: tag, published timestamp and link. "
+            "No release notes or assets are copied. GitHub REST API Terms apply.",
+        }
+        for project in (GOOGLE_GENAI, TRANSFORMERS)
+    ),
+    {
+        "name": "GDELT DOC（可选）",
+        "adapter_type": "gdelt_doc",
+        "feed_url": GDELT_DOC_URL,
+        "website_url": "https://www.gdeltproject.org/",
+        "source_kind": "aggregator",
+        "enabled": True,
+        "license_url": "https://www.gdeltproject.org/about.html#termsofuse",
+        "usage_notes": "GDELT Project index, explicit source selection only. Titles and original links; "
+        "publisher rights govern original content. A result is third-party reporting.",
+    },
+    {
+        "name": "Hugging Face Transformers 官方发布档案",
+        "adapter_type": "release_archive",
+        "feed_url": "",
+        "website_url": TRANSFORMERS.api,
+        "source_kind": "official",
+        "enabled": False,
+        "license_url": GITHUB_TERMS,
+        "usage_notes": "Historical dataset source, GitHub official release metadata only.",
+    },
     {
         "name": "OpenAI News",
         "adapter_type": "rss",
