@@ -1,0 +1,139 @@
+// Mirrors backend/app/schemas.py. No model credentials or generated fallback data.
+export type KnowledgeKind = "fact" | "official_statement" | "inference" | "assumption";
+export type DataMode = "all" | "live" | "demo";
+
+export interface ErrorEnvelope {
+  error: { code: string; message: string; request_id: string };
+}
+
+export interface SourceOut {
+  id: string;
+  name: string;
+  adapter_type: string;
+  feed_url: string;
+  website_url: string;
+  source_kind: string;
+  usage_notes: string;
+  enabled: boolean;
+  last_fetched_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+}
+
+export interface NewsOut {
+  id: string;
+  source_id: string;
+  source_name: string;
+  source_kind: string;
+  external_id: string;
+  title: string;
+  summary: string;
+  url: string;
+  published_at: string | null;
+  fetched_at: string;
+  domain: string;
+  is_demo: boolean;
+  event_id: string | null;
+}
+
+export interface NewsPage {
+  items: NewsOut[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface IngestionResult {
+  source_id: string;
+  source_name: string;
+  status: "ok" | "error";
+  inserted: number;
+  skipped: number;
+  error: string | null;
+}
+
+export interface IngestionResponse {
+  results: IngestionResult[];
+  inserted: number;
+}
+
+export interface EventOut {
+  id: string;
+  title: string;
+  summary: string;
+  domain: string;
+  is_demo: boolean;
+  generation_method: string;
+  model_name: string | null;
+  provider: string | null;
+  prompt_version: string;
+  input_hash: string;
+  created_at: string;
+  news: NewsOut;
+}
+
+export interface EntityInput {
+  name: string;
+  entity_type: "company" | "product" | "technology" | "person" | "organization" | "other";
+}
+
+export interface Claim {
+  description: string;
+  kind: KnowledgeKind;
+  evidence_indices: number[];
+}
+
+export interface EvidenceInput {
+  quote: string;
+  url: string;
+  kind: KnowledgeKind;
+}
+
+export interface EvidenceOut extends EvidenceInput {
+  source_kind: string;
+  verification_status: "unverified" | "demo";
+}
+
+export interface ImpactInput extends Claim {
+  target: string;
+  direction: "positive" | "negative" | "mixed" | "unknown";
+}
+
+export interface AnalysisOutput {
+  summary: string;
+  summary_kind: KnowledgeKind;
+  entities: EntityInput[];
+  changes: Claim[];
+  evidence: EvidenceInput[];
+  impacts: ImpactInput[];
+  uncertainties: string[];
+}
+
+export interface AnalysisResponse {
+  event_id: string;
+  is_demo: boolean;
+  generation_method: string;
+  provider: string | null;
+  model_name: string | null;
+  prompt_version: string;
+  input_hash: string;
+  created_at: string;
+  analysis: AnalysisOutput;
+  evidence: EvidenceOut[];
+  limitations: string[];
+}
+
+export interface DemoResponse {
+  news_id: string;
+  event_id: string;
+  message: string;
+}
+
+export interface StatusResponse {
+  phase: string;
+  domains: string[];
+  llm: { configured: boolean; provider: string; model: string | null };
+  demo_enabled: boolean;
+  forecast_engine_enabled: boolean;
+  scenario_engine_enabled: boolean;
+}

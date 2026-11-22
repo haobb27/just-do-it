@@ -1,0 +1,139 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+import { formatTime } from "@/lib/format";
+import { useResource } from "@/lib/use-resource";
+import type { DataMode, DemoResponse, IngestionResponse, NewsOut } from "@/lib/types";
+import { ErrorNotice, KindLegend, Loading, OriginalLink, SourceLabel } from "./ui";
+
+const PAGE_SIZE = 20;
+const dataModes: { value: DataMode; label: string }[] = [
+  { value: "live", label: "真实资讯" }, { value: "all", label: "全部内容" }, { value: "demo", label: "演示内容" },
+];
+
+export default function NewsDashboard() {
+  const router = useRouter();
+  const [mode, setMode] = useState<DataMode>("live");
+  const [sourceId, setSourceId] = useState("");
+  const [offset, setOffset] = useState(0);
+  const sources = useResource("sources", api.sources);
+  const status = useResource("status", api.status);
+  const news = useResource(`news:${mode}:${sourceId}:${offset}`, (signal) => api.news({ data_mode: mode, source_id: sourceId, limit: PAGE_SIZE, offset }, signal));
+  const [pending, setPending] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<{ error: unknown; retry: () => void } | null>(null);
+  const [ingestion, setIngestion] = useState<IngestionResponse | null>(null);
+  const [demo, setDemo] = useState<DemoResponse | null>(null);
+  const activeMutation = useRef<AbortController | null>(null);
+  useEffect(() => () => activeMutation.current?.abort(), []);
+
+  async function mutate<T>(label: string, job: (signal: AbortSignal) => Promise<T>, done: (result: T) => void, retry: () => void) {
+    if (activeMutation.current) return;
+    const controller = new AbortController();
+    activeMutation.current = controller;
+    setPending(label);
+    setMutationError(null);
+    try {
+      const result = await job(controller.signal);
+      if (!controller.signal.aborted) done(result);
+    } catch (error) {
+      if (!controller.signal.aborted) setMutationError({ error, retry });
+    } finally {
+      if (activeMutation.current === controller) {
+        activeMutation.current = null;
+        if (!controller.signal.aborted) setPending(null);
+      }
+    }
+  }
+
+  function ingest(ids?: string[]) {
+    setIngestion(null);
+    void mutate("正在抓取资讯…", (signal) => api.ingest(ids, signal), (result) => {
+      setIngestion(result);
+      sources.reload();
+      news.reload();
+    }, () => ingest(ids));
+  }
+
+  function loadDemo() {
+    void mutate("正在加载自编演示…", api.demo, (result) => {
+      setDemo(result);
+      setMode("demo");
+      setSourceId("");
+      setOffset(0);
+      sources.reload();
+      news.reload();
+    }, loadDemo);
+  }
+
+  function analyze(item: NewsOut) {
+    void mutate(`正在分析：${item.title}`, (signal) => api.analyze(item.id, signal), (event) => {
+      router.push(`/events/${encodeURIComponent(event.id)}`);
+    }, () => analyze(item));
+  }
+
+  const failedSources = ingestion?.results.filter((result) => result.status === "error") ?? [];
+  const items = news.data?.items ?? [];
+  const total = news.data?.total ?? 0;
+
+  return (
+    <div className="page-stack">
+      <header className="page-heading">
+        <div><p className="eyebrow">AI 行业 / 海外资讯</p><h1>资讯仪表盘</h1><p className="muted">从原始资讯出发，查看事件、证据与结构分析。</p></div>
+        <button className="button button-primary" disabled={!!pending} onClick={() => ingest(sourceId ? [sourceId] : undefined)}>{pending?.startsWith("正在抓取") ? "正在抓取…" : sourceId ? "抓取所选来源" : "抓取最新资讯"}</button>
+      </header>
+
+      <section className="status-strip" aria-label="工作台状态">
+        <div><span className="small muted">当前范围</span><strong>第一阶段 · AI 行业</strong><span className="small muted">仅整理与分析已发生的事件</span></div>
+        <div><span className="small muted">来源接入</span><strong>{sources.data ? `${sources.data.filter((source) => source.enabled).length} 个已启用来源` : sources.loading ? "读取来源中…" : "来源状态不可用"}</strong><span className="small muted">手动抓取，不自动加载演示</span></div>
+        <div><span className="small muted">分析服务</span><strong>{status.loading ? "检查配置中…" : !status.data ? "状态不可用" : status.data.llm.configured ? "模型已配置" : "模型未配置"}</strong><span className="small muted">{status.data?.llm.configured ? `${status.data.llm.provider} / ${status.data.llm.model ?? "未提供模型名称"}` : "模型凭据仅由后端管理"}</span></div>
+      </section>
+      {!!status.error && <ErrorNotice error={status.error} retry={status.reload} title="无法读取服务状态" />}
+      {status.data && !status.data.llm.configured && <div className="notice"><strong>尚未配置分析模型</strong><p>可以抓取和阅读真实资讯；生成结构分析需先由管理员配置后端模型。配置后可<button className="inline-button" onClick={status.reload}>重新检查状态</button>，不会自动使用演示结果。</p></div>}
+      {pending && <Loading text={pending} />}
+      {mutationError && <ErrorNotice error={mutationError.error} retry={pending ? undefined : mutationError.retry} />}
+      {ingestion && <section className={`notice ${failedSources.length ? "notice-error" : "notice-success"}`} role={failedSources.length ? "alert" : "status"} aria-label="抓取结果">
+        <strong>{failedSources.length ? `抓取完成，但 ${failedSources.length} 个来源失败` : "抓取完成"} · 新增 {ingestion.inserted} 条</strong>
+        <ul className="result-list">{ingestion.results.map((result) => <li key={result.source_id}>
+          <div><strong>{result.source_name}：{result.status === "error" ? "失败" : "成功"}</strong><p>{result.status === "error" ? result.error ?? "来源未返回错误详情" : `新增 ${result.inserted} 条，跳过 ${result.skipped} 条`}</p></div>
+          {result.status === "error" && <button className="button button-danger" disabled={!!pending} onClick={() => ingest([result.source_id])}>重试此来源</button>}
+        </li>)}</ul>
+      </section>}
+      {demo && <div className="notice notice-demo" role="status"><strong>自编演示已加载</strong><p>{demo.message}</p><p>非实时资讯，非模型输出。</p><Link className="text-link" href={`/events/${encodeURIComponent(demo.event_id)}`}>查看演示事件 →</Link></div>}
+
+      <div className="workspace-grid">
+        <section className="news-panel card" aria-labelledby="news-heading">
+          <div className="section-heading"><h2 id="news-heading">资讯列表</h2><button className="button button-quiet" onClick={news.reload} disabled={news.loading}>刷新列表</button></div>
+          <div className="filters">
+            <div className="segmented" role="group" aria-label="数据类型">{dataModes.map((item) => <button key={item.value} aria-pressed={mode === item.value} onClick={() => { setMode(item.value); setOffset(0); }}>{item.label}</button>)}</div>
+            <label className="select-field"><span>资讯来源</span><select value={sourceId} onChange={(event) => { setSourceId(event.target.value); setOffset(0); }} disabled={sources.loading}><option value="">全部来源</option>{sources.data?.map((source) => <option value={source.id} key={source.id}>{source.name}</option>)}</select></label>
+          </div>
+          <p className="small muted list-caption">{mode === "demo" ? "仅显示已由用户主动加载的自编演示内容。" : mode === "all" ? "真实资讯与已加载的演示内容分别标记，不混淆来源。" : "来自海外信息源的真实资讯；抓取不等于独立核验。"}</p>
+          {news.loading ? <Loading text="正在加载资讯列表…" /> : news.error ? <ErrorNotice error={news.error} retry={news.reload} title="资讯列表加载失败" /> : items.length === 0 ? <div className="empty-state"><h3>{offset > 0 ? "本页暂无资讯" : "当前筛选下暂无资讯"}</h3><p>{mode === "demo" ? "演示不会自动出现。如需了解结构，可使用右侧「加载自编演示」按钮。" : "尝试调整筛选，或点击「抓取最新资讯」获取来源内容。"}</p><button className="button" onClick={() => { setSourceId(""); setOffset(0); news.reload(); }}>重置筛选并刷新</button></div> : <div className="news-list">{items.map((item) => <article className="news-item" key={item.id}>
+            <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} /></div>
+            <h3>{item.event_id ? <Link href={`/events/${encodeURIComponent(item.event_id)}`}>{item.title}</Link> : item.title}</h3>
+            <p className="news-summary">{item.summary || "来源未提供摘要，请阅读原文。"}</p>
+            <div className="small muted time-line"><span>发布 {formatTime(item.published_at)}</span><span>抓取 {formatTime(item.fetched_at)}</span></div>
+            <div className="item-footer"><OriginalLink url={item.url} />{item.event_id ? <Link className="button" href={`/events/${encodeURIComponent(item.event_id)}`}>查看事件 →</Link> : item.is_demo ? <span className="small muted">演示未关联事件，不能调用模型</span> : <button className="button button-primary" disabled={!!pending} onClick={() => analyze(item)}>分析这条资讯</button>}</div>
+          </article>)}</div>}
+          <nav className="pagination" aria-label="资讯分页"><span className="small muted">{news.data ? total ? `共 ${total} 条 · 第 ${Math.floor(offset / PAGE_SIZE) + 1} 页` : "共 0 条" : "等待列表数据"}</span><div className="actions"><button className="button" disabled={news.loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}>上一页</button><button className="button" disabled={news.loading || !news.data || offset + PAGE_SIZE >= total} onClick={() => setOffset((value) => value + PAGE_SIZE)}>下一页</button></div></nav>
+        </section>
+
+        <aside className="sidebar">
+          <section className="card" aria-labelledby="sources-heading"><div className="section-heading"><h2 id="sources-heading">来源状态</h2><button className="button button-quiet" disabled={sources.loading} onClick={sources.reload}>刷新</button></div><p className="small muted">官方来源说明发布主体，不代表内容已被独立核验。</p>
+            {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{sources.data.map((source) => <li key={source.id}>
+              <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.last_status === "error" ? "error-text" : "muted"}`}>{!source.enabled ? "已停用" : source.last_status === "error" ? "抓取失败" : source.last_status === "ok" ? "抓取成功" : "尚未抓取"}</span></div>
+              <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink></div><p className="small muted">最近抓取：{formatTime(source.last_fetched_at)}</p>
+              {source.last_status === "error" && <div className="source-error"><p>{source.last_error ?? "来源抓取失败，请重试。"}</p><button className="button button-danger" disabled={!!pending || !source.enabled} onClick={() => ingest([source.id])}>重试抓取</button></div>}
+              {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p></details>}
+            </li>)}</ul>}
+          </section>
+          <section className="card demo-card"><p className="eyebrow">仅用于了解结构</p><h2>自编演示事件</h2><p>主动加载一条自编事件及其结构分析。内容非实时、非模型输出，不会与真实资讯混为一谈。</p><button className="button" onClick={loadDemo} disabled={!!pending || status.data?.demo_enabled === false}>加载自编演示</button>{status.data?.demo_enabled === false && <p className="small muted">后端已关闭演示加载。</p>}</section>
+          <section className="card"><h2>阅读分析时</h2><KindLegend /><p className="small muted">类别表示表述性质，不是可信度评级。引用均应回到原文核对；推断与假设不等于事实。</p></section>
+        </aside>
+      </div>
+    </div>
+  );
+}

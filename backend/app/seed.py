@@ -1,0 +1,107 @@
+import hashlib
+
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.database import session_scope
+from app.models import Event, NewsItem, Source
+from app.schemas import AnalysisOutput
+from app.services.analysis import persist_event
+
+SOURCE_DEFINITIONS = [
+    {
+        "name": "OpenAI News",
+        "adapter_type": "rss",
+        "feed_url": "https://openai.com/news/rss.xml",
+        "website_url": "https://openai.com",
+        "source_kind": "official",
+        "enabled": True,
+        "usage_notes": "Official RSS metadata. Store only titles and excerpts up to 600 characters with attribution and original links. No full-text republication. Review publisher terms before public/commercial use. Official claims are not independently verified facts.",
+    },
+    {
+        "name": "Hugging Face Blog",
+        "adapter_type": "rss",
+        "feed_url": "https://huggingface.co/blog/feed.xml",
+        "website_url": "https://huggingface.co",
+        "source_kind": "publisher",
+        "enabled": True,
+        "usage_notes": "Publisher/community blog RSS; authorship varies and is not automatically official. Metadata/excerpts only, no full-text storage. Review individual post and publisher rights before public/commercial redistribution.",
+    },
+]
+
+
+def seed_sources(db: Session):
+    for values in SOURCE_DEFINITIONS:
+        db.execute(insert(Source).values(**values).on_conflict_do_nothing(index_elements=[Source.name]))
+    db.commit()
+
+
+def seed_demo(db: Session) -> Event:
+    db.execute(text("SELECT pg_advisory_xact_lock(710014)"))
+    existing = db.scalar(select(Event).where(Event.is_demo.is_(True)))
+    if existing:
+        return existing
+    source = Source(
+        name="FutureLens 自编演示资料",
+        adapter_type="demo",
+        feed_url="",
+        website_url="https://example.invalid",
+        source_kind="demo",
+        usage_notes="项目自编的虚构示例，仅演示界面与数据结构，不是真实资讯或模型输出。",
+        enabled=False,
+    )
+    db.add(source)
+    db.flush()
+    news = NewsItem(
+        source_id=source.id,
+        source=source,
+        external_id=hashlib.sha256(b"futurelens-demo-v1").hexdigest(),
+        title="[演示] 虚构团队准备开放模型评测工具",
+        summary="这是一条由 FutureLens 自编的虚构测试资料：示例实验室计划向开发者开放模型评测工具。尚未提供实际开放日期、性能数据或使用条款。",
+        url="https://example.invalid/futurelens-demo",
+        published_at=None,
+        domain="ai",
+        is_demo=True,
+    )
+    db.add(news)
+    db.flush()
+    output = AnalysisOutput(
+        summary="演示情景：虚构团队准备开放评测工具；本页仅说明证据与推断如何分开，不代表实际事件。",
+        summary_kind="assumption",
+        entities=[
+            {"name": "示例实验室（虚构）", "entity_type": "organization"},
+            {"name": "模型评测工具（虚构）", "entity_type": "product"},
+        ],
+        changes=[
+            {
+                "description": "在虚构情景中，评测工具由内部使用转向计划开放。",
+                "kind": "assumption",
+                "evidence_indices": [0],
+            }
+        ],
+        evidence=[{"quote": "示例实验室计划向开发者开放模型评测工具", "url": news.url, "kind": "assumption"}],
+        impacts=[
+            {
+                "target": "开发者评测流程",
+                "description": "假如工具真正开放且结果可复现，可能降低重复搭建评测流程的成本。",
+                "kind": "inference",
+                "direction": "positive",
+                "evidence_indices": [0],
+            }
+        ],
+        uncertainties=[
+            "本资料是自编演示，不是外部资讯，也不是模型分析。",
+            "尚无发布日期、性能数据、授权条款或独立验证，不能据此作出预测。",
+        ],
+    )
+    event = persist_event(db, news, output, provider=None, model_name=None, demo=True)
+    db.commit()
+    db.refresh(event)
+    return event
+
+
+if __name__ == "__main__":
+    with session_scope() as db:
+        seed_sources(db)
+    print("Configured RSS sources initialized; no news or model output was fabricated.")

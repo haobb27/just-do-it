@@ -1,0 +1,196 @@
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Identity:
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Source(Identity, Base):
+    __tablename__ = "sources"
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    adapter_type: Mapped[str] = mapped_column(String(40), default="rss")
+    feed_url: Mapped[str] = mapped_column(Text)
+    website_url: Mapped[str] = mapped_column(Text)
+    source_kind: Mapped[str] = mapped_column(String(40), default="publisher")
+    usage_notes: Mapped[str] = mapped_column(Text)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[str | None] = mapped_column(String(30))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class NewsItem(Identity, Base):
+    __tablename__ = "news_items"
+    __table_args__ = (
+        UniqueConstraint("source_id", "external_id", name="uq_news_source_external"),
+        Index("ix_news_domain_fetched", "domain", "fetched_at"),
+        Index("ix_news_demo", "is_demo"),
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"), index=True)
+    external_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str] = mapped_column(String(600))
+    url: Mapped[str] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    domain: Mapped[str] = mapped_column(String(40), default="ai")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[Source] = relationship()
+    event: Mapped["Event | None"] = relationship(back_populates="news", uselist=False)
+
+
+event_entities = Table(
+    "event_entities",
+    Base.metadata,
+    Column("event_id", ForeignKey("events.id", ondelete="CASCADE"), primary_key=True),
+    Column("entity_id", ForeignKey("entities.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Entity(Identity, Base):
+    __tablename__ = "entities"
+    __table_args__ = (UniqueConstraint("name", "entity_type", "domain", name="uq_entity_identity"),)
+    name: Mapped[str] = mapped_column(String(200))
+    entity_type: Mapped[str] = mapped_column(String(40))
+    domain: Mapped[str] = mapped_column(String(40))
+
+
+class Event(Identity, Base):
+    __tablename__ = "events"
+    news_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("news_items.id"), unique=True)
+    title: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str] = mapped_column(Text)
+    domain: Mapped[str] = mapped_column(String(40), index=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    generation_method: Mapped[str] = mapped_column(String(40))
+    provider: Mapped[str | None] = mapped_column(String(60))
+    model_name: Mapped[str | None] = mapped_column(String(200))
+    prompt_version: Mapped[str] = mapped_column(String(50))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    input_snapshot: Mapped[dict] = mapped_column(JSONB)
+    analysis_json: Mapped[dict] = mapped_column(JSONB)
+    news: Mapped[NewsItem] = relationship(back_populates="event")
+    entities: Mapped[list[Entity]] = relationship(secondary=event_entities)
+    evidence: Mapped[list["Evidence"]] = relationship(order_by="Evidence.position")
+
+
+class ModelCall(Base):
+    __tablename__ = "model_calls"
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'succeeded', 'failed', 'interrupted')", name="ck_model_call_status"),
+        Index("uq_model_call_running_news", "news_item_id", unique=True, postgresql_where=Column("status") == "running"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    news_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("news_items.id"), index=True)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    provider: Mapped[str] = mapped_column(String(60))
+    model_name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int | None]
+    stage: Mapped[str] = mapped_column(String(40), default="reserved")
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    diagnostic: Mapped[dict] = mapped_column(JSONB, default=dict)
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+class EventChange(Identity, Base):
+    __tablename__ = "event_changes"
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    description: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(40))
+    evidence_indices: Mapped[list] = mapped_column(JSONB)
+
+
+class Evidence(Identity, Base):
+    __tablename__ = "evidence"
+    __table_args__ = (UniqueConstraint("event_id", "position", name="uq_evidence_position"),)
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    news_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("news_items.id"))
+    position: Mapped[int]
+    quote: Mapped[str] = mapped_column(String(500))
+    url: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(40))
+    source_kind: Mapped[str] = mapped_column(String(40))
+    verification_status: Mapped[str] = mapped_column(String(40), default="unverified")
+
+
+class ImpactRelation(Identity, Base):
+    __tablename__ = "impact_relations"
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    target_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("events.id"))
+    target: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    direction: Mapped[str] = mapped_column(String(30))
+    kind: Mapped[str] = mapped_column(String(40))
+    evidence_indices: Mapped[list] = mapped_column(JSONB)
+
+
+class Forecast(Identity, Base):
+    __tablename__ = "forecasts"
+    __table_args__ = (
+        CheckConstraint(
+            "probability IS NULL OR (probability >= 0 AND probability <= 1)", name="ck_forecast_probability"
+        ),
+        CheckConstraint("horizon_end > horizon_start", name="ck_forecast_horizon"),
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id"), index=True)
+    proposition: Mapped[str] = mapped_column(Text)
+    horizon_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    horizon_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    probability: Mapped[Decimal | None] = mapped_column(Numeric(6, 5))
+    status: Mapped[str] = mapped_column(String(40), default="draft")
+
+
+class Scenario(Identity, Base):
+    __tablename__ = "scenarios"
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    assumptions: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(40), default="draft")
+
+
+class ScenarioVariable(Identity, Base):
+    __tablename__ = "scenario_variables"
+    __table_args__ = (UniqueConstraint("scenario_id", "name", name="uq_scenario_variable"),)
+    scenario_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scenarios.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    original_value: Mapped[dict | list | str | float | int | bool | None] = mapped_column(JSONB)
+    modified_value: Mapped[dict | list | str | float | int | bool | None] = mapped_column(JSONB)
+    unit: Mapped[str | None] = mapped_column(String(60))
+
+
+class ForecastOutcome(Identity, Base):
+    __tablename__ = "forecast_outcomes"
+    forecast_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecasts.id"), unique=True)
+    outcome: Mapped[str] = mapped_column(String(40))
+    resolved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rationale: Mapped[str] = mapped_column(Text)
+    evidence_ids: Mapped[list] = mapped_column(JSONB)

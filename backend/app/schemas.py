@@ -1,0 +1,191 @@
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class KnowledgeKind(StrEnum):
+    FACT = "fact"
+    OFFICIAL_STATEMENT = "official_statement"
+    INFERENCE = "inference"
+    ASSUMPTION = "assumption"
+
+
+Text = Annotated[str, Field(min_length=1, max_length=2000)]
+References = Annotated[list[Annotated[int, Field(ge=0, strict=True)]], Field(max_length=20)]
+
+
+class EntityInput(StrictModel):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    entity_type: Literal["company", "product", "technology", "person", "organization", "other"]
+
+
+class Claim(StrictModel):
+    description: Text
+    kind: KnowledgeKind
+    evidence_indices: References
+
+
+class EvidenceInput(StrictModel):
+    quote: Annotated[str, Field(min_length=1, max_length=500)]
+    url: HttpUrl
+    kind: KnowledgeKind
+
+
+class ImpactInput(Claim):
+    target: Annotated[str, Field(min_length=1, max_length=200)]
+    direction: Literal["positive", "negative", "mixed", "unknown"]
+
+
+class AnalysisOutput(StrictModel):
+    summary: Text
+    summary_kind: KnowledgeKind
+    entities: Annotated[list[EntityInput], Field(max_length=30)]
+    changes: Annotated[list[Claim], Field(min_length=1, max_length=30)]
+    evidence: Annotated[list[EvidenceInput], Field(min_length=1, max_length=20)]
+    impacts: Annotated[list[ImpactInput], Field(max_length=30)]
+    uncertainties: Annotated[list[Text], Field(min_length=1, max_length=20)]
+
+    @model_validator(mode="after")
+    def references_exist(self):
+        for claim in [*self.changes, *self.impacts]:
+            if any(index >= len(self.evidence) for index in claim.evidence_indices):
+                raise ValueError("Evidence index does not exist")
+            if (
+                claim.kind in (KnowledgeKind.FACT, KnowledgeKind.OFFICIAL_STATEMENT)
+                and not claim.evidence_indices
+            ):
+                raise ValueError("Factual claims require evidence")
+        return self
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    request_id: str
+
+
+class ErrorEnvelope(BaseModel):
+    error: ErrorBody
+
+
+class SourceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    name: str
+    adapter_type: str
+    feed_url: str
+    website_url: str
+    source_kind: str
+    usage_notes: str
+    enabled: bool
+    last_fetched_at: datetime | None
+    last_status: str | None
+    last_error: str | None
+
+
+class NewsOut(BaseModel):
+    id: UUID
+    source_id: UUID
+    source_name: str
+    source_kind: str
+    external_id: str
+    title: str
+    summary: str
+    url: str
+    published_at: datetime | None
+    fetched_at: datetime
+    domain: str
+    is_demo: bool
+    event_id: UUID | None
+
+
+class NewsPage(BaseModel):
+    items: list[NewsOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class IngestionRequest(StrictModel):
+    source_ids: Annotated[list[UUID], Field(min_length=1, max_length=10)] | None = None
+
+
+class IngestionResult(BaseModel):
+    source_id: UUID
+    source_name: str
+    status: Literal["ok", "error"]
+    inserted: int
+    skipped: int
+    error: str | None = None
+
+
+class IngestionResponse(BaseModel):
+    results: list[IngestionResult]
+    inserted: int
+
+
+class EventOut(BaseModel):
+    id: UUID
+    title: str
+    summary: str
+    domain: str
+    is_demo: bool
+    generation_method: str
+    model_name: str | None
+    provider: str | None
+    prompt_version: str
+    input_hash: str
+    created_at: datetime
+    news: NewsOut
+
+
+class EvidenceOut(EvidenceInput):
+    source_kind: str
+    verification_status: Literal["unverified", "demo"]
+
+
+class AnalysisResponse(BaseModel):
+    event_id: UUID
+    is_demo: bool
+    generation_method: str
+    provider: str | None
+    model_name: str | None
+    prompt_version: str
+    input_hash: str
+    created_at: datetime
+    analysis: AnalysisOutput
+    evidence: list[EvidenceOut]
+    limitations: list[str]
+
+
+class DemoResponse(BaseModel):
+    news_id: UUID
+    event_id: UUID
+    message: str
+
+
+class LLMStatus(BaseModel):
+    configured: bool
+    provider: str
+    model: str | None
+
+
+class StatusResponse(BaseModel):
+    phase: str
+    domains: list[str]
+    llm: LLMStatus
+    demo_enabled: bool
+    forecast_engine_enabled: bool = False
+    scenario_engine_enabled: bool = False
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    database: Literal["ok"]

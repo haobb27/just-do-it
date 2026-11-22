@@ -1,0 +1,101 @@
+import type {
+  AnalysisResponse, DataMode, DemoResponse, ErrorEnvelope, EventOut,
+  IngestionResponse, NewsPage, SourceOut, StatusResponse,
+} from "./types";
+
+const API_ROOT = "/api/v1";
+
+export class ApiError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status = 0,
+    public readonly requestId: string | null = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
+  if (typeof value !== "object" || value === null || !("error" in value)) return false;
+  const error = value.error;
+  return typeof error === "object" && error !== null &&
+    "code" in error && typeof error.code === "string" &&
+    "message" in error && typeof error.message === "string" &&
+    "request_id" in error && typeof error.request_id === "string";
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const deadline = AbortSignal.timeout(120_000);
+  const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+  try {
+    const response = await fetch(`${API_ROOT}${path}`, {
+      ...init,
+      signal,
+      cache: "no-store",
+      headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
+    });
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ApiError(
+        response.ok ? "INVALID_RESPONSE" : "HTTP_ERROR",
+        response.ok ? "服务返回了无法读取的数据，请重试。" : `服务请求失败（HTTP ${response.status}），请重试。`,
+        response.status,
+        response.headers.get("x-request-id"),
+      );
+    }
+    if (!response.ok) {
+      if (isErrorEnvelope(payload)) {
+        throw new ApiError(payload.error.code, payload.error.message, response.status, payload.error.request_id);
+      }
+      throw new ApiError("HTTP_ERROR", `服务请求失败（HTTP ${response.status}），请重试。`, response.status);
+    }
+    return payload as T;
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    if (deadline.aborted) throw new ApiError("TIMEOUT", "请求超时。请刷新确认当前结果，再决定是否重试。后台操作可能仍在进行。");
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("NETWORK_ERROR", "无法连接服务，请检查网络及后端服务后重试。");
+  }
+}
+
+export interface NewsQuery {
+  data_mode?: DataMode;
+  source_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const api = {
+  sources: (signal?: AbortSignal) => request<SourceOut[]>("/sources", { signal }),
+  status: (signal?: AbortSignal) => request<StatusResponse>("/status", { signal }),
+  news: (query: NewsQuery = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams({
+      data_mode: query.data_mode ?? "all",
+      limit: String(query.limit ?? 20),
+      offset: String(query.offset ?? 0),
+    });
+    if (query.source_id) params.set("source_id", query.source_id);
+    return request<NewsPage>(`/news?${params}`, { signal });
+  },
+  ingest: (sourceIds?: string[], signal?: AbortSignal) => request<IngestionResponse>("/ingestions", {
+    method: "POST", body: JSON.stringify(sourceIds?.length ? { source_ids: sourceIds } : {}), signal,
+  }),
+  demo: (signal?: AbortSignal) => request<DemoResponse>("/demo", { method: "POST", body: "{}", signal }),
+  analyze: (id: string, signal?: AbortSignal) => request<EventOut>(`/news/${encodeURIComponent(id)}/analyze`, { method: "POST", signal }),
+  event: (id: string, signal?: AbortSignal) => request<EventOut>(`/events/${encodeURIComponent(id)}`, { signal }),
+  analysis: (id: string, signal?: AbortSignal) => request<AnalysisResponse>(`/events/${encodeURIComponent(id)}/analysis`, { signal }),
+};
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "LLM_NOT_CONFIGURED") return "模型尚未配置，当前不能分析资讯。请由服务管理员配置后端模型后重试；系统不会使用演示结果替代。";
+    if (error.code === "DEMO_ANALYSIS_FORBIDDEN") return "演示资讯不能调用模型分析。请查看已关联的自编演示事件；演示内容不是真实模型输出。";
+    if (error.status === 404) return "未找到这条资讯、事件或分析，可能已被移除。可以重试，或返回资讯仪表盘。";
+    return error.message;
+  }
+  return "请求未完成，请重试。";
+}

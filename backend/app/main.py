@@ -1,0 +1,140 @@
+import json
+import logging
+import time
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
+
+from app.access import verify_access
+from app.api import router
+from app.config import get_settings
+from app.database import get_engine
+from app.errors import AppError
+from app.schemas import ErrorEnvelope, HealthResponse
+
+logging.basicConfig(level=get_settings().log_level, format="%(message)s")
+logger = logging.getLogger("futurelens")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+app = FastAPI(
+    title="FutureLens API",
+    version="0.1.0",
+    description="AI industry metadata and evidence-aware event analysis. No forecasting engine in this phase.",
+    responses={
+        code: {"model": ErrorEnvelope} for code in (400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503, 504)
+    },
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().allowed_origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+    allow_credentials=False,
+)
+
+
+def error_response(request: Request, status_code: int, code: str, message: str):
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "request_id": getattr(request.state, "request_id", "unknown"),
+            }
+        },
+    )
+
+
+@app.middleware("http")
+async def request_log(request: Request, call_next):
+    request.state.request_id = str(uuid4())
+    start = time.perf_counter()
+    try:
+        settings = get_settings()
+        verify_access(request, settings)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin and origin not in settings.allowed_origins:
+                raise AppError("ORIGIN_FORBIDDEN", "不允许该网页来源发起写入请求。", 403)
+            length = request.headers.get("content-length", "0")
+            if not length.isdigit() or int(length) > 16_384:
+                raise AppError("REQUEST_TOO_LARGE", "请求体超过允许大小。", 413)
+        response = await call_next(request)
+    except AppError as exc:
+        response = error_response(request, exc.status_code, exc.code, exc.message)
+        if exc.status_code == 401:
+            response.headers["WWW-Authenticate"] = 'Basic realm="FutureLens", charset="UTF-8"'
+    except Exception as exc:
+        logger.error(
+            json.dumps(
+                {
+                    "event": "unhandled_error",
+                    "request_id": request.state.request_id,
+                    "type": type(exc).__name__,
+                }
+            )
+        )
+        response = error_response(
+            request, 500, "INTERNAL_ERROR", "服务内部错误，请使用请求编号查看服务端日志。"
+        )
+    response.headers["X-Request-ID"] = request.state.request_id
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    logger.info(
+        json.dumps(
+            {
+                "event": "http_request",
+                "request_id": request.state.request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": round((time.perf_counter() - start) * 1000),
+            }
+        )
+    )
+    return response
+
+
+@app.exception_handler(AppError)
+async def app_error(request: Request, exc: AppError):
+    return error_response(request, exc.status_code, exc.code, exc.message)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    return error_response(
+        request, 422, "VALIDATION_ERROR", "请求参数不符合接口格式，请参考 /docs 中的 Schema。"
+    )
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(request: Request, exc: SQLAlchemyError):
+    logger.error(
+        json.dumps(
+            {"event": "database_error", "request_id": request.state.request_id, "type": type(exc).__name__}
+        )
+    )
+    return error_response(request, 503, "DATABASE_ERROR", "数据库暂不可用，请检查连接与迁移状态。")
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    return error_response(request, exc.status_code, "HTTP_ERROR", "请求的路由或方法不可用。")
+
+
+@app.get("/health", response_model=HealthResponse)
+def health():
+    with get_engine().connect() as connection:
+        connection.execute(text("SELECT 1"))
+    return HealthResponse(status="ok", database="ok")
+
+
+app.include_router(router)

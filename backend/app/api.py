@@ -1,0 +1,204 @@
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.adapters.llm import get_model_adapter
+from app.config import get_settings
+from app.database import get_db
+from app.errors import AppError
+from app.models import Event, NewsItem, Source
+from app.schemas import (
+    AnalysisOutput,
+    AnalysisResponse,
+    DemoResponse,
+    EventOut,
+    EvidenceOut,
+    IngestionRequest,
+    IngestionResponse,
+    NewsOut,
+    NewsPage,
+    SourceOut,
+    StatusResponse,
+)
+from app.seed import seed_demo
+from app.services.analysis import analyze_news
+from app.services.ingestion import ingest_source, select_sources
+
+router = APIRouter(prefix="/api/v1")
+DB = Annotated[Session, Depends(get_db)]
+
+
+def news_out(news: NewsItem) -> NewsOut:
+    return NewsOut(
+        id=news.id,
+        source_id=news.source_id,
+        source_name=news.source.name,
+        source_kind=news.source.source_kind,
+        external_id=news.external_id,
+        title=news.title,
+        summary=news.summary,
+        url=news.url,
+        published_at=news.published_at,
+        fetched_at=news.fetched_at,
+        domain=news.domain,
+        is_demo=news.is_demo,
+        event_id=news.event.id if news.event else None,
+    )
+
+
+def event_out(event: Event) -> EventOut:
+    return EventOut(
+        id=event.id,
+        title=event.title,
+        summary=event.summary,
+        domain=event.domain,
+        is_demo=event.is_demo,
+        generation_method=event.generation_method,
+        model_name=event.model_name,
+        provider=event.provider,
+        prompt_version=event.prompt_version,
+        input_hash=event.input_hash,
+        created_at=event.created_at,
+        news=news_out(event.news),
+    )
+
+
+def find_news(db: Session, news_id: UUID) -> NewsItem:
+    news = db.scalar(
+        select(NewsItem)
+        .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
+        .where(NewsItem.id == news_id, NewsItem.domain == "ai")
+    )
+    if not news:
+        raise AppError("NEWS_NOT_FOUND", "没有找到这条 AI 资讯。", 404)
+    return news
+
+
+def find_event(db: Session, event_id: UUID) -> Event:
+    event = db.scalar(
+        select(Event)
+        .options(joinedload(Event.news).joinedload(NewsItem.source))
+        .where(Event.id == event_id, Event.domain == "ai")
+    )
+    if not event:
+        raise AppError("EVENT_NOT_FOUND", "没有找到这个 AI 事件。", 404)
+    return event
+
+
+@router.get("/status", response_model=StatusResponse)
+def status():
+    settings = get_settings()
+    return StatusResponse(
+        phase="V1 · 资讯与事件分析",
+        domains=["ai"],
+        llm={
+            "configured": settings.llm_configured,
+            "provider": settings.llm_provider,
+            "model": settings.llm_model or None,
+        },
+        demo_enabled=settings.allow_demo,
+    )
+
+
+@router.get("/sources", response_model=list[SourceOut])
+def sources(db: DB):
+    return db.scalars(select(Source).order_by(Source.name)).all()
+
+
+@router.post("/ingestions", response_model=IngestionResponse)
+def ingest(body: IngestionRequest, db: DB):
+    results = [ingest_source(db, source, get_settings()) for source in select_sources(db, body.source_ids)]
+    return IngestionResponse(results=results, inserted=sum(result.inserted for result in results))
+
+
+@router.get("/news", response_model=NewsPage)
+def news_list(
+    db: DB,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    source_id: UUID | None = None,
+    data_mode: Literal["all", "live", "demo"] = "all",
+):
+    conditions = [NewsItem.domain == "ai"]
+    if source_id:
+        conditions.append(NewsItem.source_id == source_id)
+    if data_mode != "all":
+        conditions.append(NewsItem.is_demo.is_(data_mode == "demo"))
+    total = db.scalar(select(func.count()).select_from(NewsItem).where(*conditions))
+    items = db.scalars(
+        select(NewsItem)
+        .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
+        .where(*conditions)
+        .order_by(
+            func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(),
+            NewsItem.fetched_at.desc(),
+            NewsItem.id,
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return NewsPage(items=[news_out(item) for item in items], total=total, limit=limit, offset=offset)
+
+
+@router.get("/news/{news_id}", response_model=NewsOut)
+def news_detail(news_id: UUID, db: DB):
+    return news_out(find_news(db, news_id))
+
+
+@router.post("/news/{news_id}/analyze", response_model=EventOut)
+def analyze(news_id: UUID, request: Request, db: DB):
+    settings = get_settings()
+    event = analyze_news(
+        db, find_news(db, news_id), get_model_adapter(settings), settings, request_id=request.state.request_id
+    )
+    db.expire(event.news, ["event"])
+    return event_out(event)
+
+
+@router.get("/events/{event_id}", response_model=EventOut)
+def event_detail(event_id: UUID, db: DB):
+    return event_out(find_event(db, event_id))
+
+
+@router.get("/events/{event_id}/analysis", response_model=AnalysisResponse)
+def analysis_detail(event_id: UUID, db: DB):
+    event = find_event(db, event_id)
+    return AnalysisResponse(
+        event_id=event.id,
+        is_demo=event.is_demo,
+        generation_method=event.generation_method,
+        provider=event.provider,
+        model_name=event.model_name,
+        prompt_version=event.prompt_version,
+        input_hash=event.input_hash,
+        created_at=event.created_at,
+        analysis=AnalysisOutput.model_validate(event.analysis_json),
+        evidence=[
+            EvidenceOut(
+                quote=item.quote,
+                url=item.url,
+                kind=item.kind,
+                source_kind=item.source_kind,
+                verification_status=item.verification_status,
+            )
+            for item in event.evidence
+        ],
+        limitations=[
+            "仅分析标题与有限摘要，未抓取或核实原文全文。",
+            "官方声明不等于独立核实的事实；引用匹配仅验证出处，不验证主张真伪。",
+            "潜在影响不是预测结果，不构成投资建议。",
+        ],
+    )
+
+
+@router.post("/demo", response_model=DemoResponse)
+def demo(db: DB):
+    if not get_settings().allow_demo:
+        raise AppError("DEMO_DISABLED", "此环境未开放演示资料。", 403)
+    event = seed_demo(db)
+    return DemoResponse(
+        news_id=event.news_item_id, event_id=event.id, message="已加载自编演示资料：非实时资讯、非模型输出。"
+    )
