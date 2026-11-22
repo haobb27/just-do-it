@@ -48,12 +48,14 @@ def validate_report(report: OfficialReport, website: str, now: datetime) -> None
 
 def dataset_summary(item: ForecastDataset) -> DatasetSummary:
     return DatasetSummary(id=item.id, name=item.name, source_id=item.source_id, is_demo=item.is_demo,
-                          source_name=item.data["source_name"], rule=item.data["rule"],
+                          source_name=item.data["source_name"], rule=item.data["rule"], archive=item.data.get("archive"),
                           created_at=item.created_at.astimezone(timezone.utc))
 
 
 def dataset_out(item: ForecastDataset) -> DatasetOut:
-    return DatasetOut(**dataset_summary(item).model_dump(), cases=item.data["cases"])
+    return DatasetOut(
+        **dataset_summary(item).model_dump(), cases=item.data["cases"], archive_releases=item.data.get("archive_releases", []),
+    )
 
 
 def create_dataset(db: Session, body: DatasetCreate) -> DatasetOut:
@@ -104,6 +106,7 @@ def run_backtest(db: Session, dataset: ForecastDataset, cutoff: datetime) -> Bac
     average = (sum(scores) / len(scores)).quantize(Decimal("0.000001")) if scores else None
     report = BacktestOut(
         id=uuid4(), dataset_id=dataset.id, model_version=MODEL_VERSION, created_at=now,
+        dataset_version=(dataset.data.get("archive") or {}).get("version"),
         cutoff=cutoff, is_demo=dataset.is_demo, rows=rows, scored_count=len(scores), mean_brier_score=average,
         excluded_not_public=excluded,
         interpretation="少量留出样本的评分波动较大。" if len(scores) < 30 else "评分以当前留出数据集为限。",

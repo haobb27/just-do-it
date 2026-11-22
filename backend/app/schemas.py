@@ -105,6 +105,7 @@ class SourceOut(BaseModel):
     website_url: str
     source_kind: str
     usage_notes: str
+    license_url: str | None = None
     enabled: bool
     last_fetched_at: datetime | None
     last_status: str | None
@@ -121,6 +122,10 @@ class NewsOut(BaseModel):
     summary: str
     url: str
     published_at: datetime | None
+    official_url: str | None = None
+    source_updated_at: datetime | None = None
+    source_category: str | None = None
+    verification_status: Literal["demo", "official_source", "pending"] = "pending"
     fetched_at: datetime
     domain: str
     is_demo: bool

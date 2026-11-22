@@ -7,11 +7,32 @@ export type HistoricalCase = OfficialReport & { case_id: string; role: "referenc
 export type ForecastStatus = "open" | "awaiting_review" | "resolved" | "undeterminable";
 export type ReviewOutcome = "occurred" | "not_occurred" | "uncertain" | "undeterminable";
 
-export interface Dataset {
-  id: string; name: string; source_id: string; source_name: string; is_demo: boolean; rule: ForecastRule; created_at: string;
+export interface ArchiveProvenance {
+  version: string;
+  protocol: string;
+  publisher_url: string;
+  source_url: string;
+  collected_at: string;
+  release_count: number;
+  reference_count: number;
+  holdout_count: number;
+  availability_rule: string;
 }
 
-export interface DatasetDetails extends Dataset { cases: HistoricalCase[] }
+export interface ArchiveRelease {
+  id: number;
+  tag_name: string;
+  published_at: string;
+  html_url: string;
+  url: string;
+}
+
+export interface Dataset {
+  id: string; name: string; source_id: string; source_name: string; is_demo: boolean; rule: ForecastRule; created_at: string;
+  archive?: ArchiveProvenance | null;
+}
+
+export interface DatasetDetails extends Dataset { cases: HistoricalCase[]; archive_releases?: ArchiveRelease[] }
 
 export interface ForecastDefinition {
   event_id: string; impact_id: string; source_id: string; source_name: string; source_website: string; is_demo: boolean;
@@ -40,6 +61,7 @@ export interface Forecast extends ForecastSummary { versions: ForecastVersion[];
 
 export interface Backtest {
   id: string; dataset_id: string; cutoff: string; created_at: string; model_version: string; is_demo: boolean; scored_count: number; mean_brier_score: string | null;
+  dataset_version?: string | null;
   excluded_not_public: number; interpretation: string;
   rows: { case_id: string; as_of: string; outcome_available_at: string; outcome: boolean; estimate: Estimate; brier_score: string | null }[];
 }

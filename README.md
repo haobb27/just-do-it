@@ -1,6 +1,8 @@
 # FutureLens
 
-FutureLens **V1 M4** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系、假设推演和可验证预测。预测支持历史基准频率、版本快照、人工结果核验和留出回测。
+FutureLens **V1.2** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系、假设推演和可验证预测。预测支持历史基准频率、版本快照、人工结果核验和留出回测。
+
+V1.2 通过 GOV.UK Search 接入英国科学、创新与技术部的 AI 公告元数据，并在「历史验证」展示 vLLM 官方发布档案的留出回测。本机模型调用上限继续为 0，抓取的真实资讯可阅读和追溯到原文，仍需授权的运行时模型才能生成新的结构分析。来源条款、历史样本口径、复现步骤和实测结果见 [V1.2 数据验收](docs/V12_DATA_VALIDATION.md)。
 
 技术栈：Next.js 16 / React / TypeScript / Tailwind CSS 4；Python 3.12+ / FastAPI / Pydantic / SQLAlchemy；PostgreSQL / Alembic；pytest / Vitest。依赖由 `backend/uv.lock` 和 `frontend/package-lock.json` 锁定。
 

@@ -111,24 +111,30 @@ export default function NewsDashboard() {
           <div className="section-heading"><h2 id="news-heading">资讯列表</h2><button className="button button-quiet" onClick={news.reload} disabled={news.loading}>刷新列表</button></div>
           <div className="filters">
             <div className="segmented" role="group" aria-label="数据类型">{dataModes.map((item) => <button key={item.value} aria-pressed={mode === item.value} onClick={() => { setMode(item.value); setOffset(0); }}>{item.label}</button>)}</div>
-            <label className="select-field"><span>资讯来源</span><select value={sourceId} onChange={(event) => { setSourceId(event.target.value); setOffset(0); }} disabled={sources.loading}><option value="">全部来源</option>{sources.data?.map((source) => <option value={source.id} key={source.id}>{source.name}</option>)}</select></label>
+            <label className="select-field"><span>资讯来源</span><select value={sourceId} onChange={(event) => { setSourceId(event.target.value); setOffset(0); }} disabled={sources.loading}><option value="">全部来源</option>{sources.data?.filter((source) => source.adapter_type !== "release_archive").map((source) => <option value={source.id} key={source.id}>{source.name}</option>)}</select></label>
           </div>
           <p className="small muted list-caption">{mode === "demo" ? "仅显示已由用户主动加载的自编演示内容。" : mode === "all" ? "真实资讯与已加载的演示内容分别标记，不混淆来源。" : "来自海外信息源的真实资讯；抓取不等于独立核验。"}</p>
           {news.loading ? <Loading text="正在加载资讯列表…" /> : news.error ? <ErrorNotice error={news.error} retry={news.reload} title="资讯列表加载失败" /> : items.length === 0 ? <div className="empty-state"><h3>{offset > 0 ? "本页暂无资讯" : "当前筛选下暂无资讯"}</h3><p>{mode === "demo" ? "演示不会自动出现。如需了解结构，可使用右侧「加载自编演示」按钮。" : "尝试调整筛选，或点击「抓取最新资讯」获取来源内容。"}</p><button className="button" onClick={() => { setSourceId(""); setOffset(0); news.reload(); }}>重置筛选并刷新</button></div> : <div className="news-list">{items.map((item) => <article className="news-item" key={item.id}>
-            <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} /></div>
+            <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} />
+              {!item.is_demo && <span>{item.verification_status === "official_source" ? "官方公告 · 内容待独立核验" : "内容待核验"}</span>}
+              {item.source_category && <span>{item.source_category === "press_release" ? "新闻稿" : "部门动态"}</span>}
+            </div>
             <h3>{item.event_id ? <Link href={`/events/${encodeURIComponent(item.event_id)}`}>{item.title}</Link> : item.title}</h3>
             <p className="news-summary">{item.summary || "来源未提供摘要，请阅读原文。"}</p>
-            <div className="small muted time-line"><span>发布 {formatTime(item.published_at)}</span><span>抓取 {formatTime(item.fetched_at)}</span></div>
-            <div className="item-footer"><OriginalLink url={item.url} />{item.event_id ? <Link className="button" href={`/events/${encodeURIComponent(item.event_id)}`}>查看事件 →</Link> : item.is_demo ? <span className="small muted">演示未关联事件，不能调用模型</span> : <button className="button button-primary" disabled={!!pending || callsDisabled} onClick={() => analyze(item)}>分析这条资讯</button>}</div>
+            <div className="small muted time-line"><span>{item.source_category ? "首次发布" : "发布"} {formatTime(item.published_at)}</span>
+              {item.source_updated_at && <span>来源更新 {formatTime(item.source_updated_at)}</span>}
+              <span>抓取 {formatTime(item.fetched_at)}</span>
+            </div>
+            <div className="item-footer"><OriginalLink url={item.official_url ?? item.url}>{item.official_url ? "查看官方公告" : "查看原文"}</OriginalLink>{item.event_id ? <Link className="button" href={`/events/${encodeURIComponent(item.event_id)}`}>查看事件 →</Link> : item.is_demo ? <span className="small muted">演示未关联事件，不能调用模型</span> : <button className="button button-primary" disabled={!!pending || callsDisabled} onClick={() => analyze(item)}>分析这条资讯</button>}</div>
           </article>)}</div>}
           <nav className="pagination" aria-label="资讯分页"><span className="small muted">{news.data ? total ? `共 ${total} 条 · 第 ${Math.floor(offset / PAGE_SIZE) + 1} 页` : "共 0 条" : "等待列表数据"}</span><div className="actions"><button className="button" disabled={news.loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}>上一页</button><button className="button" disabled={news.loading || !news.data || offset + PAGE_SIZE >= total} onClick={() => setOffset((value) => value + PAGE_SIZE)}>下一页</button></div></nav>
         </section>
 
         <aside className="sidebar">
           <section className="card" aria-labelledby="sources-heading"><div className="section-heading"><h2 id="sources-heading">来源状态</h2><button className="button button-quiet" disabled={sources.loading} onClick={sources.reload}>刷新</button></div><p className="small muted">官方来源说明发布主体，不代表内容已被独立核验。</p>
-            {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{sources.data.map((source) => <li key={source.id}>
+            {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{sources.data.filter((source) => source.adapter_type !== "release_archive").map((source) => <li key={source.id}>
               <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.last_status === "error" ? "error-text" : "muted"}`}>{!source.enabled ? "已停用" : source.last_status === "error" ? "抓取失败" : source.last_status === "ok" ? "抓取成功" : "尚未抓取"}</span></div>
-              <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink></div><p className="small muted">最近抓取：{formatTime(source.last_fetched_at)}</p>
+              <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink>{source.license_url && <OriginalLink url={source.license_url}>使用许可</OriginalLink>}</div><p className="small muted">最近抓取：{formatTime(source.last_fetched_at)}</p>
               {source.last_status === "error" && <div className="source-error"><p>{source.last_error ?? "来源抓取失败，请重试。"}</p><button className="button button-danger" disabled={!!pending || !source.enabled} onClick={() => ingest([source.id])}>重试抓取</button></div>}
               {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p></details>}
             </li>)}</ul>}

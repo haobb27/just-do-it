@@ -48,6 +48,26 @@ class DatasetCreate(StrictModel):
     cases: Annotated[list[HistoricalCase], Field(min_length=1, max_length=300)]
 
 
+class ArchiveRelease(StrictModel):
+    id: Annotated[int, Field(gt=0, strict=True)]
+    tag_name: str
+    published_at: AwareDatetime
+    html_url: HttpUrl
+    url: HttpUrl
+
+
+class ArchiveProvenance(BaseModel):
+    version: str
+    protocol: str
+    publisher_url: HttpUrl
+    source_url: HttpUrl
+    collected_at: AwareDatetime
+    release_count: int
+    reference_count: int
+    holdout_count: int
+    availability_rule: str
+
+
 class DatasetSummary(BaseModel):
     id: UUID
     name: str
@@ -56,10 +76,12 @@ class DatasetSummary(BaseModel):
     is_demo: bool
     rule: ForecastRule
     created_at: AwareDatetime
+    archive: ArchiveProvenance | None = None
 
 
 class DatasetOut(DatasetSummary):
     cases: list[HistoricalCase]
+    archive_releases: list[ArchiveRelease] = Field(default_factory=list)
 
 
 class ForecastCreate(StrictModel):
@@ -166,6 +188,7 @@ class BacktestRow(BaseModel):
 class BacktestOut(BaseModel):
     id: UUID
     dataset_id: UUID
+    dataset_version: str | None = None
     model_version: str
     cutoff: AwareDatetime
     created_at: AwareDatetime

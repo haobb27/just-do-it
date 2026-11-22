@@ -36,6 +36,9 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
                 summary=article.summary,
                 url=article.url,
                 published_at=article.published_at,
+                official_url=article.official_url if source.source_kind == "official" else None,
+                source_updated_at=article.source_updated_at,
+                source_category=article.source_category,
                 domain="ai",
                 is_demo=False,
             )

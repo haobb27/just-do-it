@@ -87,3 +87,10 @@ Qoder 适配器显式使用独立 PAT，禁止隐式使用编辑器登录；`too
 - `forecast_datasets` 保存人工登记的官方观测资料和首次公开时间，参考与留出按角色分开。经验频率基于不少于五条同口径且当时已公开的参考案例。换用数据集时校验来源、演示类型、指标、单位、阈值和窗口长度。`ProbabilityEstimator` 保留独立的替换接口。
 - 到期后验证覆盖全窗口的来源域名、发布时间和观测值，使用阈值生成结果。`forecast_reviews` 追加人工复核和更正，`forecast_outcomes` 保留当前判定。缺失和冲突对应待验证，审核人明确记录永久缺证时可标记无法判定。
 - `forecast_backtests` 为每次回测保存数据集、时间截止和模型版本。每条留出案例仅使用其预测时间点前公开的参考资料，其实际结果还须在回测截止前公开。有效的二元判定和有概率的版本才计 Brier Score。
+
+## V1.2 资讯来源与历史档案
+
+- GOV.UK Search 是单独的 `govuk_search` 适配器。固定 HTTPS 地址和 DSIT 筛选只收集标题、短摘要、官方 URL、来源分类及时间。`first_published_at` 和 `public_timestamp` 映射至不同字段，资讯首次发布时间缺失时为空。按 `source_id / content_id` 去重，资料首次入库后保留其快照；来源状态单独记录每次抓取结果。
+- Alembic `0006` 给 `sources` 加入可空的 `license_url`，给 `news_items` 加入可空的 `official_url`、`source_updated_at`、`source_category`。资讯 API 区分 `demo`、`pending`、`official_source`；最后一项表示可回溯官方公告，正文陈述仍待独立核验。原有 M1 的证据分级和审计接口继续执行。
+- 审核过的 vLLM 发布清单由本地 CLI 经 M4 的 `create_dataset`、`run_backtest` 写入历史数据集和回测。数据集版本绑定发布记录内容，观测窗口、证据和各次评分的参考 IDs 一并留存。公开的数据集写入 API 不能上传官方档案标识。回测是事后重建的结果，使用原有 JSONB 快照，无需新增业务表。
+- `/history` 使用现有数据集、详情、回测读接口。GOV.UK 资讯、vLLM 历史数据与自编演示有独立来源和显示状态。

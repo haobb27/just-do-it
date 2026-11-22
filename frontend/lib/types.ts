@@ -14,6 +14,7 @@ export interface SourceOut {
   website_url: string;
   source_kind: string;
   usage_notes: string;
+  license_url?: string | null;
   enabled: boolean;
   last_fetched_at: string | null;
   last_status: string | null;
@@ -30,6 +31,10 @@ export interface NewsOut {
   summary: string;
   url: string;
   published_at: string | null;
+  official_url?: string | null;
+  source_updated_at?: string | null;
+  source_category?: string | null;
+  verification_status?: "official_source" | "pending" | "demo";
   fetched_at: string;
   domain: string;
   is_demo: boolean;

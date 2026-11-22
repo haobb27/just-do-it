@@ -4,6 +4,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.adapters.sources import GOVUK_SEARCH_URL
 from app.database import session_scope
 from app.models import Event, NewsItem, Source
 from app.schemas import AnalysisOutput
@@ -27,6 +28,27 @@ SOURCE_DEFINITIONS = [
         "source_kind": "publisher",
         "enabled": True,
         "usage_notes": "Publisher/community blog RSS; authorship varies and is not automatically official. Metadata/excerpts only, no full-text storage. Review individual post and publisher rights before public/commercial redistribution.",
+    },
+    {
+        "name": "GOV.UK AI / DSIT",
+        "adapter_type": "govuk_search",
+        "feed_url": GOVUK_SEARCH_URL,
+        "website_url": "https://www.gov.uk/government/organisations/department-for-science-innovation-and-technology",
+        "source_kind": "official",
+        "enabled": True,
+        "license_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        "usage_notes": "Contains public sector information licensed under the Open Government Licence v3.0. "
+        "DSIT search metadata and attribution only. Third-party rights and other OGL exclusions apply.",
+    },
+    {
+        "name": "vLLM 官方发布档案",
+        "adapter_type": "release_archive",
+        "feed_url": "",
+        "website_url": "https://api.github.com/repos/vllm-project/vllm/releases",
+        "source_kind": "official",
+        "enabled": False,
+        "license_url": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms",
+        "usage_notes": "Historical archive only. Public release IDs, tags, timestamps and links; no release bodies.",
     },
 ]
 
@@ -104,4 +126,4 @@ def seed_demo(db: Session) -> Event:
 if __name__ == "__main__":
     with session_scope() as db:
         seed_sources(db)
-    print("Configured RSS sources initialized; no news or model output was fabricated.")
+    print("Configured data sources initialized; no news or model output was fabricated.")

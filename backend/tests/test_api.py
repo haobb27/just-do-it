@@ -105,7 +105,8 @@ def test_seed_sources_is_idempotent_and_does_not_create_news_or_demo(db_session,
     second = list(db_session.scalars(select(Source).where(Source.name.in_(names))))
     assert len(first) == len(names) == len(second)
     assert {item.name: item.id for item in second} == first
-    assert all(item.adapter_type == "rss" and item.enabled for item in second)
+    expected = {item["name"]: (item["adapter_type"], item["enabled"]) for item in SOURCE_DEFINITIONS}
+    assert {item.name: (item.adapter_type, item.enabled) for item in second} == expected
     assert count_rows(db_session, NewsItem) == news_before
     assert count_rows(db_session, Event) == events_before
     response = client.get("/api/v1/sources")
