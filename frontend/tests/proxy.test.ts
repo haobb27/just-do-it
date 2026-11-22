@@ -21,7 +21,7 @@ const USERNAME = "test-only-user";
 const PASSWORD = "test-only-password-not-a-real-secret-0123456789";
 const FILE_USERNAME = "fake-file-user";
 const FILE_PASSWORD = "fake-file-password-not-a-real-secret-0123456789";
-const ENV_KEYS = ["DEMO_ACCESS_USERNAME", "DEMO_ACCESS_PASSWORD", "DEMO_ALLOWED_HOSTS", "ALLOWED_ORIGINS"] as const;
+const ENV_KEYS = ["FUTURELENS_LOCAL_DEV", "DEMO_ACCESS_USERNAME", "DEMO_ACCESS_PASSWORD", "DEMO_ALLOWED_HOSTS", "ALLOWED_ORIGINS"] as const;
 const fileMock = vi.mocked(readFile);
 const parseMock = vi.mocked(parseEnv);
 
@@ -97,6 +97,30 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllEnvs());
+
+describe("local development access", () => {
+  beforeEach(() => vi.stubEnv("FUTURELENS_LOCAL_DEV", "1"));
+
+  it.each(["localhost:3000", "127.0.0.1:3000"]) ("allows %s without credentials", async (host) => {
+    await expectAllowed(await proxy(request("/api/v1/status", { host, headers: { "x-forwarded-for": "127.0.0.1" } })));
+    expect(fileMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { host: "demo.example.test" },
+    { headers: { "x-forwarded-host": "demo.example.test" } },
+    { headers: { "x-forwarded-for": "198.51.100.5, 127.0.0.1" } },
+    { headers: { "cf-connecting-ip": "198.51.100.5" } },
+  ])("rejects nonlocal host or proxy headers", async (options) => {
+    await expectDenied(await proxy(request("/", options as Parameters<typeof request>[1])), 400, "HOST_FORBIDDEN");
+  });
+
+  it("still checks write origins", async () => {
+    await expectDenied(await proxy(request("/api/v1/demo", {
+      method: "POST", headers: { origin: "https://demo.example.test" },
+    })), 403, "ORIGIN_FORBIDDEN");
+  });
+});
 
 describe("server-only access configuration", () => {
   it("fails closed when credentials and fallback file are missing", async () => {

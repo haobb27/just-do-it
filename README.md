@@ -21,6 +21,8 @@
 
 ## 演示访问保护
 
+Windows 本机开发通过 `scripts/dev.ps1 backend` 和 `scripts/dev.ps1 frontend` 进入免登录模式。打开 [本机工作台](http://127.0.0.1:3000) 即可使用。此模式要求回环地址，仍校验写入请求的来源。以下 Basic 用户名和密码用于共享演示、Compose 和常规服务启动。
+
 前端全部路由（含静态资源、RSC 与 API 重写）和后端业务接口、`/docs`、`/openapi.json` 均要求 HTTP Basic 凭证。匿名或错误凭证返回 401；未配置口令则拒绝访问，不回退成公开模式。后端只有精确 `/health` 的 GET/HEAD 豁免认证；实际健康路由为 GET，未实现的 HEAD 仍可返回 405。
 
 在项目根目录运行（需要 uv / Python）：

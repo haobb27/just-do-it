@@ -12,6 +12,9 @@ const ACCESS_KEYS = [
   "DEMO_ALLOWED_HOSTS",
   "ALLOWED_ORIGINS",
 ] as const;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const LOCAL_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"];
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 // Validate the original authority, preserving spelling/case and IPv6 brackets.
@@ -116,17 +119,32 @@ function reject(status: number, code: string, message: string): NextResponse {
 }
 
 export async function proxy(request: NextRequest) {
+  const host = hostnameFromHost(request.headers.get("host"));
+  if (process.env.FUTURELENS_LOCAL_DEV === "1") {
+    const forwardedHost = hostnameFromHost(request.headers.get("x-forwarded-host") ?? host);
+    const forwardedFor = request.headers.get("x-forwarded-for") ?? "127.0.0.1";
+    if (!host || !LOOPBACK_HOSTS.has(host) || !forwardedHost || !LOOPBACK_HOSTS.has(forwardedHost)
+      || !forwardedFor.split(",").every((peer) => LOOPBACK_PEERS.has(peer.trim()))
+      || request.headers.has("forwarded") || request.headers.has("cf-connecting-ip")) {
+      return reject(400, "HOST_FORBIDDEN", "Local development requires a loopback address.");
+    }
+    return allowOrigin(request, LOCAL_ORIGINS);
+  }
+
   const access = await readAccessConfig();
   if (!access) return reject(503, "ACCESS_NOT_CONFIGURED", "Demo access is not configured.");
 
-  const host = hostnameFromHost(request.headers.get("host"));
   if (!host || !access.hosts.includes(host)) return reject(400, "HOST_FORBIDDEN", "Host is not allowed.");
   if (!authorized(request.headers.get("authorization"), access.credentialDigest)) {
     return reject(401, "ACCESS_UNAUTHORIZED", "Valid demo credentials are required.");
   }
 
+  return allowOrigin(request, access.origins);
+}
+
+function allowOrigin(request: NextRequest, origins: string[]): NextResponse {
   const origin = request.headers.get("origin");
-  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && origin !== null && !access.origins.includes(origin)) {
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && origin !== null && !origins.includes(origin)) {
     return reject(403, "ORIGIN_FORBIDDEN", "Origin is not allowed.");
   }
 

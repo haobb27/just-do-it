@@ -103,6 +103,29 @@ def test_authenticated_status(api_app, settings, host):
     assert settings.demo_access_password.get_secret_value() not in response.text
 
 
+def test_local_development_allows_loopback_without_credentials(api_app, settings, monkeypatch):
+    monkeypatch.setenv("FUTURELENS_LOCAL_DEV", "1")
+    settings.demo_access_username = ""
+    settings.demo_access_password = SecretStr("")
+    with TestClient(api_app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)) as client:
+        response = client.get("/api/v1/status", headers={"X-Forwarded-Host": "localhost:3000"})
+        assert response.status_code == 200 and "www-authenticate" not in response.headers
+        response = client.post("/api/v1/demo", headers={"Origin": "https://demo.example.test"})
+        assert_rejected(response, 403, "ORIGIN_FORBIDDEN")
+
+
+@pytest.mark.parametrize("peer,headers", [
+    ("198.51.100.5", {}),
+    ("127.0.0.1", {"X-Forwarded-Host": "demo.example.test"}),
+    ("127.0.0.1", {"X-Forwarded-For": "198.51.100.5, 127.0.0.1"}),
+])
+def test_local_development_rejects_non_loopback(api_app, monkeypatch, peer, headers):
+    monkeypatch.setenv("FUTURELENS_LOCAL_DEV", "1")
+    with TestClient(api_app, base_url="http://127.0.0.1:8000", client=(peer, 12345)) as client:
+        response = client.get("/api/v1/status", headers=headers)
+        assert_rejected(response, 400, "HOST_FORBIDDEN")
+
+
 def test_hostile_origin_has_request_id(api_app, settings):
     with TestClient(api_app) as client:
         client.auth = credentials(settings)

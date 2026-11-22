@@ -3,16 +3,40 @@ import binascii
 import hashlib
 import hmac
 import re
+from os import environ
 
 from fastapi import Request
 
 from app.config import Settings
 from app.errors import AppError
 
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+LOOPBACK_PEERS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+HOST_PATTERN = r"(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::[0-9]{1,5})?"
+
+
+def is_local_request(request: Request, host: str) -> bool:
+    forwarded_host = re.fullmatch(HOST_PATTERN, request.headers.get("x-forwarded-host", host))
+    forwarded_for = request.headers.get("x-forwarded-for", "127.0.0.1")
+    return bool(
+        request.client and request.client.host in LOOPBACK_PEERS
+        and forwarded_host and forwarded_host[1].lower() in LOOPBACK_HOSTS
+        and all(peer.strip() in LOOPBACK_PEERS for peer in forwarded_for.split(","))
+        and "forwarded" not in request.headers and "cf-connecting-ip" not in request.headers
+    )
+
 
 def verify_access(request: Request, settings: Settings) -> None:
     host = request.headers.get("host", "")
-    match = re.fullmatch(r"(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::[0-9]{1,5})?", host)
+    match = re.fullmatch(HOST_PATTERN, host)
+    if environ.get("FUTURELENS_LOCAL_DEV") == "1":
+        if not match or match[1].lower() not in LOOPBACK_HOSTS or not is_local_request(request, host):
+            raise AppError("HOST_FORBIDDEN", "本机开发模式只接受回环地址访问。", 400)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin is not None and origin not in {"http://localhost:3000", "http://127.0.0.1:3000"}:
+                raise AppError("ORIGIN_FORBIDDEN", "不允许该网页来源发起写入请求。", 403)
+        return
     if not match or match[1].lower() not in settings.demo_allowed_hosts:
         raise AppError("HOST_FORBIDDEN", "不允许该访问域名。", 400)
     if request.url.path == "/health" and request.method in {"GET", "HEAD"}:
