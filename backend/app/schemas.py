@@ -173,6 +173,7 @@ class DemoResponse(BaseModel):
 
 class LLMStatus(BaseModel):
     configured: bool
+    zero_call_limit: bool
     provider: str
     model: str | None
 

@@ -14,6 +14,8 @@
 - 自编演示资料必须主动加载，始终显示“非实时、非模型”；真实来源失败不会自动切换演示。
 - 迁移、OpenAPI、统一错误响应、请求编号与无密钥日志、后端及前端测试。
 
+2026-11-22 Codex 接管及 M1 离线验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
+
 实际执行结果和未验证事项见 [验收记录](docs/verification.md)，设计见 [架构](docs/architecture.md)，过程见 [开发记录](docs/development-log.md)。
 
 ## 演示访问保护
@@ -204,7 +206,7 @@ LLM_MAX_CALLS=0
 - **事务与中断**：调用适配器**之前提交** `running` 预留行；验证通过的 Event/关系图结果与成功审计在同一事务中原子存储；失败审计在业务图事务回滚后仍保留。进程崩溃留下的 `running` 行继续占用累计名额并阻止同条资讯再次调用，必须由操作人员手工复核；没有自动重跑或超时租约，不能靠删审计记录恢复额度。
 - **统计边界**：旧的未审计历史调用不回填、不伪造（包括上述历史真实失败）；审计计数为 0 不表示历史调用或未知账单为 0。`usage` 仅保留白名单中的 SDK result Credits/tokens 或 HTTP 响应提供的 token usage；未提供 Credits 时 `credits=null`（未知），不能写成 0 或免费，不按 tokens 猜算 Credits，不自动查询余额。一次后端尝试可能仍有 SDK 内部多次请求，本地次数上限不保证最大账单。
 
-新增 **Alembic `0002` 仅增建 `model_calls`**，不重建旧业务表。列为 `id`、`news_item_id`、`request_id`、`provider`、`model_name`、`status`、`started_at`、`finished_at`、`duration_ms`、`stage`、`error_code`、`diagnostic`、`usage`；诊断须脱敏，用量仅保留白名单字段。本机迁移已完成；迁移前保存原有业务数据，并在测试库独立临时 schema 内验证恢复后回滚，迁移后 31 条资讯及其他原有业务行的哈希保持不变。审计表当前为 0 行，不回填历史失败调用。
+新增 **Alembic `0002` 仅增建 `model_calls`**，不重建旧业务表。列为 `id`、`news_item_id`、`request_id`、`provider`、`model_name`、`status`、`started_at`、`finished_at`、`duration_ms`、`stage`、`error_code`、`diagnostic`、`usage`；诊断须脱敏，用量仅保留白名单字段。本机迁移已完成；迁移前保存原有业务数据，并在测试库独立临时 schema 内验证恢复后回滚，迁移后 31 条资讯及其他原有业务行的哈希保持不变。迁移完成当时审计表为 0 行，不回填迁移前的历史失败调用。
 
 ### 只读审计检查
 

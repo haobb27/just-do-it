@@ -21,6 +21,7 @@ export default function NewsDashboard() {
   const [offset, setOffset] = useState(0);
   const sources = useResource("sources", api.sources);
   const status = useResource("status", api.status);
+  const callsDisabled = status.data?.llm.zero_call_limit === true;
   const news = useResource(`news:${mode}:${sourceId}:${offset}`, (signal) => api.news({ data_mode: mode, source_id: sourceId, limit: PAGE_SIZE, offset }, signal));
   const [pending, setPending] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{ error: unknown; retry: () => void } | null>(null);
@@ -69,6 +70,7 @@ export default function NewsDashboard() {
   }
 
   function analyze(item: NewsOut) {
+    if (callsDisabled) return;
     void mutate(`正在分析：${item.title}`, (signal) => api.analyze(item.id, signal), (event) => {
       router.push(`/events/${encodeURIComponent(event.id)}`);
     }, () => analyze(item));
@@ -88,10 +90,11 @@ export default function NewsDashboard() {
       <section className="status-strip" aria-label="工作台状态">
         <div><span className="small muted">当前范围</span><strong>第一阶段 · AI 行业</strong><span className="small muted">仅整理与分析已发生的事件</span></div>
         <div><span className="small muted">来源接入</span><strong>{sources.data ? `${sources.data.filter((source) => source.enabled).length} 个已启用来源` : sources.loading ? "读取来源中…" : "来源状态不可用"}</strong><span className="small muted">手动抓取，不自动加载演示</span></div>
-        <div><span className="small muted">分析服务</span><strong>{status.loading ? "检查配置中…" : !status.data ? "状态不可用" : status.data.llm.configured ? "模型已配置" : "模型未配置"}</strong><span className="small muted">{status.data?.llm.configured ? `${status.data.llm.provider} / ${status.data.llm.model ?? "未提供模型名称"}` : "模型凭据仅由后端管理"}</span></div>
+        <div><span className="small muted">分析服务</span><strong>{status.loading ? "检查配置中…" : !status.data ? "状态不可用" : callsDisabled ? "新模型调用已关闭" : status.data.llm.configured ? "模型已配置" : "模型未配置"}</strong><span className="small muted">{status.data?.llm.configured ? `${status.data.llm.provider} / ${status.data.llm.model ?? "未提供模型名称"}` : "模型凭据仅由后端管理"}</span></div>
       </section>
       {!!status.error && <ErrorNotice error={status.error} retry={status.reload} title="无法读取服务状态" />}
-      {status.data && !status.data.llm.configured && <div className="notice"><strong>尚未配置分析模型</strong><p>可以抓取和阅读真实资讯；生成结构分析需先由管理员配置后端模型。配置后可<button className="inline-button" onClick={status.reload}>重新检查状态</button>，不会自动使用演示结果。</p></div>}
+      {callsDisabled && <div className="notice"><strong>本地模型调用上限为 0</strong><p>仍可阅读资讯、查看已有分析和加载自编演示。</p></div>}
+      {status.data && !callsDisabled && !status.data.llm.configured && <div className="notice"><strong>尚未配置分析模型</strong><p>可以抓取和阅读真实资讯；生成结构分析需先由管理员配置后端模型。配置后可<button className="inline-button" onClick={status.reload}>重新检查状态</button>，不会自动使用演示结果。</p></div>}
       {pending && <Loading text={pending} />}
       {mutationError && <ErrorNotice error={mutationError.error} retry={pending ? undefined : mutationError.retry} />}
       {ingestion && <section className={`notice ${failedSources.length ? "notice-error" : "notice-success"}`} role={failedSources.length ? "alert" : "status"} aria-label="抓取结果">
@@ -116,7 +119,7 @@ export default function NewsDashboard() {
             <h3>{item.event_id ? <Link href={`/events/${encodeURIComponent(item.event_id)}`}>{item.title}</Link> : item.title}</h3>
             <p className="news-summary">{item.summary || "来源未提供摘要，请阅读原文。"}</p>
             <div className="small muted time-line"><span>发布 {formatTime(item.published_at)}</span><span>抓取 {formatTime(item.fetched_at)}</span></div>
-            <div className="item-footer"><OriginalLink url={item.url} />{item.event_id ? <Link className="button" href={`/events/${encodeURIComponent(item.event_id)}`}>查看事件 →</Link> : item.is_demo ? <span className="small muted">演示未关联事件，不能调用模型</span> : <button className="button button-primary" disabled={!!pending} onClick={() => analyze(item)}>分析这条资讯</button>}</div>
+            <div className="item-footer"><OriginalLink url={item.url} />{item.event_id ? <Link className="button" href={`/events/${encodeURIComponent(item.event_id)}`}>查看事件 →</Link> : item.is_demo ? <span className="small muted">演示未关联事件，不能调用模型</span> : <button className="button button-primary" disabled={!!pending || callsDisabled} onClick={() => analyze(item)}>分析这条资讯</button>}</div>
           </article>)}</div>}
           <nav className="pagination" aria-label="资讯分页"><span className="small muted">{news.data ? total ? `共 ${total} 条 · 第 ${Math.floor(offset / PAGE_SIZE) + 1} 页` : "共 0 条" : "等待列表数据"}</span><div className="actions"><button className="button" disabled={news.loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}>上一页</button><button className="button" disabled={news.loading || !news.data || offset + PAGE_SIZE >= total} onClick={() => setOffset((value) => value + PAGE_SIZE)}>下一页</button></div></nav>
         </section>

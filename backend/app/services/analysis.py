@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.adapters.llm import PROMPT_VERSION, ModelAdapter
 from app.config import Settings
 from app.errors import AppError
-from app.evidence import evidence_candidates, validation_failure
+from app.evidence import evidence_candidates, validate_official_support, validation_failure
 from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, ModelCall, NewsItem, utcnow
 from app.schemas import AnalysisOutput, KnowledgeKind
 
@@ -50,9 +50,7 @@ def validate_grounding(output: AnalysisOutput, source: dict) -> None:
     for index, impact in enumerate(output.impacts):
         if impact.kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
             raise validation_failure(source, f"impacts[{index}].kind", "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
-    for index, claim in enumerate(output.changes):
-        if claim.kind == KnowledgeKind.OFFICIAL_STATEMENT and not any(output.evidence[ref].kind == KnowledgeKind.OFFICIAL_STATEMENT for ref in claim.evidence_indices):
-            raise validation_failure(source, f"changes[{index}].evidence_indices", "unsupported_official_statement", "official_evidence_required")
+    validate_official_support(output, source, candidates)
 
 
 def persist_event(

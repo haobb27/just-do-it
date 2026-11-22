@@ -89,7 +89,7 @@ def test_health_uses_dedicated_test_engine_and_status_disables_model(client, set
     assert response.status_code == 200
     body = response.json()
     assert settings.llm_provider == "disabled"
-    assert body["llm"] == {"configured": False, "provider": "disabled", "model": None}
+    assert body["llm"] == {"configured": False, "zero_call_limit": False, "provider": "disabled", "model": None}
     assert body["domains"] == ["ai"]
     assert body["forecast_engine_enabled"] is False
     assert body["scenario_engine_enabled"] is False

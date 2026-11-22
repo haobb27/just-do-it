@@ -26,6 +26,19 @@ describe("news workbench", () => {
     expect(api.demo).not.toHaveBeenCalled();
     expect(api.analyze).not.toHaveBeenCalled();
   });
+  it("disables new model calls at zero cap and keeps saved analyses available", async () => {
+    vi.mocked(api.status).mockResolvedValue({ ...status, llm: { ...status.llm, zero_call_limit: true } });
+    vi.mocked(api.news).mockResolvedValue({
+      items: [newsItem, { ...newsItem, id: "saved-item", event_id: event.id }], total: 2, limit: 20, offset: 0,
+    });
+    render(<NewsDashboard />);
+    expect(await screen.findByText("本地模型调用上限为 0")).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "分析这条资讯" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(api.analyze).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "查看事件 →" })).toHaveAttribute("href", `/events/${event.id}`);
+  });
   it("analyzes an unanalyzed article and navigates to its returned event", async () => {
     render(<NewsDashboard />);
     fireEvent.click(await screen.findByRole("button", { name: "分析这条资讯" }));

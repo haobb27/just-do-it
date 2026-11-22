@@ -11,13 +11,7 @@ from sqlalchemy import func, select
 from app.adapters.llm import OpenAICompatibleAdapter
 from app.adapters.telemetry import CallTelemetry
 from app.errors import AppError
-from app.evidence import (
-    SUPPORT_LIMITATION,
-    UNCERTAIN_PREFIX,
-    evidence_candidates,
-    model_source,
-    resolve_model_output,
-)
+from app.evidence import evidence_candidates, model_source, resolve_model_output
 from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, ModelCall
 from app.schemas import AnalysisOutput
 from app.services.analysis import analyze_news, source_snapshot, validate_grounding
@@ -94,7 +88,11 @@ def test_analysis_evidence_short_and_long_excerpts_remain_locatable(evidence_sou
         assert item["text"] == summary[item["start"]:item["end"]]
     if len(summary) > 500:
         assert len(candidates) >= 2
-    output = resolve(id_payload(evidence_source), evidence_source)
+    payload = id_payload(evidence_source)
+    if candidates[-1]["is_fragment"]:
+        payload.update(summary="摘要分段后只能定位原文片段。", summary_kind="inference")
+        payload["changes"][0].update(description="片段的含义仍需结合上下文。", kind="inference")
+    output = resolve(payload, evidence_source)
     validate_grounding(output, evidence_source)
     expected_kind = "inference" if len(summary) > 500 else "official_statement"
     assert output.summary_kind == expected_kind
@@ -213,51 +211,31 @@ def test_analysis_evidence_valid_id_never_permits_verified_fact(evidence_source,
     assert error.value.code == "ANALYSIS_UNVERIFIED_FACT"
 
 
+@pytest.mark.parametrize("field_path", ["summary", "changes[0].description"])
 @pytest.mark.parametrize("description", [
     "示例实验室宣布试点，但效果未核实。",
     "The pilot achieved a 90% cost reduction.",
     "measured benefits were reported.",
 ])
-def test_analysis_evidence_ids_do_not_prove_semantic_support(evidence_source, description):
+def test_analysis_evidence_ids_do_not_prove_semantic_support(evidence_source, field_path, description):
     payload = id_payload(evidence_source)
-    payload["summary"] = description
-    payload["changes"][0]["description"] = description
-    output = resolve(payload, evidence_source)
-    assert output.summary_kind == output.changes[0].kind == "inference"
-    assert output.summary == output.changes[0].description == UNCERTAIN_PREFIX + description
-    assert SUPPORT_LIMITATION in output.uncertainties
-    assert output.evidence[0].kind == "official_statement"
-    validate_grounding(output, evidence_source)
+    if field_path == "summary":
+        payload["summary"] = description
+    else:
+        payload["changes"][0]["description"] = description
+    with pytest.raises(AppError) as error:
+        resolve(payload, evidence_source)
+    assert error.value.code == "ANALYSIS_UNGROUNDED_EVIDENCE"
+    assert error.value.validation_diagnostic["field_path"] == field_path
 
 
 def test_analysis_evidence_split_negation_cannot_become_official_statement(evidence_source):
     evidence_source["summary"] = "X" * 495 + ". No measured benefits were reported."
     payload = id_payload(evidence_source)
     assert payload["summary"] == "measured benefits were reported."
-    output = resolve(payload, evidence_source)
-    assert output.summary_kind == output.changes[0].kind == output.evidence[0].kind == "inference"
-    assert output.summary.startswith(UNCERTAIN_PREFIX)
-    assert SUPPORT_LIMITATION in output.uncertainties
-    validate_grounding(output, evidence_source)
-
-
-@pytest.mark.parametrize("field", ["summary", "description"])
-@pytest.mark.parametrize("overflow", [False, True])
-def test_analysis_evidence_downgrade_length_boundary(evidence_source, field, overflow):
-    payload = id_payload(evidence_source)
-    description = "x" * (2000 - len(UNCERTAIN_PREFIX) + int(overflow))
-    if field == "summary":
-        payload["summary"] = description
-    else:
-        payload["changes"][0]["description"] = description
-    if overflow:
-        with pytest.raises(AppError) as error:
-            resolve(payload, evidence_source)
-        assert error.value.code == "LLM_INVALID_OUTPUT"
-    else:
-        output = resolve(payload, evidence_source)
-        actual = output.summary if field == "summary" else output.changes[0].description
-        assert len(actual) == 2000 and actual.startswith(UNCERTAIN_PREFIX)
+    with pytest.raises(AppError) as error:
+        resolve(payload, evidence_source)
+    assert error.value.validation_diagnostic["rule"] == "exact_official_evidence_required"
 
 
 def test_analysis_evidence_nonofficial_and_confirmed_impact_rejected(evidence_source):
@@ -280,10 +258,11 @@ def test_analysis_evidence_nonofficial_and_confirmed_impact_rejected(evidence_so
 
 def test_analysis_evidence_inference_cannot_support_official_claim(evidence_source):
     payload = resolve(id_payload(evidence_source), evidence_source).model_dump(mode="json")
+    payload["summary_kind"] = "inference"
     payload["evidence"][0]["kind"] = "inference"
     with pytest.raises(AppError) as error:
         validate_grounding(AnalysisOutput.model_validate(payload), evidence_source)
-    assert error.value.validation_diagnostic["rule"] == "official_evidence_required"
+    assert error.value.validation_diagnostic["rule"] == "exact_official_evidence_required"
 
 
 @pytest.mark.parametrize("mutation", ["quote", "url", "id"])
@@ -306,15 +285,6 @@ def test_analysis_evidence_model_cannot_override_server_candidates(evidence_sour
         output = resolve(payload, evidence_source)
         assert output.evidence[0].quote == evidence_source["summary"]
         assert str(output.evidence[0].url) == evidence_source["url"]
-
-
-@pytest.mark.parametrize("length,uncertainties", [(2000, 1), (20, 20)])
-def test_analysis_evidence_downgrade_never_silently_truncates_or_drops_warning(evidence_source, length, uncertainties):
-    payload = id_payload(evidence_source)
-    payload["summary"] = "x" * length
-    payload["uncertainties"] = ["Existing uncertainty"] * uncertainties
-    with pytest.raises(AppError):
-        resolve(payload, evidence_source)
 
 
 def test_analysis_evidence_empty_source_rejected(evidence_source):
@@ -357,6 +327,8 @@ class FixedModel:
             payload["evidence"] = []
         elif self.mutation == "fact":
             payload["summary_kind"] = "fact"
+        elif self.mutation == "unsupported_official":
+            payload["changes"][0]["description"] = "TEST ONLY: the source never said this."
         output = resolve(payload, source)
         if self.mutation in {"quote", "url"}:
             public = output.model_dump(mode="json")
@@ -365,7 +337,9 @@ class FixedModel:
         return output
 
 
-@pytest.mark.parametrize("mutation", [None, "unknown_id", "missing_evidence", "fact", "quote", "url"])
+@pytest.mark.parametrize(
+    "mutation", [None, "unknown_id", "missing_evidence", "fact", "unsupported_official", "quote", "url"]
+)
 def test_analysis_evidence_persistence_and_durable_safe_audit(db_session, news, settings, mutation):
     models = (Event, Entity, EventChange, Evidence, ImpactRelation)
     before = {model: db_session.scalar(select(func.count()).select_from(model)) for model in models}

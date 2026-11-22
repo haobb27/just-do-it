@@ -151,6 +151,10 @@ def test_api_zero_cap_never_reaches_transport_or_creates_a_reservation(
     settings.llm_max_calls = 0
     before = _count(db_session, ModelCall)
     graph_before = _graph_counts(db_session)
+    status = client.get("/api/v1/status")
+    assert status.status_code == 200
+    assert status.json()["llm"]["configured"] is True
+    assert status.json()["llm"]["zero_call_limit"] is True
     _assert_error(client.post(f"/api/v1/news/{news.id}/analyze"), 429, "LLM_CALL_LIMIT_REACHED")
     assert requests == []
     assert _calls(db_session, news.id) == []

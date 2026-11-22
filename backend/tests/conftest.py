@@ -83,7 +83,7 @@ def article_data():
         "source_id": str(uuid4()),
         "title": "[测试替身] 示例实验室发布评测工具",
         "summary": "示例实验室宣布开放评测工具。尚未提供性能数据或使用条款。",
-        "url": "https://openai.com/test-only/evaluation-tool",
+        "url": "https://example.invalid/test-only/evaluation-tool",
         "source_name": "TEST_ONLY official source",
         "source_kind": "official",
         "published_at": None,

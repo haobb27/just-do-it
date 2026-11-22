@@ -96,6 +96,7 @@ def status():
         domains=["ai"],
         llm={
             "configured": settings.llm_configured,
+            "zero_call_limit": settings.llm_max_calls == 0,
             "provider": settings.llm_provider,
             "model": settings.llm_model or None,
         },

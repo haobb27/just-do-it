@@ -132,7 +132,7 @@ export interface DemoResponse {
 export interface StatusResponse {
   phase: string;
   domains: string[];
-  llm: { configured: boolean; provider: string; model: string | null };
+  llm: { configured: boolean; zero_call_limit?: boolean; provider: string; model: string | null };
   demo_enabled: boolean;
   forecast_engine_enabled: boolean;
   scenario_engine_enabled: boolean;

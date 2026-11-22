@@ -130,7 +130,7 @@ def test_nonofficial_source_may_support_explicit_inferences(analysis_output, art
         ("quote", "示例实验室已证明成本降低90%"),
         ("quote", "发布评测工具示例实验室宣布"),
         ("url", "https://evil.invalid/invented-citation"),
-        ("url", "https://openai.com/test-only/evaluation-tool?invented=1"),
+        ("url", "https://example.invalid/test-only/evaluation-tool?invented=1"),
     ],
 )
 def test_fabricated_quote_or_url_is_rejected(analysis_output, article_data, field, value):
@@ -144,6 +144,8 @@ def test_fabricated_quote_or_url_is_rejected(analysis_output, article_data, fiel
 def test_exact_title_quote_is_accepted(analysis_output, article_data):
     payload = analysis_output.model_dump(mode="json")
     payload["evidence"][0]["quote"] = article_data["title"]
+    payload["summary"] = article_data["title"]
+    payload["changes"][0]["description"] = article_data["title"]
     validate_grounding(AnalysisOutput.model_validate(payload), article_data)
 
 

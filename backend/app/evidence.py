@@ -18,8 +18,6 @@ from app.schemas import (
 )
 
 EVIDENCE_ID_PATTERN = r"ev-[a-f0-9]{64}"
-UNCERTAIN_PREFIX = "未核实推断："
-SUPPORT_LIMITATION = "证据编号仅确认原文出处，不证明分析语义成立；未能逐字对应引文的官方声明已降级为未核实推断。"
 
 
 class ModelEvidenceReference(StrictModel):
@@ -112,6 +110,23 @@ def _schema_diagnostic(exc: ValidationError, source: dict):
     return validation_failure(source, path, failure_type, "model_evidence_schema", code="LLM_INVALID_OUTPUT")
 
 
+def validate_official_support(output: AnalysisOutput, source: dict, candidates: list[dict]) -> None:
+    complete_candidates = {item["text"] for item in candidates if not item["is_fragment"]}
+    official_quotes = {
+        index: item.quote for index, item in enumerate(output.evidence)
+        if item.kind == KnowledgeKind.OFFICIAL_STATEMENT and item.quote in complete_candidates
+    }
+    if output.summary_kind == KnowledgeKind.OFFICIAL_STATEMENT and output.summary not in official_quotes.values():
+        raise validation_failure(source, "summary", "unsupported_official_statement", "exact_official_evidence_required")
+    for index, claim in enumerate(output.changes):
+        if claim.kind == KnowledgeKind.OFFICIAL_STATEMENT and not any(
+            claim.description == official_quotes.get(ref) for ref in claim.evidence_indices
+        ):
+            raise validation_failure(
+                source, f"changes[{index}].description", "unsupported_official_statement", "exact_official_evidence_required"
+            )
+
+
 def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
     try:
         model = ModelAnalysisOutput.model_validate_json(content)
@@ -146,21 +161,9 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
             raise validation_failure(source, path, "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
     payload = model.model_dump(mode="json")
     payload["evidence"] = evidence
-    downgraded = False
-    if model.summary_kind == KnowledgeKind.OFFICIAL_STATEMENT and not any(model.summary == item["quote"] and item["kind"] == "official_statement" for item in evidence):
-        payload["summary_kind"] = "inference"
-        payload["summary"] = UNCERTAIN_PREFIX + model.summary
-        downgraded = True
-    for index, claim in enumerate(model.changes):
-        if claim.kind == KnowledgeKind.OFFICIAL_STATEMENT and not any(claim.description == evidence[ref]["quote"] and evidence[ref]["kind"] == "official_statement" for ref in claim.evidence_indices):
-            payload["changes"][index]["kind"] = "inference"
-            payload["changes"][index]["description"] = UNCERTAIN_PREFIX + claim.description
-            downgraded = True
-    if downgraded:
-        if len(payload["uncertainties"]) == 20:
-            raise validation_failure(source, "uncertainties", "no_room_for_support_warning", "explicit_uncertainty_required")
-        payload["uncertainties"].append(SUPPORT_LIMITATION)
     try:
-        return AnalysisOutput.model_validate(payload)
+        output = AnalysisOutput.model_validate(payload)
     except ValidationError as exc:
         raise _schema_diagnostic(exc, source) from None
+    validate_official_support(output, source, list(candidates.values()))
+    return output
