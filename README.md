@@ -1,6 +1,6 @@
 # FutureLens
 
-海外 AI 行业资讯 → 可追溯的结构化事件分析。本交付为 **V1 M2**，不是新闻聚合成品，也未实现预测或假设推演引擎。真实抓取 RSS 元数据，区分官方声明、推断与假设；没有授权模型时明确报错，不伪造模型输出。
+FutureLens **V1 M3** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系与假设推演。假设推演可以离线保存并比较分支，可验证预测留待 M4。
 
 技术栈：Next.js 16 / React / TypeScript / Tailwind CSS 4；Python 3.12+ / FastAPI / Pydantic / SQLAlchemy；PostgreSQL / Alembic；pytest / Vitest。依赖由 `backend/uv.lock` 和 `frontend/package-lock.json` 锁定。
 
@@ -15,7 +15,7 @@
 - 自编演示资料必须主动加载，始终显示“非实时、非模型”；真实来源失败不会自动切换演示。
 - 迁移、OpenAPI、统一错误响应、请求编号与无密钥日志、后端及前端测试。
 
-2026-11-22 Codex 接管、M1 收尾及 M2 验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
+2026-11-22 Codex 接管及 M1–M3 验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
 
 实际执行结果和未验证事项见 [验收记录](docs/verification.md)，设计见 [架构](docs/architecture.md)，过程见 [开发记录](docs/development-log.md)。
 
@@ -256,6 +256,11 @@ COMMIT;
 | GET /api/v1/events/{id} | 路径 UUID | EventOut、原始资讯 |
 | GET /api/v1/events/{id}/impacts | 路径 UUID | 变化、实体、原始证据与影响路径的稳定 ID 和关系 |
 | POST /api/v1/events/{id}/impacts | 路径 UUID，无需正文 | 从保存分析离线整理关系，重复整理回读已有结果 |
+| GET /api/v1/events/{id}/scenarios | 路径 UUID | 事件的有效假设分支列表 |
+| POST /api/v1/events/{id}/scenarios | `name`、`change_id`、`condition` | 201，保存冻结基线和规则差异 |
+| GET /api/v1/events/{id}/scenarios/{branch} | 两个路径 UUID | 冻结基线、原条件、假设条件和差异 |
+| PATCH /api/v1/events/{id}/scenarios/{branch} | `name`、`condition`、`revision` | 用原冻结基线重新计算 |
+| DELETE /api/v1/events/{id}/scenarios/{branch} | 查询参数 `revision` | 归档分支 |
 | GET /api/v1/events/{id}/analysis | 路径 UUID | analysis、带核实状态的 evidence、模型信息、limitations |
 | POST /api/v1/demo | 无需 body | news_id、event_id、明确演示说明 |
 

@@ -110,6 +110,10 @@ async def app_error(request: Request, exc: AppError):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    if getattr(request.scope.get("route"), "name", "") in {"create_event_scenario", "edit_event_scenario"}:
+        if any("condition" in error["loc"] for error in exc.errors()):
+            return error_response(request, 422, "SCENARIO_INVALID_CONDITION", "请选择是否发生，或输入有效的假设日期（年-月-日）。")
+        return error_response(request, 422, "SCENARIO_INVALID_INPUT", "请检查分支名称、关键变化编号或分支版本。")
     return error_response(
         request, 422, "VALIDATION_ERROR", "请求参数不符合接口格式，请参考 /docs 中的 Schema。"
     )

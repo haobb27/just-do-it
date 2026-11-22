@@ -1,0 +1,121 @@
+import hashlib
+import json
+from datetime import timezone
+from graphlib import CycleError
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.errors import AppError
+from app.models import Event, Scenario, ScenarioVariable, utcnow
+from app.scenario_schemas import (
+    BaselineCondition,
+    ScenarioBaseline,
+    ScenarioCondition,
+    ScenarioCreate,
+    ScenarioOut,
+    ScenarioSummary,
+    ScenarioUpdate,
+)
+from app.services.impacts import read_impact_graph
+from app.services.scenario_rules import ScenarioEvaluator, evaluate_scenario
+
+
+def visible_scenarios(event_id: UUID):
+    return select(Scenario, ScenarioVariable).join(ScenarioVariable).where(
+        Scenario.event_id == event_id,
+        Scenario.status == "active",
+        ScenarioVariable.event_change_id.is_not(None),
+    )
+
+
+def find_scenario(db: Session, event_id: UUID, scenario_id: UUID, *, lock: bool = False):
+    query = visible_scenarios(event_id).where(Scenario.id == scenario_id)
+    if lock:
+        query = query.with_for_update(of=Scenario)
+    row = db.execute(query).one_or_none()
+    if row is None:
+        raise AppError("SCENARIO_NOT_FOUND", "没有找到该事件的假设分支。", 404)
+    return row
+
+
+def summary(branch: Scenario, variable: ScenarioVariable) -> ScenarioSummary:
+    return ScenarioSummary(
+        id=branch.id, event_id=branch.event_id, change_id=variable.event_change_id,
+        name=branch.name, revision=branch.revision,
+        created_at=branch.created_at.astimezone(timezone.utc), updated_at=branch.updated_at.astimezone(timezone.utc),
+    )
+
+
+def present(branch: Scenario, variable: ScenarioVariable) -> ScenarioOut:
+    return ScenarioOut(
+        **summary(branch, variable).model_dump(), baseline_hash=branch.baseline_hash,
+        baseline=branch.baseline_snapshot, original_condition=variable.original_value,
+        condition=variable.modified_value, result=branch.result,
+    )
+
+
+def check_revision(branch: Scenario, revision: int) -> None:
+    if branch.revision != revision:
+        raise AppError("SCENARIO_STALE_REVISION", "这个分支已有更新。请刷新后再编辑或删除。", 409)
+
+
+def save_condition(
+    branch: Scenario, variable: ScenarioVariable, condition: ScenarioCondition, baseline: ScenarioBaseline,
+    *, evaluate: ScenarioEvaluator = evaluate_scenario,
+) -> None:
+    result = evaluate(baseline.graph, variable.event_change_id, condition)
+    change = next(item for item in baseline.graph.changes if item.id == variable.event_change_id)
+    original = BaselineCondition(kind=condition.kind, evidence_ids=change.evidence_ids)
+    variable.original_value = original.model_dump(mode="json")
+    variable.modified_value = condition.model_dump(mode="json")
+    variable.unit = "date" if condition.kind == "timing" else None
+    branch.result = result.model_dump(mode="json")
+    branch.assumptions = "按假设日期评估已保存路径。" if condition.kind == "timing" else "按所选变化是否发生评估已保存路径。"
+    branch.updated_at = utcnow()
+
+
+def create_scenario(db: Session, event: Event, inputs: ScenarioCreate) -> ScenarioOut:
+    try:
+        graph = read_impact_graph(db, event)
+    except CycleError as exc:
+        raise AppError("SCENARIO_INVALID_GRAPH", "基线包含循环依赖。", 409) from exc
+    if graph.can_build:
+        raise AppError("SCENARIO_BASELINE_NOT_READY", "请先在事件详情整理影响关系，再创建假设。", 409)
+    baseline = ScenarioBaseline(
+        graph=graph, event_input_hash=event.input_hash,
+        event_published_at=event.news.published_at, captured_at=utcnow(),
+    )
+    stored = baseline.model_dump(mode="json")
+    version_content = {key: value for key, value in stored.items() if key != "captured_at"}
+    baseline_hash = hashlib.sha256(json.dumps(version_content, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    branch = Scenario(event_id=event.id, name=inputs.name, status="active", revision=1,
+                      baseline_snapshot=stored, baseline_hash=baseline_hash)
+    variable = ScenarioVariable(event_change_id=inputs.change_id, name="event_change")
+    save_condition(branch, variable, inputs.condition, baseline)
+    db.add(branch)
+    db.flush()
+    variable.scenario_id = branch.id
+    db.add(variable)
+    db.flush()
+    return present(branch, variable)
+
+
+def update_scenario(db: Session, event_id: UUID, scenario_id: UUID, inputs: ScenarioUpdate) -> ScenarioOut:
+    branch, variable = find_scenario(db, event_id, scenario_id, lock=True)
+    check_revision(branch, inputs.revision)
+    baseline = ScenarioBaseline.model_validate(branch.baseline_snapshot)
+    branch.name = inputs.name
+    branch.revision += 1
+    save_condition(branch, variable, inputs.condition, baseline)
+    db.flush()
+    return present(branch, variable)
+
+
+def archive_scenario(db: Session, event_id: UUID, scenario_id: UUID, revision: int) -> None:
+    branch, _ = find_scenario(db, event_id, scenario_id, lock=True)
+    check_revision(branch, revision)
+    branch.status = "archived"
+    branch.revision += 1
+    branch.updated_at = utcnow()

@@ -3,6 +3,8 @@ import type {
   ImpactGraph, IngestionResponse, NewsPage, SourceOut, StatusResponse,
 } from "./types";
 
+import type { Scenario, ScenarioCondition, ScenarioSummary } from "./scenario-types";
+
 const API_ROOT = "/api/v1";
 
 export class ApiError extends Error {
@@ -89,6 +91,11 @@ export const api = {
   event: (id: string, signal?: AbortSignal) => request<EventOut>(`/events/${encodeURIComponent(id)}`, { signal }),
   impacts: (id: string, signal?: AbortSignal) => request<ImpactGraph>(`/events/${encodeURIComponent(id)}/impacts`, { signal }),
   buildImpacts: (id: string, signal?: AbortSignal) => request<ImpactGraph>(`/events/${encodeURIComponent(id)}/impacts`, { method: "POST", signal }),
+  scenarios: (id: string, signal?: AbortSignal) => request<ScenarioSummary[]>(`/events/${encodeURIComponent(id)}/scenarios`, { signal }),
+  scenario: (id: string, branch: string, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}`, { signal }),
+  createScenario: (id: string, input: { name: string; change_id: string; condition: ScenarioCondition }, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios`, { method: "POST", body: JSON.stringify(input), signal }),
+  updateScenario: (id: string, branch: string, input: { name: string; condition: ScenarioCondition; revision: number }, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}`, { method: "PATCH", body: JSON.stringify(input), signal }),
+  archiveScenario: (id: string, branch: string, revision: number, signal?: AbortSignal) => request<{ archived: boolean }>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}?revision=${revision}`, { method: "DELETE", signal }),
   analysis: (id: string, signal?: AbortSignal) => request<AnalysisResponse>(`/events/${encodeURIComponent(id)}/analysis`, { signal }),
 };
 
@@ -96,6 +103,7 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "LLM_NOT_CONFIGURED") return "模型尚未配置，当前不能分析资讯。请由服务管理员配置后端模型后重试；系统不会使用演示结果替代。";
     if (error.code === "DEMO_ANALYSIS_FORBIDDEN") return "演示资讯不能调用模型分析。请查看已关联的自编演示事件；演示内容不是真实模型输出。";
+    if (error.code === "SCENARIO_NOT_FOUND") return error.message;
     if (error.status === 404) return "未找到这条资讯、事件或分析，可能已被移除。可以重试，或返回资讯仪表盘。";
     return error.message;
   }

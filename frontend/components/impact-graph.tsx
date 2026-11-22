@@ -68,11 +68,12 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
   }
 
   return <>
-    <h3>关键变化</h3>
+    <div className="section-heading"><h3>关键变化</h3><Link className="text-link" href={`/events/${graph.event_id}/scenarios`}>查看假设分支</Link></div>
     {graph.changes.length ? <ol className="claim-list">{graph.changes.map((change) =>
       <li id={`change-${change.id}`} key={change.id} tabIndex={-1}>
         <KindBadge kind={change.kind} /><p className="body-copy">{change.description}</p>
         {citations(change.evidence_ids)}
+        {!graph.can_build && <Link className="text-link" href={`/events/${graph.event_id}/scenarios?change=${change.id}`}>创建假设</Link>}
       </li>,
     )}</ol> : <p className="muted">当前事件没有已保存的关键变化。</p>}
     <h3>可能后果</h3>

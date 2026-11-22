@@ -203,12 +203,18 @@ class Scenario(Identity, Base):
     name: Mapped[str] = mapped_column(String(200))
     assumptions: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(40), default="draft")
+    baseline_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    baseline_hash: Mapped[str | None] = mapped_column(String(64))
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    revision: Mapped[int | None]
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ScenarioVariable(Identity, Base):
     __tablename__ = "scenario_variables"
     __table_args__ = (UniqueConstraint("scenario_id", "name", name="uq_scenario_variable"),)
     scenario_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scenarios.id", ondelete="CASCADE"), index=True)
+    event_change_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("event_changes.id", name="fk_scenario_variable_change"))
     name: Mapped[str] = mapped_column(String(200))
     original_value: Mapped[dict | list | str | float | int | bool | None] = mapped_column(JSONB)
     modified_value: Mapped[dict | list | str | float | int | bool | None] = mapped_column(JSONB)

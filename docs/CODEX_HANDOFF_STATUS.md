@@ -66,3 +66,13 @@
 - Chrome 验证本机首页、历史演示的一次整理与刷新，以及由独立测试库回读的四条影响、三层路径、两个起点、证据链接和刷新稳定性。三层路径使用明确标注的 Mock；本轮真实模型请求和外部浏览器请求均为 0。
 - 脱敏验收在 `.artifacts/codex-m2-20261122/`，同目录的 `private-pre-0003-logical-backup.json` 是仅供本机恢复的逻辑备份。
 - M3 接下来读取变化 UUID 和现有影响网络，建立不覆盖现实基线的假设分支。M4 的预测与结果收集仍排在 M3 之后。
+
+## 2026-11-22 · M3 假设推演
+
+- 基线为 `636596c`，包含 M2 和本机免登录。事件详情每项关键变化可启动分支，工作台支持创建、读取、编辑、比较和归档。两个模型适配器和零调用限额继续沿用，实际模型请求为 0。
+- 主库 `0004` 给 `scenarios` 增加基线快照、基线哈希、差异、修订号与更新时间，给 `scenario_variables` 增加变化外键。在专用测试库恢复主库逻辑备份并验证 `0004` 升降级。主库原有业务表指纹一致，共 31 条资讯、1 个自编事件、2 条历史模型审计。本轮仅重启既有 8000 后端，数据库与前端进程继续运行。
+- 后端全量 510 项、前端 201 项、Ruff、TypeScript、主库和测试库 Alembic check 通过。既有 Starlette 与 feedparser 弃用提示继续存在。Chrome 实际保存自编事件的独立分支并验证刷新，地址为 [7c5725d4-0119-4485-a501-2aa3091fcb5d](http://127.0.0.1:3000/events/0d596701-5a84-4c6d-ad5c-83f0e66d9361/scenarios?branch=7c5725d4-0119-4485-a501-2aa3091fcb5d)。该原事件只有共同引用关系，关闭变化后剩余起点从 1 变为 0，因果依赖仍标为依据不足。
+- 三项变化的离线示例使用工具开放、社区文档开放和扩大反馈三个起点。关闭工具开放后，六条关系中两条失效、两条重算、两条保持。改为 2027-02-01 的独立分支由于缺少时延，四条关联路径依据不足，两条独立路径保持。示例数据有测试标记，由专用测试库保存回读后导出，浏览器使用拦截的实际测试 API 响应复核。
+- 对比结构化 JSON 位于 `.artifacts/codex-m3-20261122/m3-scenario-comparison.json`，同目录保留迁移、运行和浏览器核验报告。`private-pre-0004-logical-backup.json` 仅供本机恢复。
+- 变更文件包括 `backend/app/api.py`、`main.py`、`models.py`、`scenario_schemas.py`、`services/scenario_rules.py`、`services/scenarios.py`、`backend/migrations/versions/0004_scenario_baseline.py`、`backend/tests/test_api.py`、`test_scenarios.py`。前端包括 `frontend/app/events/[id]/scenarios/page.tsx`、`frontend/components/impact-graph.tsx`、`scenario-workspace.tsx`、`frontend/lib/api.ts`、`scenario-types.ts`、`frontend/tests/scenario-workspace.test.tsx`。同步更新 README、架构、开发日志和本交接文档。
+- Hugging Face 最后状态仍为 `FEED_TIMEOUT`。M4 可直接引用稳定分支 ID、修订号、基线哈希、变化 ID、影响 ID 和证据 ID。本轮交付停在 M3。

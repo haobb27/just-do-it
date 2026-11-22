@@ -9,7 +9,8 @@ from app.adapters.llm import get_model_adapter
 from app.config import get_settings
 from app.database import get_db
 from app.errors import AppError
-from app.models import Event, NewsItem, Source
+from app.models import Event, NewsItem, Scenario, Source
+from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
 from app.schemas import (
     AnalysisOutput,
     AnalysisResponse,
@@ -28,6 +29,15 @@ from app.seed import seed_demo
 from app.services.analysis import analyze_news
 from app.services.impacts import build_existing_impacts, read_impact_graph
 from app.services.ingestion import ingest_source, select_sources
+from app.services.scenarios import (
+    archive_scenario,
+    create_scenario,
+    find_scenario,
+    present,
+    summary,
+    update_scenario,
+    visible_scenarios,
+)
 
 router = APIRouter(prefix="/api/v1")
 DB = Annotated[Session, Depends(get_db)]
@@ -94,7 +104,8 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V1 · 资讯与事件分析",
+        phase="V1 · 事件分析与假设推演",
+        scenario_engine_enabled=True,
         domains=["ai"],
         llm={
             "configured": settings.llm_configured,
@@ -178,6 +189,42 @@ def build_event_impacts(event_id: UUID, db: DB):
     graph = read_impact_graph(db, event)
     db.commit()
     return graph
+
+
+@router.get("/events/{event_id}/scenarios", response_model=list[ScenarioSummary])
+def list_event_scenarios(event_id: UUID, db: DB):
+    event = find_event(db, event_id)
+    query = visible_scenarios(event.id).order_by(Scenario.created_at.desc(), Scenario.id)
+    return [summary(branch, variable) for branch, variable in db.execute(query)]
+
+
+@router.post("/events/{event_id}/scenarios", response_model=ScenarioOut, status_code=201)
+def create_event_scenario(event_id: UUID, inputs: ScenarioCreate, db: DB):
+    result = create_scenario(db, find_event(db, event_id), inputs)
+    db.commit()
+    return result
+
+
+@router.get("/events/{event_id}/scenarios/{scenario_id}", response_model=ScenarioOut)
+def get_event_scenario(event_id: UUID, scenario_id: UUID, db: DB):
+    event = find_event(db, event_id)
+    return present(*find_scenario(db, event.id, scenario_id))
+
+
+@router.patch("/events/{event_id}/scenarios/{scenario_id}", response_model=ScenarioOut)
+def edit_event_scenario(event_id: UUID, scenario_id: UUID, inputs: ScenarioUpdate, db: DB):
+    event = find_event(db, event_id)
+    result = update_scenario(db, event.id, scenario_id, inputs)
+    db.commit()
+    return result
+
+
+@router.delete("/events/{event_id}/scenarios/{scenario_id}")
+def delete_event_scenario(event_id: UUID, scenario_id: UUID, db: DB, revision: int = Query(ge=1)):
+    event = find_event(db, event_id)
+    archive_scenario(db, event.id, scenario_id, revision)
+    db.commit()
+    return {"archived": True}
 
 
 @router.get("/events/{event_id}/analysis", response_model=AnalysisResponse)
