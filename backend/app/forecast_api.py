@@ -1,0 +1,118 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.errors import AppError
+from app.forecast_schemas import (
+    BacktestCreate,
+    BacktestOut,
+    DatasetCreate,
+    DatasetOut,
+    DatasetSummary,
+    ForecastCreate,
+    ForecastOut,
+    ForecastSummary,
+    ForecastVersionCreate,
+    OutcomeReviewCreate,
+)
+from app.models import Event, Forecast, ForecastBacktest, ForecastDataset, utcnow
+from app.services.forecast_datasets import (
+    create_dataset,
+    dataset_out,
+    dataset_summary,
+    find_dataset,
+    run_backtest,
+)
+from app.services.forecasts import (
+    create_forecast,
+    find_forecast,
+    forecast_summary,
+    read_forecast,
+    review_forecast,
+    revise_forecast,
+)
+
+router = APIRouter(tags=["forecasts"])
+DB = Annotated[Session, Depends(get_db)]
+
+
+def forecast_event(db: Session, event_id: UUID):
+    event = db.get(Event, event_id)
+    if event is None or event.domain != "ai":
+        raise AppError("EVENT_NOT_FOUND", "没有找到这个 AI 事件。", 404)
+    return event
+
+
+@router.get("/forecast-datasets", response_model=list[DatasetSummary])
+def list_datasets(db: DB, is_demo: bool | None = None):
+    query = select(ForecastDataset).order_by(ForecastDataset.created_at.desc(), ForecastDataset.id)
+    if is_demo is not None:
+        query = query.where(ForecastDataset.is_demo == is_demo)
+    return [dataset_summary(item) for item in db.scalars(query)]
+
+
+@router.post("/forecast-datasets", response_model=DatasetOut, status_code=201)
+def register_dataset(body: DatasetCreate, db: DB):
+    result = create_dataset(db, body)
+    db.commit()
+    return result
+
+
+@router.get("/forecast-datasets/{dataset_id}", response_model=DatasetOut)
+def get_dataset(dataset_id: UUID, db: DB):
+    return dataset_out(find_dataset(db, dataset_id))
+
+
+@router.post("/forecast-datasets/{dataset_id}/backtests", response_model=BacktestOut, status_code=201)
+def start_backtest(dataset_id: UUID, body: BacktestCreate, db: DB):
+    result = run_backtest(db, find_dataset(db, dataset_id), body.cutoff)
+    db.commit()
+    return result
+
+
+@router.get("/forecast-datasets/{dataset_id}/backtests", response_model=list[BacktestOut])
+def list_backtests(dataset_id: UUID, db: DB, limit: int = Query(5, ge=1, le=20)):
+    find_dataset(db, dataset_id)
+    query = select(ForecastBacktest).where(ForecastBacktest.dataset_id == dataset_id).order_by(ForecastBacktest.created_at.desc()).limit(limit)
+    return [BacktestOut.model_validate(item.data) for item in db.scalars(query)]
+
+
+@router.get("/events/{event_id}/forecasts", response_model=list[ForecastSummary])
+def list_forecasts(event_id: UUID, db: DB):
+    forecast_event(db, event_id)
+    query = select(Forecast).where(Forecast.event_id == event_id, Forecast.definition.is_not(None)).order_by(Forecast.created_at.desc(), Forecast.id)
+    now = utcnow()
+    return [forecast_summary(item, now) for item in db.scalars(query)]
+
+
+@router.post("/events/{event_id}/forecasts", response_model=ForecastOut, status_code=201)
+def post_forecast(event_id: UUID, body: ForecastCreate, db: DB):
+    result = create_forecast(db, forecast_event(db, event_id), body)
+    db.commit()
+    return result
+
+
+@router.get("/events/{event_id}/forecasts/{forecast_id}", response_model=ForecastOut)
+def get_forecast(event_id: UUID, forecast_id: UUID, db: DB):
+    forecast_event(db, event_id)
+    return read_forecast(db, find_forecast(db, event_id, forecast_id), utcnow())
+
+
+@router.post("/events/{event_id}/forecasts/{forecast_id}/versions", response_model=ForecastOut, status_code=201)
+def post_version(event_id: UUID, forecast_id: UUID, body: ForecastVersionCreate, db: DB):
+    forecast_event(db, event_id)
+    result = revise_forecast(db, find_forecast(db, event_id, forecast_id, lock=True), body)
+    db.commit()
+    return result
+
+
+@router.post("/events/{event_id}/forecasts/{forecast_id}/reviews", response_model=ForecastOut, status_code=201)
+def post_review(event_id: UUID, forecast_id: UUID, body: OutcomeReviewCreate, db: DB):
+    forecast_event(db, event_id)
+    result = review_forecast(db, find_forecast(db, event_id, forecast_id, lock=True), body)
+    db.commit()
+    return result

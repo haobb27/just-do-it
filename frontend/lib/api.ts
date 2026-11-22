@@ -28,7 +28,7 @@ function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
     "request_id" in error && typeof error.request_id === "string";
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const deadline = AbortSignal.timeout(120_000);
   const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
   try {

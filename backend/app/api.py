@@ -9,6 +9,7 @@ from app.adapters.llm import get_model_adapter
 from app.config import get_settings
 from app.database import get_db
 from app.errors import AppError
+from app.forecast_api import router as forecast_router
 from app.models import Event, NewsItem, Scenario, Source
 from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
 from app.schemas import (
@@ -40,6 +41,7 @@ from app.services.scenarios import (
 )
 
 router = APIRouter(prefix="/api/v1")
+router.include_router(forecast_router)
 DB = Annotated[Session, Depends(get_db)]
 
 
@@ -104,8 +106,9 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V1 · 事件分析与假设推演",
+        phase="V1 · 事件分析与可验证预测",
         scenario_engine_enabled=True,
+        forecast_engine_enabled=True,
         domains=["ai"],
         llm={
             "configured": settings.llm_configured,

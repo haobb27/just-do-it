@@ -1,6 +1,6 @@
 # FutureLens
 
-FutureLens **V1 M3** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系与假设推演。假设推演可以离线保存并比较分支，可验证预测留待 M4。
+FutureLens **V1 M4** 支持海外 AI 资讯、可追溯的结构化事件分析、影响关系、假设推演和可验证预测。预测支持历史基准频率、版本快照、人工结果核验和留出回测。
 
 技术栈：Next.js 16 / React / TypeScript / Tailwind CSS 4；Python 3.12+ / FastAPI / Pydantic / SQLAlchemy；PostgreSQL / Alembic；pytest / Vitest。依赖由 `backend/uv.lock` 和 `frontend/package-lock.json` 锁定。
 
@@ -15,7 +15,7 @@ FutureLens **V1 M3** 支持海外 AI 资讯、可追溯的结构化事件分析�
 - 自编演示资料必须主动加载，始终显示“非实时、非模型”；真实来源失败不会自动切换演示。
 - 迁移、OpenAPI、统一错误响应、请求编号与无密钥日志、后端及前端测试。
 
-2026-11-22 Codex 接管及 M1–M3 验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
+2026-11-22 Codex 接管及 M1–M4 验收见 [接管状态](docs/CODEX_HANDOFF_STATUS.md)。
 
 实际执行结果和未验证事项见 [验收记录](docs/verification.md)，设计见 [架构](docs/architecture.md)，过程见 [开发记录](docs/development-log.md)。
 
@@ -261,6 +261,14 @@ COMMIT;
 | GET /api/v1/events/{id}/scenarios/{branch} | 两个路径 UUID | 冻结基线、原条件、假设条件和差异 |
 | PATCH /api/v1/events/{id}/scenarios/{branch} | `name`、`condition`、`revision` | 用原冻结基线重新计算 |
 | DELETE /api/v1/events/{id}/scenarios/{branch} | 查询参数 `revision` | 归档分支 |
+| GET /api/v1/events/{id}/forecasts | 事件 UUID | 事件下的预测列表 |
+| POST /api/v1/events/{id}/forecasts | 影响 UUID、来源 UUID、指标规则，可选数据集和分支 UUID | 二元问题及首版快照 |
+| GET /api/v1/events/{id}/forecasts/{forecast} | 事件及预测 UUID | 预测版本、来源、结果及审核历史 |
+| POST /api/v1/events/{id}/forecasts/{forecast}/versions | 预期版本、可选数据集、更新说明 | 追加预测快照 |
+| POST /api/v1/events/{id}/forecasts/{forecast}/reviews | 预期审核序号、证据及人工说明 | 按完整窗口规则核验，保留审核记录 |
+| GET / POST /api/v1/forecast-datasets | 查询演示类型或提交历史资料 | 数据集列表或新增不可变数据集 |
+| GET /api/v1/forecast-datasets/{dataset} | 数据集 UUID | 参考及留出案例清单 |
+| GET / POST /api/v1/forecast-datasets/{dataset}/backtests | 数据集 UUID、运行时提交公开资料截止时间 | 已保存回测或执行新回测 |
 | GET /api/v1/events/{id}/analysis | 路径 UUID | analysis、带核实状态的 evidence、模型信息、limitations |
 | POST /api/v1/demo | 无需 body | news_id、event_id、明确演示说明 |
 
@@ -269,6 +277,8 @@ COMMIT;
 `analysis` 字段：summary、summary_kind、entities、changes、evidence、impacts、uncertainties。changes/impacts 包含 description、kind、evidence_indices，impacts 另含 target/direction。Schema 完整约束见 `/docs`。
 
 单一 RSS 摘要不能独立核实事实，所以本阶段拒绝 fact 输出；official_statement 只在官方来源允许，核实状态依然 unverified。引用必须匹配标题或摘要，潜在影响只能为 inference 或 assumption。来源匹配不是事实查证，更不是预测概率。
+
+可验证预测的使用流程、案例与数据导入格式见 [M4 预测生命周期](docs/forecast-workflow.md)。
 
 ## 测试与验收
 

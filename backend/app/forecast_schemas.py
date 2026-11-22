@@ -1,0 +1,177 @@
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, model_validator
+
+from app.schemas import StrictModel
+
+Label = Annotated[str, Field(min_length=1, max_length=120)]
+Note = Annotated[str, Field(min_length=1, max_length=1000)]
+Measurement = Annotated[Decimal, Field(max_digits=12, decimal_places=4, allow_inf_nan=False)]
+WindowDays = Annotated[int, Field(ge=1, le=366, strict=True)]
+ReviewState = Literal["occurred", "not_occurred", "uncertain", "undeterminable"]
+
+
+class ForecastRule(StrictModel):
+    metric: Label
+    unit: Annotated[str, Field(min_length=1, max_length=30)]
+    threshold: Measurement
+    window_days: WindowDays
+
+
+class OfficialReport(StrictModel):
+    report_url: HttpUrl
+    excerpt: Note
+    period_start: AwareDatetime
+    period_end: AwareDatetime
+    available_at: AwareDatetime
+    value: Measurement
+
+    @model_validator(mode="after")
+    def check_timeline(self):
+        if not self.period_start < self.period_end <= self.available_at:
+            raise ValueError("Require period_start < period_end <= available_at")
+        return self
+
+
+class HistoricalCase(OfficialReport):
+    case_id: Label
+    role: Literal["reference", "holdout"]
+
+
+class DatasetCreate(StrictModel):
+    name: Label
+    source_id: UUID
+    is_demo: bool
+    rule: ForecastRule
+    cases: Annotated[list[HistoricalCase], Field(min_length=1, max_length=300)]
+
+
+class DatasetSummary(BaseModel):
+    id: UUID
+    name: str
+    source_id: UUID
+    source_name: str
+    is_demo: bool
+    rule: ForecastRule
+    created_at: AwareDatetime
+
+
+class DatasetOut(DatasetSummary):
+    cases: list[HistoricalCase]
+
+
+class ForecastCreate(StrictModel):
+    impact_id: UUID
+    scenario_id: UUID | None = None
+    source_id: UUID
+    rule: ForecastRule
+    dataset_id: UUID | None = None
+
+
+class ForecastVersionCreate(StrictModel):
+    expected_version: Annotated[int, Field(ge=1, strict=True)]
+    dataset_id: UUID | None = None
+    note: Note
+
+
+class OutcomeReviewCreate(StrictModel):
+    expected_review: Annotated[int, Field(ge=0, strict=True)]
+    reviewer: Label
+    rationale: Note
+    reports: Annotated[list[OfficialReport], Field(max_length=12)]
+    replace_previous: bool = False
+    unavailable: bool = False
+
+
+class ForecastEstimate(BaseModel):
+    status: Literal["estimated", "insufficient_evidence"]
+    probability: Decimal | None
+    method: str
+    model_version: str
+    reason: str
+    sample_count: int
+    positive_count: int
+    sample_case_ids: list[str]
+    observed_from: AwareDatetime | None = None
+    observed_until: AwareDatetime | None = None
+    available_from: AwareDatetime | None = None
+    available_until: AwareDatetime | None = None
+
+
+class ForecastDefinition(BaseModel):
+    event_id: UUID
+    impact_id: UUID
+    source_id: UUID
+    source_name: str
+    source_website: HttpUrl
+    is_demo: bool
+    rule: ForecastRule
+    question: str
+    horizon_start: AwareDatetime
+    deadline: AwareDatetime
+    evidence_ids: list[UUID]
+    scenario: dict | None = None
+
+
+class ForecastVersionOut(BaseModel):
+    version: int
+    created_at: AwareDatetime
+    data_cutoff: AwareDatetime
+    dataset_id: UUID | None
+    definition: ForecastDefinition
+    estimate: ForecastEstimate
+    note: str
+    state_at_publication: Literal["open"]
+    brier_score: Decimal | None = None
+
+
+class ForecastSummary(BaseModel):
+    id: UUID
+    definition: ForecastDefinition
+    probability: Decimal | None
+    status: Literal["open", "awaiting_review", "resolved", "undeterminable"]
+
+
+class ForecastReviewOut(BaseModel):
+    id: UUID
+    sequence: int
+    reviewed_at: AwareDatetime
+    reviewer: str
+    rationale: str
+    outcome: ReviewState
+    reports: list[OfficialReport]
+    replaced_previous: bool
+
+
+class ForecastOut(ForecastSummary):
+    versions: list[ForecastVersionOut]
+    reviews: list[ForecastReviewOut]
+
+
+class BacktestCreate(StrictModel):
+    cutoff: AwareDatetime
+
+
+class BacktestRow(BaseModel):
+    case_id: str
+    as_of: AwareDatetime
+    outcome_available_at: AwareDatetime
+    outcome: bool
+    estimate: ForecastEstimate
+    brier_score: Decimal | None
+
+
+class BacktestOut(BaseModel):
+    id: UUID
+    dataset_id: UUID
+    model_version: str
+    cutoff: AwareDatetime
+    created_at: AwareDatetime
+    is_demo: bool
+    rows: list[BacktestRow]
+    scored_count: int
+    mean_brier_score: Decimal | None
+    excluded_not_public: int
+    interpretation: str

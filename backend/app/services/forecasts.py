@@ -1,0 +1,174 @@
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.errors import AppError
+from app.forecast_schemas import (
+    ForecastCreate,
+    ForecastDefinition,
+    ForecastOut,
+    ForecastReviewOut,
+    ForecastRule,
+    ForecastSummary,
+    ForecastVersionCreate,
+    ForecastVersionOut,
+    OutcomeReviewCreate,
+)
+from app.models import Event, Forecast, ForecastOutcome, ForecastReview, ForecastVersion, utcnow
+from app.services.forecast_datasets import find_dataset, load_cases, source_for_forecast, validate_report
+from app.services.forecast_rules import ProbabilityEstimator, brier_score, reference_frequency
+from app.services.impacts import read_impact_graph
+from app.services.scenarios import find_scenario, present
+
+
+def find_forecast(db: Session, event_id: UUID, forecast_id: UUID, *, lock: bool = False) -> Forecast:
+    query = select(Forecast).where(Forecast.event_id == event_id, Forecast.id == forecast_id, Forecast.definition.is_not(None))
+    if lock:
+        query = query.with_for_update()
+    branch = db.scalar(query)
+    if branch is None:
+        raise AppError("FORECAST_NOT_FOUND", "没有找到此事件下的预测。", 404)
+    return branch
+
+
+def forecast_summary(item: Forecast, now: datetime) -> ForecastSummary:
+    status = "awaiting_review" if item.status == "open" and now >= item.horizon_end else item.status
+    return ForecastSummary(id=item.id, definition=item.definition, probability=item.probability, status=status)
+
+
+def read_forecast(db: Session, item: Forecast, now: datetime) -> ForecastOut:
+    versions = db.scalars(select(ForecastVersion).where(ForecastVersion.forecast_id == item.id).order_by(ForecastVersion.version))
+    reviews = list(db.scalars(select(ForecastReview).where(ForecastReview.forecast_id == item.id).order_by(ForecastReview.sequence)))
+    outcome = reviews[-1].data["outcome"] if reviews else None
+    score_outcome = {"occurred": True, "not_occurred": False}.get(outcome)
+    history = []
+    for row in versions:
+        version = ForecastVersionOut.model_validate(row.data)
+        version.brier_score = brier_score(version.estimate.probability, score_outcome)
+        history.append(version)
+    return ForecastOut(
+        **forecast_summary(item, now).model_dump(), versions=history,
+        reviews=[ForecastReviewOut.model_validate(row.data) for row in reviews],
+    )
+
+
+def save_version(
+    db: Session, item: Forecast, version: int, dataset_id: UUID | None, note: str, now: datetime,
+    *, estimate: ProbabilityEstimator = reference_frequency,
+) -> None:
+    definition = ForecastDefinition.model_validate(item.definition)
+    cases = []
+    if dataset_id is not None:
+        dataset = find_dataset(db, dataset_id)
+        if (dataset.source_id != definition.source_id or dataset.is_demo != definition.is_demo
+            or ForecastRule.model_validate(dataset.data["rule"]) != definition.rule):
+            raise AppError("FORECAST_DATASET_MISMATCH", "数据集须与预测的来源、演示类型和指标规则完全一致。", 422)
+        cases = load_cases(dataset)
+    result = estimate(cases, definition.rule.threshold, now, conditional=definition.scenario is not None)
+    snapshot = ForecastVersionOut(
+        version=version, created_at=now, data_cutoff=now, dataset_id=dataset_id, definition=definition,
+        estimate=result, note=note, state_at_publication="open",
+    )
+    db.add(ForecastVersion(forecast_id=item.id, version=version, dataset_id=dataset_id, created_at=now,
+                           data=snapshot.model_dump(mode="json")))
+    item.probability = result.probability
+    db.flush()
+
+
+def create_forecast(db: Session, event: Event, body: ForecastCreate) -> ForecastOut:
+    now = utcnow()
+    source = source_for_forecast(db, body.source_id, event.is_demo)
+    graph = read_impact_graph(db, event)
+    scenario = None
+    if body.scenario_id is not None:
+        branch = present(*find_scenario(db, event.id, body.scenario_id, lock=True))
+        graph = branch.baseline.graph
+        scenario = {
+            "scenario_id": str(branch.id), "revision": branch.revision, "baseline_hash": branch.baseline_hash,
+            "change_id": str(branch.change_id), "condition": branch.condition.model_dump(mode="json"),
+        }
+    impact = next((item for item in graph.impacts if item.id == body.impact_id), None)
+    if impact is None:
+        raise AppError("FORECAST_IMPACT_NOT_FOUND", "请选择当前事件或分支基线中已保存的影响关系。", 422)
+    rule = body.rule
+    start = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    deadline = start + timedelta(days=rule.window_days)
+    prefix = "在所保存的假设条件下，" if scenario is not None else ""
+    question = (f"{prefix}从 {start:%Y-%m-%d %H:%M UTC} 到 {deadline:%Y-%m-%d %H:%M UTC}，"
+                f"{source.name} 公布的「{rule.metric}」在此窗口内是否达到 {rule.threshold} {rule.unit}？")
+    definition = ForecastDefinition(
+        event_id=event.id, impact_id=impact.id, source_id=source.id, source_name=source.name,
+        source_website=source.website_url, is_demo=event.is_demo, rule=rule, question=question,
+        horizon_start=start, deadline=deadline, evidence_ids=impact.evidence_ids, scenario=scenario,
+    )
+    item = Forecast(event_id=event.id, impact_id=impact.id, scenario_id=body.scenario_id,
+                    proposition=question, horizon_start=start, horizon_end=deadline, status="open",
+                    definition=definition.model_dump(mode="json"), created_at=now)
+    db.add(item)
+    db.flush()
+    save_version(db, item, 1, body.dataset_id, "初次预测", now)
+    return read_forecast(db, item, now)
+
+
+def revise_forecast(db: Session, item: Forecast, body: ForecastVersionCreate) -> ForecastOut:
+    now = utcnow()
+    if now >= item.horizon_end:
+        raise AppError("FORECAST_DEADLINE_PASSED", "预测已经截止，历史概率保持原样。", 409)
+    latest = db.scalar(select(ForecastVersion.version).where(ForecastVersion.forecast_id == item.id)
+                       .order_by(ForecastVersion.version.desc()).limit(1))
+    if latest != body.expected_version:
+        raise AppError("FORECAST_STALE_VERSION", "预测已有新版本，请刷新后再发布。", 409)
+    save_version(db, item, latest + 1, body.dataset_id, body.note, now)
+    return read_forecast(db, item, now)
+
+
+def review_forecast(db: Session, item: Forecast, body: OutcomeReviewCreate) -> ForecastOut:
+    now = utcnow()
+    if now < item.horizon_end:
+        raise AppError("FORECAST_NOT_DUE", "预测尚未截止，截止后可检查结果。", 409)
+    definition = ForecastDefinition.model_validate(item.definition)
+    if definition.scenario is not None:
+        raise AppError("FORECAST_CONDITIONAL_REVIEW", "现实资料暂无法判定此假设是否成立。", 409)
+    previous = db.scalar(select(ForecastReview).where(ForecastReview.forecast_id == item.id)
+                         .order_by(ForecastReview.sequence.desc()).limit(1))
+    sequence = previous.sequence if previous else 0
+    if sequence != body.expected_review:
+        raise AppError("FORECAST_STALE_REVIEW", "已有新审核记录，请刷新后再保存。", 409)
+    carried = ForecastReviewOut.model_validate(previous.data).reports if previous and not body.replace_previous else []
+    for report in body.reports:
+        validate_report(report, str(definition.source_website), now)
+        if report.period_start != definition.horizon_start or report.period_end != definition.deadline:
+            raise AppError("FORECAST_REPORT_WINDOW_MISMATCH", "只能用覆盖完整预测区间的资料判定结果。", 422)
+    reports = list({
+        (str(report.report_url), report.available_at, report.value): report for report in [*carried, *body.reports]
+    }.values())
+    if len(reports) > 24:
+        raise AppError("FORECAST_REVIEW_LIMIT", "请在审核更正中选定最多 24 份适用资料。", 422)
+    states = {report.value >= definition.rule.threshold for report in reports}
+    if states == {True}:
+        outcome, status = "occurred", "resolved"
+    elif states == {False}:
+        outcome, status = "not_occurred", "resolved"
+    elif not states and body.unavailable:
+        outcome, status = "undeterminable", "undeterminable"
+    else:
+        outcome, status = "uncertain", "awaiting_review"
+    review = ForecastReviewOut(
+        id=uuid4(), sequence=sequence + 1, reviewed_at=now, reviewer=body.reviewer, rationale=body.rationale,
+        outcome=outcome, reports=reports, replaced_previous=body.replace_previous,
+    )
+    db.add(ForecastReview(id=review.id, forecast_id=item.id, sequence=review.sequence, created_at=now,
+                          data=review.model_dump(mode="json")))
+    current = db.scalar(select(ForecastOutcome).where(ForecastOutcome.forecast_id == item.id))
+    if current is None:
+        current = ForecastOutcome(forecast_id=item.id)
+        db.add(current)
+    current.outcome = outcome
+    current.resolved_at = now.astimezone(timezone.utc)
+    current.rationale = body.rationale
+    current.evidence_ids = [str(review.id)] if reports else []
+    item.status = status
+    db.flush()
+    return read_forecast(db, item, now)

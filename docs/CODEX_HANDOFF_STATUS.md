@@ -76,3 +76,12 @@
 - 对比结构化 JSON 位于 `.artifacts/codex-m3-20261122/m3-scenario-comparison.json`，同目录保留迁移、运行和浏览器核验报告。`private-pre-0004-logical-backup.json` 仅供本机恢复。
 - 变更文件包括 `backend/app/api.py`、`main.py`、`models.py`、`scenario_schemas.py`、`services/scenario_rules.py`、`services/scenarios.py`、`backend/migrations/versions/0004_scenario_baseline.py`、`backend/tests/test_api.py`、`test_scenarios.py`。前端包括 `frontend/app/events/[id]/scenarios/page.tsx`、`frontend/components/impact-graph.tsx`、`scenario-workspace.tsx`、`frontend/lib/api.ts`、`scenario-types.ts`、`frontend/tests/scenario-workspace.test.tsx`。同步更新 README、架构、开发日志和本交接文档。
 - Hugging Face 最后状态仍为 `FEED_TIMEOUT`。M4 可直接引用稳定分支 ID、修订号、基线哈希、变化 ID、影响 ID 和证据 ID。本轮交付停在 M3。
+
+## 2026-11-22 · M4 可验证预测
+
+- 基线为 `97002b8`。本机前端 3000、后端 8000、既有 PostgreSQL 55432 实测可用。仅重启既有 8000 后端。当前模型调用上限 0，真实模型请求 0，公网隧道数为 0。
+- 主库已迁移 `0005`。给原 `forecasts` 增加命题定义、影响和分支引用，新增 `forecast_datasets`、`forecast_versions`、`forecast_reviews`、`forecast_backtests`，沿用原 `forecast_outcomes` 投影当前判定。先恢复历史数据到专用测试库的临时事务并验 `0005` 升降级。原有 31 条资讯、1 个事件、M2 关系、M3 分支和 2 条历史审计逐表数据一致。
+- 后端 513 项、前端 203 项测试通过，Ruff、TypeScript 和两库 Alembic check 通过。Chrome 实测创建并刷新回读 [本机基线演示预测](http://127.0.0.1:3000/events/0d596701-5a84-4c6d-ad5c-83f0e66d9361/forecasts?forecast=1ec7dc14-5943-431f-b0eb-4bda09d6618b) 和 [本机条件性演示预测](http://127.0.0.1:3000/events/0d596701-5a84-4c6d-ad5c-83f0e66d9361/forecasts?forecast=1dc9d561-e33b-4a10-88d6-cc5a3dd70e0a)。完整生命周期与回测界面用测试库回读数据验收，外部浏览器请求与页面脚本异常均为 0。
+- 固定样本初版 3/5，概率 60%，新增已公开案例后第二版 4/6，概率 66.667%。人工审核从待验证到达标、有冲突、再更正为未达标。回测两条已评分留出案例，平均 Brier Score 0.302224。案例和资料均标明演示。结构化数据保存在 `.artifacts/codex-m4-20261122/m4-forecast-lifecycle.json`，同目录含本机核验及私有备份。
+- M4 核心文件为 `backend/app/forecast_api.py`、`forecast_schemas.py`、`services/forecast_rules.py`、`services/forecast_datasets.py`、`services/forecasts.py` 和 `backend/migrations/versions/0005_forecast_lifecycle.py`；前端预测入口为 `frontend/app/events/[id]/forecasts/page.tsx`，组件为 `forecast-workspace.tsx` 和 `forecast-detail.tsx`。完整清单可通过 `git show --stat` 查看。
+- V1 整体验收仍需同口径官方历史数据、资料出处与发布时间的人工核对、到期后的真实预测审核、充分留出样本验证和真实模型授权后的事件分析复验。Hugging Face 仍为 `FEED_TIMEOUT`；公网、自动资料采集和生产监控保持待验收。完整例见 [预测生命周期](forecast-workflow.md)。本轮交付停在 M4。

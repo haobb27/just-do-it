@@ -47,6 +47,7 @@ export default function ScenarioWorkspace({ eventId, initialChange, branchId }: 
       {branchId ? (selected.loading ? <Loading text="正在读取假设分支…" /> : branch ? <>
         <ScenarioForm key={`${branch.id}:${branch.revision}`} graph={branch.baseline.graph} branch={branch}
           onSave={refresh} onRemove={() => { base.reload(); router.replace(scenariosPath); }} />
+        <Link className="button" href={`${eventPath}/forecasts?scenario=${branch.id}`}>基于此假设创建预测</Link>
         <ScenarioComparison branch={branch} eventPath={eventPath} />
       </> : <ErrorNotice error={selected.error} title="无法打开假设分支" retry={selected.reload} />) : (
         graph.can_build ? <section className="card"><p>请先从事件详情整理影响关系，再创建假设。</p><Link className="text-link" href={eventPath}>返回事件详情</Link></section> :

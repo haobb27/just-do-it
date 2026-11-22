@@ -68,7 +68,10 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
   }
 
   return <>
-    <div className="section-heading"><h3>关键变化</h3><Link className="text-link" href={`/events/${graph.event_id}/scenarios`}>查看假设分支</Link></div>
+    <div className="section-heading"><h3>关键变化</h3><div className="actions">
+      <Link className="text-link" href={`/events/${graph.event_id}/scenarios`}>查看假设分支</Link>
+      <Link className="text-link" href={`/events/${graph.event_id}/forecasts`}>可验证预测</Link>
+    </div></div>
     {graph.changes.length ? <ol className="claim-list">{graph.changes.map((change) =>
       <li id={`change-${change.id}`} key={change.id} tabIndex={-1}>
         <KindBadge kind={change.kind} /><p className="body-copy">{change.description}</p>

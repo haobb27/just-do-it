@@ -190,6 +190,9 @@ class Forecast(Identity, Base):
         CheckConstraint("horizon_end > horizon_start", name="ck_forecast_horizon"),
     )
     event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id"), index=True)
+    impact_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("impact_relations.id", name="fk_forecasts_impact_id"))
+    scenario_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("scenarios.id", name="fk_forecasts_scenario_id"))
+    definition: Mapped[dict | None] = mapped_column(JSONB)
     proposition: Mapped[str] = mapped_column(Text)
     horizon_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     horizon_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -228,3 +231,34 @@ class ForecastOutcome(Identity, Base):
     resolved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     rationale: Mapped[str] = mapped_column(Text)
     evidence_ids: Mapped[list] = mapped_column(JSONB)
+
+
+class ForecastDataset(Identity, Base):
+    __tablename__ = "forecast_datasets"
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    is_demo: Mapped[bool]
+    data: Mapped[dict] = mapped_column(JSONB)
+
+
+class ForecastVersion(Identity, Base):
+    __tablename__ = "forecast_versions"
+    __table_args__ = (UniqueConstraint("forecast_id", "version", name="uq_forecast_version"),)
+    forecast_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecasts.id"))
+    dataset_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("forecast_datasets.id"))
+    version: Mapped[int]
+    data: Mapped[dict] = mapped_column(JSONB)
+
+
+class ForecastReview(Identity, Base):
+    __tablename__ = "forecast_reviews"
+    __table_args__ = (UniqueConstraint("forecast_id", "sequence", name="uq_forecast_review_sequence"),)
+    forecast_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecasts.id"))
+    sequence: Mapped[int]
+    data: Mapped[dict] = mapped_column(JSONB)
+
+
+class ForecastBacktest(Identity, Base):
+    __tablename__ = "forecast_backtests"
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecast_datasets.id"), index=True)
+    data: Mapped[dict] = mapped_column(JSONB)

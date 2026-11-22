@@ -64,7 +64,8 @@ async def request_log(request: Request, call_next):
             if origin and origin not in settings.allowed_origins:
                 raise AppError("ORIGIN_FORBIDDEN", "不允许该网页来源发起写入请求。", 403)
             length = request.headers.get("content-length", "0")
-            if not length.isdigit() or int(length) > 16_384:
+            max_size = 512_000 if request.url.path == "/api/v1/forecast-datasets" else 16_384
+            if not length.isdigit() or int(length) > max_size:
                 raise AppError("REQUEST_TOO_LARGE", "请求体超过允许大小。", 413)
         response = await call_next(request)
     except AppError as exc:
