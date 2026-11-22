@@ -51,6 +51,14 @@ export default function ImpactGraphPanel({ eventId }: { eventId: string }) {
 }
 
 export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!/^#impact-[a-f0-9-]{36}$/i.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    target?.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  }, [graph]);
+
   const analysisPath = `/events/${encodeURIComponent(graph.event_id)}/analysis`;
   const evidence = new Map(graph.evidence.map((item) => [item.id, item]));
   const changeIndex = new Map(graph.changes.map((item, index) => [item.id, index + 1]));

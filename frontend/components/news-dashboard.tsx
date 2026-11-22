@@ -88,7 +88,7 @@ export default function NewsDashboard() {
       </header>
 
       <section className="status-strip" aria-label="工作台状态">
-        <div><span className="small muted">当前范围</span><strong>第一阶段 · AI 行业</strong><span className="small muted">仅整理与分析已发生的事件</span></div>
+        <div><span className="small muted">当前范围</span><strong>V1 · AI 行业</strong><span className="small muted">事件分析、影响关系、假设与预测</span></div>
         <div><span className="small muted">来源接入</span><strong>{sources.data ? `${sources.data.filter((source) => source.enabled).length} 个已启用来源` : sources.loading ? "读取来源中…" : "来源状态不可用"}</strong><span className="small muted">手动抓取，不自动加载演示</span></div>
         <div><span className="small muted">分析服务</span><strong>{status.loading ? "检查配置中…" : !status.data ? "状态不可用" : callsDisabled ? "新模型调用已关闭" : status.data.llm.configured ? "模型已配置" : "模型未配置"}</strong><span className="small muted">{status.data?.llm.configured ? `${status.data.llm.provider} / ${status.data.llm.model ?? "未提供模型名称"}` : "模型凭据仅由后端管理"}</span></div>
       </section>

@@ -25,7 +25,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 app = FastAPI(
     title="FutureLens API",
     version="0.1.0",
-    description="AI industry metadata and evidence-aware event analysis. No forecasting engine in this phase.",
+    description="AI industry news, evidence-aware event and impact analysis, scenario comparisons, and verifiable forecasts.",
     responses={
         code: {"model": ErrorEnvelope} for code in (400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503, 504)
     },

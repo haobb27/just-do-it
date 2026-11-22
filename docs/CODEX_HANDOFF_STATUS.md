@@ -85,3 +85,10 @@
 - 固定样本初版 3/5，概率 60%，新增已公开案例后第二版 4/6，概率 66.667%。人工审核从待验证到达标、有冲突、再更正为未达标。回测两条已评分留出案例，平均 Brier Score 0.302224。案例和资料均标明演示。结构化数据保存在 `.artifacts/codex-m4-20261122/m4-forecast-lifecycle.json`，同目录含本机核验及私有备份。
 - M4 核心文件为 `backend/app/forecast_api.py`、`forecast_schemas.py`、`services/forecast_rules.py`、`services/forecast_datasets.py`、`services/forecasts.py` 和 `backend/migrations/versions/0005_forecast_lifecycle.py`；前端预测入口为 `frontend/app/events/[id]/forecasts/page.tsx`，组件为 `forecast-workspace.tsx` 和 `forecast-detail.tsx`。完整清单可通过 `git show --stat` 查看。
 - V1 整体验收仍需同口径官方历史数据、资料出处与发布时间的人工核对、到期后的真实预测审核、充分留出样本验证和真实模型授权后的事件分析复验。Hugging Face 仍为 `FEED_TIMEOUT`；公网、自动资料采集和生产监控保持待验收。完整例见 [预测生命周期](forecast-workflow.md)。本轮交付停在 M4。
+
+## 2026-11-22 · V1 全链路集成验收第一轮
+
+- M1–M4 使用同一个演示事件，在真实 FastAPI 路由和独立 PostgreSQL 测试 schema `v1_accept_ac14dd2bb0d0` 中完成浏览器端到端验收。原服务进程持续运行，主库 `0005` 及原表指纹保持一致，31 条资讯和 2 条模型审计仍在。测试模型调用及外部浏览器请求均为 0。
+- 验证了三个变化、五条影响、多上游关系、分支创建和编辑、条件性预测空概率、基线预测追加两个快照、到期人工阈值判定、Brier Score 和历史回测。完整对象和 ID 见 [V1 验收报告](V1_INTEGRATION_ACCEPTANCE.md)，API 与持久化原始记录位于 `.artifacts/v1-integration-20261122/final/integration-evidence.json`。
+- 修复预测返回时影响锚点未滚入视口，更新首页和 OpenAPI 过时范围文案。隔离应用已验证新 OpenAPI；主库后端无重启，简介待下次启动更新。后端 513 项、前端 203 项、Ruff、TypeScript 及 Alembic 检查均通过。
+- Hugging Face 超时隔离验证通过。真实世界数据与模型需另行完成外部验收，本轮停在 V1。
