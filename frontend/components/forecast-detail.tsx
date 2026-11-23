@@ -6,6 +6,7 @@ import { forecastApi, probabilityText, type Dataset, type Forecast, type Forecas
 import { formatTime } from "@/lib/format";
 import type { ImpactGraph } from "@/lib/types";
 import { translateText, words } from "@/lib/i18n";
+import EventLinkList from "./event-links";
 import { useTranslations, useZh } from "./translation-context";
 import { useResource } from "@/lib/use-resource";
 import { ErrorNotice, Loading, OriginalLink } from "./ui";
@@ -65,6 +66,7 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
       <div className="citation-links"><Link className="text-link" href={`${eventPath}#impact-${definition.impact_id}`}>查看关联影响</Link>
         {evidence.map((item) => <Link key={item.id} className="text-link" href={`${eventPath}/analysis#evidence-${item.position + 1}`}>引用 [{item.position + 1}]</Link>)}
       </div>
+      <EventLinkList links={definition.event_links} heading="预测快照中的跨事件证据" />
       {!!definition.world?.related_events.length && <ul className="plain-list">
         {definition.world.related_events.map((item) => <li key={item.event_id}>
           <Link className="text-link" href={`/events/${item.event_id}/analysis`}>{zh(item.title)}</Link> · {item.published_on}

@@ -18,7 +18,7 @@ from app.scenario_schemas import (
     ScenarioSummary,
     ScenarioUpdate,
 )
-from app.services.impacts import read_impact_graph
+from app.services.event_links import graph_with_links
 from app.services.scenario_rules import ScenarioEvaluator, evaluate_scenario
 
 
@@ -78,7 +78,7 @@ def save_condition(
 
 def create_scenario(db: Session, event: Event, inputs: ScenarioCreate) -> ScenarioOut:
     try:
-        graph = read_impact_graph(db, event)
+        graph = graph_with_links(db, event)
     except CycleError as exc:
         raise AppError("SCENARIO_INVALID_GRAPH", "基线包含循环依赖。", 409) from exc
     if graph.can_build:

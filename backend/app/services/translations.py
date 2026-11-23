@@ -21,6 +21,7 @@ from app.models import (
     NewsItem,
     Scenario,
 )
+from app.services.event_links import list_event_links
 from app.translation_models import NewsTranslationOut, TextTranslationsOut, TranslationCache
 
 HAN = re.compile(r"[\u3400-\u9fff]")
@@ -86,6 +87,7 @@ def collect(value, field: str = "") -> Iterator[str]:
 
 
 def event_texts(db: Session, event: Event) -> Iterator[str]:
+    yield from collect([link.model_dump(mode="json") for link in list_event_links(db, event)])
     yield from collect({"title": event.title, "summary": event.summary, "analysis": event.analysis_json})
     for impact, detail in db.execute(
         select(ImpactRelation, ImpactDetail).outerjoin(ImpactDetail).where(ImpactRelation.event_id == event.id)

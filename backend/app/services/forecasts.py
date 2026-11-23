@@ -18,9 +18,9 @@ from app.forecast_schemas import (
 )
 from app.models import Event, Forecast, ForecastOutcome, ForecastReview, ForecastVersion, utcnow
 from app.schemas import ImpactGraphOut, ImpactRelationOut
+from app.services.event_links import graph_with_links
 from app.services.forecast_datasets import find_dataset, load_cases, source_for_forecast, validate_report
 from app.services.forecast_rules import ProbabilityEstimator, brier_score, reference_frequency
-from app.services.impacts import read_impact_graph
 from app.services.scenarios import find_scenario, present
 
 
@@ -96,9 +96,11 @@ def save_version(
             raise AppError("FORECAST_DATASET_MISMATCH", "数据集须与预测的来源、演示类型和指标规则完全一致。", 422)
         cases = load_cases(dataset)
     result = estimate(
-        [] if definition.world else cases, definition.rule.threshold, now, conditional=definition.scenario is not None,
+        [] if definition.world or definition.event_links else cases, definition.rule.threshold, now, conditional=definition.scenario is not None,
     )
-    if definition.world and definition.scenario is None:
+    if definition.event_links:
+        result.reason = "当前没有经过核对且适用于所选跨事件关联的参考样本。"
+    elif definition.world and definition.scenario is None:
         result.reason = "试点领域尚无通过审查的同口径历史序列。"
     snapshot = ForecastVersionOut(
         version=version, created_at=now, data_cutoff=now, dataset_id=dataset_id, definition=definition,
@@ -113,15 +115,17 @@ def save_version(
 def create_forecast(db: Session, event: Event, body: ForecastCreate) -> ForecastOut:
     now = utcnow()
     source = source_for_forecast(db, body.source_id, event.is_demo)
-    graph = read_impact_graph(db, event)
+    graph = graph_with_links(db, event)
     if graph.world and source.id != graph.world.source_id:
         raise AppError("WORLD_FORECAST_SOURCE_MISMATCH", "此试点命题须使用该事件记录的官方发布方核验。", 422)
     scenario = None
     inactive: set[UUID] = set()
+    unavailable_links: set[UUID] = set()
     if body.scenario_id is not None:
         branch = present(*find_scenario(db, event.id, body.scenario_id, lock=True))
         graph = branch.baseline.graph
         inactive = {item.impact_id for item in branch.result.changes if item.disposition == "removed"}
+        unavailable_links = {item.link_id for item in branch.result.event_links if item.disposition in {"removed", "unresolved"}}
         scenario = {
             "scenario_id": str(branch.id), "revision": branch.revision, "baseline_hash": branch.baseline_hash,
             "change_id": str(branch.change_id), "condition": branch.condition.model_dump(mode="json"),
@@ -129,6 +133,14 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
     impact = next((item for item in graph.impacts if item.id == body.impact_id), None)
     if impact is None:
         raise AppError("FORECAST_IMPACT_NOT_FOUND", "请选择当前事件或分支基线中已保存的影响关系。", 422)
+    by_id = {link.id: link for link in graph.event_links}
+    if len(set(body.event_link_ids)) != len(body.event_link_ids) or set(body.event_link_ids) - by_id.keys():
+        raise AppError("FORECAST_LINK_REFERENCE", "请从当前事件或所选假设的冻结基线选择不重复的关联。", 422)
+    if unavailable_links.intersection(body.event_link_ids):
+        raise AppError("FORECAST_LINK_UNAVAILABLE", "此假设下，所选关联已失效或尚待推演。", 422)
+    links = [by_id[item] for item in body.event_link_ids]
+    if any(side.published_on is None or side.published_on >= now.date() for link in links for side in (link.source, link.target)):
+        raise AppError("FORECAST_LINK_TIME_UNVERIFIED", "关联两端的公布日期须已明确且早于本次预测的 UTC 日期。", 422)
     rule = body.rule
     start = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     deadline = start + timedelta(days=rule.window_days)
@@ -139,7 +151,7 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
         event_id=event.id, impact_id=impact.id, source_id=source.id, source_name=source.name,
         source_website=source.website_url, is_demo=event.is_demo, rule=rule, question=question,
         horizon_start=start, deadline=deadline, evidence_ids=impact.evidence_ids, scenario=scenario,
-        world=world_forecast_context(db, graph, impact, inactive),
+        world=world_forecast_context(db, graph, impact, inactive), event_links=links,
     )
     item = Forecast(event_id=event.id, impact_id=impact.id, scenario_id=body.scenario_id,
                     proposition=question, horizon_start=start, horizon_end=deadline, status="open",

@@ -1,4 +1,5 @@
 // Mirrors backend/app/schemas.py. No model credentials or generated fallback data.
+import type { EventLink } from "./event-links";
 import type { WorldEventInfo, WorldRelationInfo } from "./world";
 
 export type KnowledgeKind = "fact" | "official_statement" | "inference" | "assumption";
@@ -147,6 +148,7 @@ export interface AnalysisResponse {
 }
 
 export interface ImpactGraph {
+  event_links?: EventLink[];
   event_id: string;
   event_title: string;
   is_demo: boolean;

@@ -71,7 +71,14 @@ class ScenarioImpactDifference(BaseModel):
     uncertainties: list[str]
 
 
+class ScenarioEventLinkDifference(BaseModel):
+    link_id: UUID
+    disposition: Disposition
+    basis: str
+
+
 class ScenarioDifference(BaseModel):
+    event_links: list[ScenarioEventLinkDifference] = Field(default_factory=list, exclude_if=lambda value: not value)
     engine_version: str
     status: Literal["computed", "limited"]
     changes: list[ScenarioImpactDifference]

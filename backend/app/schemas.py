@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
+from app.event_link_schemas import EventLinkOut
 from app.translation_models import NewsTranslationOut
 from app.world_schemas import WorldEventInfo, WorldRelationInfo
 
@@ -247,6 +248,7 @@ class ImpactGraphOut(BaseModel):
     entities: list[ImpactEntityOut]
     evidence: list[ImpactEvidenceOut]
     impacts: list[ImpactRelationOut]
+    event_links: list[EventLinkOut] = Field(default_factory=list, exclude_if=lambda value: not value)
     world: WorldEventInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 

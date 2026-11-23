@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { translateText } from "@/lib/i18n";
 import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
+import { relationNames } from "@/lib/event-links";
 import { api } from "@/lib/api";
 import { forecastApi, probabilityText, type Dataset, type Forecast, type ForecastCreate, type ForecastRule, type ForecastStatus } from "@/lib/forecast-api";
 import type { Scenario } from "@/lib/scenario-types";
@@ -72,12 +73,17 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
   const [source, setSource] = useState(matchingSources[0]?.id ?? "");
   const [impact, setImpact] = useState(graph.impacts[0]?.id ?? "");
   const [dataset, setDataset] = useState("");
+  const [selectedLinks, setSelectedLinks] = useState<string[]>([]);
+  const linkStates = new Map(scenario?.result.event_links?.map((item) => [item.link_id, item.disposition]));
   const [rule, setRule] = useState<ForecastRule>({ metric: "", unit: "次", threshold: "1", window_days: 30 });
   const action = useForecastAction();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const input: ForecastCreate = { impact_id: impact, scenario_id: scenario?.id ?? null, source_id: source, rule, dataset_id: dataset || null };
+    const input: ForecastCreate = { impact_id: impact, scenario_id: scenario?.id ?? null, source_id: source, rule,
+      dataset_id: selectedLinks.length ? null : dataset || null,
+      ...(selectedLinks.length ? { event_link_ids: selectedLinks } : {}),
+    };
     void action.run(async (signal) => {
       const result = await forecastApi.create(graph.event_id, input, signal);
       if (!signal.aborted) onCreate(result);
@@ -99,7 +105,22 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
       <label className="select-field">达标阈值（大于或等于）<input required type="number" step="0.0001" value={rule.threshold} onChange={(e) => setRule({ ...rule, threshold: e.target.value })} /></label>
       <label className="select-field">观察天数<input required type="number" min="1" max="366" value={rule.window_days} onChange={(e) => setRule({ ...rule, window_days: Number(e.target.value) })} /></label>
       <p className="small muted">观察从下一个 UTC 自然日开始。历史数据集须与来源、指标、单位、阈值和观察天数一致。</p>
-      {!scenario && !graph.world && <label className="select-field">历史参考数据集<select value={dataset} onChange={(e) => {
+      {!!graph.event_links?.length && <fieldset>
+        <legend>关联事件与证据</legend>
+        {graph.event_links.map((link) => {
+          const state = linkStates.get(link.id);
+          const unavailable = state === "removed" || state === "unresolved";
+          const other = link.source.id === graph.event_id ? link.target : link.source;
+          return <div key={link.id}><label>
+            <input type="checkbox" disabled={unavailable} checked={selectedLinks.includes(link.id)} onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setSelectedLinks((items) => checked ? [...items, link.id] : items.filter((item) => item !== link.id));
+            }} /> {relationNames[link.relation_type]} · {zh(other.title)} {unavailable ? "（此分支暂不可引用）" : ""}
+          </label></div>;
+        })}
+        {!!selectedLinks.length && <p className="small muted">关联会随预测保存。尚无适用的参考样本时，概率显示为证据不足。</p>}
+      </fieldset>}
+      {!scenario && !graph.world && !selectedLinks.length && <label className="select-field">历史参考数据集<select value={dataset} onChange={(e) => {
         const picked = datasets.find((item) => item.id === e.target.value);
         setDataset(e.target.value);
         if (picked) setRule(picked.rule);

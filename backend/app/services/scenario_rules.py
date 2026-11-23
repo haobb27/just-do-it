@@ -6,6 +6,7 @@ from app.errors import AppError
 from app.scenario_schemas import (
     ScenarioCondition,
     ScenarioDifference,
+    ScenarioEventLinkDifference,
     ScenarioImpactDifference,
 )
 from app.schemas import ImpactGraphOut
@@ -69,8 +70,20 @@ def evaluate_scenario(graph: ImpactGraphOut, change_id: UUID, condition: Scenari
         )
         counts[disposition] += 1
 
-    limited = bool(counts["unresolved"] or counts["recalculated"] or not graph.impacts)
+    event_links = []
+    for link in graph.event_links:
+        disposition, basis = "unchanged", "保存的主体或时间事实保持原样，未发现所选条件影响此关联。"
+        if link.relation_type == "possible_influence" and not keep:
+            if link.source.id == graph.event_id and link.supporting_impact_id in results:
+                support = results[link.supporting_impact_id]
+                disposition, basis = support.disposition, support.basis
+            elif link.target.id == graph.event_id and link.target_change_id == change_id:
+                disposition, basis = "unresolved", "目标变化被改动。历史材料无法倒推来源路径是否仍会影响目标。"
+        event_links.append(ScenarioEventLinkDifference(link_id=link.id, disposition=disposition, basis=basis))
+
+    limited = bool(counts["unresolved"] or counts["recalculated"] or not graph.impacts
+                   or any(link.disposition in {"unresolved", "recalculated"} for link in event_links))
     return ScenarioDifference(
         engine_version=VERSION, status="limited" if limited else "computed",
-        counts=counts, changes=[results[item.id] for item in graph.impacts],
+        counts=counts, changes=[results[item.id] for item in graph.impacts], event_links=event_links,
     )

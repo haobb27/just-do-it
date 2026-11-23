@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, computed_field, model_validator
 
+from app.event_link_schemas import EventLinkOut
 from app.schemas import StrictModel
 from app.world_schemas import WorldForecastContext
 
@@ -86,6 +87,7 @@ class DatasetOut(DatasetSummary):
 
 
 class ForecastCreate(StrictModel):
+    event_link_ids: list[UUID] = Field(default_factory=list, max_length=12)
     impact_id: UUID
     scenario_id: UUID | None = None
     source_id: UUID
@@ -136,6 +138,7 @@ class ForecastDefinition(BaseModel):
     deadline: AwareDatetime
     evidence_ids: list[UUID]
     scenario: dict | None = None
+    event_links: list[EventLinkOut] = Field(default_factory=list, exclude_if=lambda value: not value)
     world: WorldForecastContext | None = Field(default=None, exclude_if=lambda value: value is None)
 
 

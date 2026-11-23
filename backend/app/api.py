@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -9,6 +9,7 @@ from app.adapters.llm import get_model_adapter
 from app.config import get_settings
 from app.database import get_db
 from app.errors import AppError
+from app.event_link_schemas import EventLinkCreate, EventLinkOut
 from app.forecast_api import router as forecast_router
 from app.models import Event, NewsItem, Scenario, Source
 from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
@@ -28,7 +29,8 @@ from app.schemas import (
 )
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
-from app.services.impacts import build_existing_impacts, read_impact_graph
+from app.services.event_links import create_event_link, graph_with_links, list_event_links
+from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
 from app.services.scenarios import (
     archive_scenario,
@@ -210,16 +212,30 @@ def event_translations(event_id: UUID, db: DB):
     return text_translations(db, event_texts(db, find_event(db, event_id)))
 
 
+@router.get("/events/{event_id}/links", response_model=list[EventLinkOut])
+def event_links(event_id: UUID, db: DB):
+    return list_event_links(db, find_event(db, event_id))
+
+
+@router.post("/events/{event_id}/links", response_model=EventLinkOut, status_code=201, responses={200: {"model": EventLinkOut}})
+def post_event_link(event_id: UUID, body: EventLinkCreate, db: DB, response: Response):
+    link, created = create_event_link(db, find_event(db, event_id), body)
+    db.commit()
+    if not created:
+        response.status_code = 200
+    return link
+
+
 @router.get("/events/{event_id}/impacts", response_model=ImpactGraphOut)
 def event_impacts(event_id: UUID, db: DB):
-    return read_impact_graph(db, find_event(db, event_id))
+    return graph_with_links(db, find_event(db, event_id))
 
 
 @router.post("/events/{event_id}/impacts", response_model=ImpactGraphOut)
 def build_event_impacts(event_id: UUID, db: DB):
     event = find_event(db, event_id)
     build_existing_impacts(db, event)
-    graph = read_impact_graph(db, event)
+    graph = graph_with_links(db, event)
     db.commit()
     return graph
 

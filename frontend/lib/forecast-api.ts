@@ -1,3 +1,4 @@
+import type { EventLink } from "./event-links";
 import { request } from "./api";
 import type { ScenarioCondition } from "./scenario-types";
 
@@ -35,6 +36,7 @@ export interface Dataset {
 export interface DatasetDetails extends Dataset { cases: HistoricalCase[]; archive_releases?: ArchiveRelease[] }
 
 export interface ForecastDefinition {
+  event_links?: EventLink[];
   world?: {
     domains: string[];
     supporting_impact_ids: string[];
@@ -73,7 +75,7 @@ export interface Backtest {
   rows: { case_id: string; as_of: string; outcome_available_at: string; outcome: boolean; estimate: Estimate; brier_score: string | null }[];
 }
 
-export interface ForecastCreate { impact_id: string; scenario_id: string | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
+export interface ForecastCreate { event_link_ids?: string[]; impact_id: string; scenario_id: string | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
 
 export function probabilityText(probability: string | null) {
   return probability === null ? "证据不足，暂无概率" : `${Number((100 * Number(probability)).toFixed(3))}%`;

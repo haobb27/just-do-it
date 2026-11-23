@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { translateText } from "@/lib/i18n";
 import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
+import { relationNames } from "@/lib/event-links";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import type { Disposition, Scenario, ScenarioCondition } from "@/lib/scenario-types";
@@ -160,6 +161,19 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
     </dl>
     {citations(branch.original_condition.evidence_ids)}
     <p className="small muted">规则计算的是已保存路径在分支中的状态。原始引文与认知类别保留。</p>
+    {!!branch.result.event_links?.length && <div>
+      <h3>跨事件关联在此假设下</h3>
+      <ul className="claim-list">{branch.result.event_links.map((item) => {
+        const link = graph.event_links?.find((candidate) => candidate.id === item.link_id);
+        if (!link) return null;
+        return <li key={item.link_id}>
+          <strong>{relationNames[link.relation_type]} · {item.disposition === "unresolved" ? "待推演" : categories[item.disposition]}</strong>
+          <p>{zh(link.source.title)} / {zh(link.target.title)}</p>
+          <p>{item.basis}</p>
+          <Link className="text-link" href={`${eventPath}#event-link-${link.id}`}>查看原始关联与证据</Link>
+        </li>;
+      })}</ul>
+    </div>}
     {(Object.keys(categories) as Disposition[]).map((category) => <details key={category} open={category !== "unchanged" && branch.result.counts[category] > 0}>
       <summary>{categories[category]} · {branch.result.counts[category]}</summary>
       <ul className="claim-list">{branch.result.changes.filter((row) => row.disposition === category).map((row) => {

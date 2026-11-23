@@ -30,5 +30,5 @@ export interface Scenario extends ScenarioSummary {
   baseline: { graph: ImpactGraph; event_input_hash: string; event_published_at: string | null; captured_at: string };
   original_condition: { kind: ScenarioCondition["kind"]; recorded_in_analysis: true; effective_on: string | null; evidence_ids: string[] };
   condition: ScenarioCondition;
-  result: { engine_version: string; status: "computed" | "limited"; changes: ScenarioDifference[]; counts: Record<Disposition, number> };
+  result: { engine_version: string; status: "computed" | "limited"; event_links?: { link_id: string; disposition: Disposition; basis: string }[]; changes: ScenarioDifference[]; counts: Record<Disposition, number> };
 }
