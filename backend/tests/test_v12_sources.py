@@ -52,7 +52,7 @@ def test_govuk_validates_metadata_and_preserves_separate_timestamps(settings):
         assert error.value.code == "FEED_URL_FORBIDDEN"
 
 
-@pytest.mark.parametrize(("status", "body", "code"), [(429, {}, "FEED_HTTP_ERROR"), (200, [], "FEED_INVALID")])
+@pytest.mark.parametrize(("status", "body", "code"), [(429, {}, "FEED_RATE_LIMITED"), (200, [], "FEED_INVALID")])
 def test_govuk_invalid_response_is_explicit(settings, status, body, code):
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(status, json=body))) as client:
         with pytest.raises(AppError) as error:

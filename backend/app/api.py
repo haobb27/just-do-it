@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.adapters.llm import get_model_adapter
@@ -12,7 +12,8 @@ from app.errors import AppError
 from app.event_candidate_schemas import CandidateOut, CandidateReview
 from app.event_link_schemas import EventLinkCreate, EventLinkOut
 from app.forecast_api import router as forecast_router
-from app.models import Event, NewsItem, Scenario, Source
+from app.models import Event, NewsItem, Scenario, Source, utcnow
+from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
 from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
 from app.schemas import (
     AnalysisOutput,
@@ -34,6 +35,8 @@ from app.services.event_candidates import discover_candidates, list_candidates, 
 from app.services.event_links import create_event_link, graph_with_links, list_event_links
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
+from app.services.page_capture import can_capture_url, capture_page
+from app.services.provenance import fetch_history, material_from_item, material_history, observe_material
 from app.services.scenarios import (
     archive_scenario,
     create_scenario,
@@ -149,6 +152,14 @@ def sources(db: DB):
     )]
 
 
+@router.get("/sources/{source_id}/fetch-history", response_model=SourceHistoryOut)
+def source_fetch_history(source_id: UUID, db: DB, limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0)):
+    source = db.get(Source, source_id)
+    if source is None:
+        raise AppError("SOURCE_NOT_FOUND", "未找到此资讯源。", 404)
+    return fetch_history(db, source, limit, offset)
+
+
 @router.post("/ingestions", response_model=IngestionResponse)
 def ingest(body: IngestionRequest, db: DB):
     results = [ingest_source(db, source, get_settings()) for source in select_sources(db, body.source_ids)]
@@ -189,6 +200,35 @@ def news_list(
 def news_detail(news_id: UUID, db: DB):
     news = find_news(db, news_id)
     return news_out(news, news_translations(db, [news])[news.id])
+
+
+def provenance_item(db: Session, news_id: UUID) -> NewsItem:
+    news = db.get(NewsItem, news_id)
+    if news is None:
+        raise AppError("NEWS_NOT_FOUND", "没有找到这条资讯。", 404)
+    return news
+
+
+@router.get("/news/{news_id}/provenance", response_model=MaterialHistoryOut)
+def news_provenance(news_id: UUID, db: DB, limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0)):
+    news = provenance_item(db, news_id)
+    return material_history(db, news, not news.is_demo and can_capture_url(news.url), limit, offset)
+
+
+@router.post("/news/{news_id}/provenance/capture", response_model=MaterialHistoryOut)
+def capture_news_provenance(news_id: UUID, db: DB):
+    news = provenance_item(db, news_id)
+    if news.is_demo or not can_capture_url(news.url):
+        raise AppError("PAGE_CAPTURE_UNSUPPORTED", "这条资讯的链接暂不支持采集原始网页。", 422)
+    settings = get_settings()
+    db.execute(text("SELECT pg_advisory_xact_lock(710026, hashtext(:news))"), {"news": str(news_id)})
+    captured = capture_page(material_from_item(news), settings.feed_timeout_seconds,
+                            str(settings.outbound_proxy) if settings.outbound_proxy else None)
+    db.execute(text("SELECT pg_advisory_xact_lock(710025)"))
+    observe_material(db, news, "page", captured, utcnow())
+    result = material_history(db, news, True, 10, 0)
+    db.commit()
+    return result
 
 
 @router.post("/news/{news_id}/analyze", response_model=EventOut)

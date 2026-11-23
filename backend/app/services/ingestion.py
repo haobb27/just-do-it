@@ -1,15 +1,24 @@
 import logging
 from datetime import timedelta
+from time import monotonic
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.adapters.sources import HUGGING_FACE_BLOG_URL, FeedRateLimited, get_source_adapter
+from app.adapters.sources import (
+    HUGGING_FACE_BLOG_URL,
+    FeedNotModified,
+    FeedRateLimited,
+    get_source_adapter,
+    parse_retry_after,
+)
 from app.config import Settings
 from app.errors import AppError
 from app.models import NewsItem, Source, utcnow
+from app.provenance_models import SourceFetchAttempt
 from app.schemas import IngestionResult, SourceOut
+from app.services.provenance import material_from_item, observe_material, record_source_identity
 
 CACHE_INTERVALS = {"gdelt_doc": timedelta(minutes=10), "github_releases": timedelta(minutes=5)}
 UNSPECIFIED_BACKOFF = timedelta(minutes=30)
@@ -32,49 +41,75 @@ def source_health(source: Source, has_cached_news: bool) -> SourceOut:
 
 
 def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionResult:
+    start, timer = utcnow(), monotonic()
+    # A source's validators, cooldown and observations must advance in request order.
+    source = db.scalars(select(Source).where(Source.id == source.id).with_for_update()
+                        .execution_options(populate_existing=True)).one()
     interval = CACHE_INTERVALS.get(source.adapter_type)
     failure_interval = HF_FAILURE_COOLDOWN if source.feed_url == HUGGING_FACE_BLOG_URL else interval
-    if failure_interval is not None:
-        # Reload even if this source was already selected by a concurrent batch.
-        source = db.scalars(
-            select(Source).where(Source.id == source.id).with_for_update().execution_options(populate_existing=True)
-        ).one()
-        if source.next_fetch_at and source.next_fetch_at > utcnow():
-            result = IngestionResult(
-                source_id=source.id, source_name=source.name, status="cached", inserted=0, skipped=0,
-                error=source.last_error, next_fetch_at=source.next_fetch_at,
-            )
-            db.commit()
-            return result
+    adapter = None
+
+    def finish(result, inserted=0, updated=0, duplicates=0, exc=None):
+        headers = getattr(adapter, "response_headers", {})
+        db.add(SourceFetchAttempt(
+            source_id=source.id, started_at=start, finished_at=utcnow(), duration_ms=int((monotonic() - timer) * 1000),
+            http_status=getattr(adapter, "http_status", None), result=result, inserted=inserted, updated=updated,
+            duplicates=duplicates, error_code=exc.code if exc else None, failure_reason=exc.message if exc else None,
+            retry_after=headers.get("retry-after"), etag=headers.get("etag"), last_modified=headers.get("last-modified"),
+        ))
+        response = IngestionResult(
+            source_id=source.id, source_name=source.name,
+            status={"failed": "error", "cooldown": "cached"}.get(result, "ok"),
+            inserted=inserted, updated=updated, skipped=updated + duplicates,
+            error=source.last_error if result in {"failed", "cooldown"} else None, next_fetch_at=source.next_fetch_at,
+        )
+        db.commit()
+        return response
+
+    if source.next_fetch_at and source.next_fetch_at > utcnow():
+        return finish("cooldown")
     source.last_fetched_at = utcnow()
     logger.info("Feed attempt source_id=%s adapter=%s", source.id, source.adapter_type)
+    outcome = "success"
     try:
-        articles = get_source_adapter(source.adapter_type, settings).fetch(source.feed_url)
+        adapter = get_source_adapter(source.adapter_type, settings)
+        prior = db.scalar(select(SourceFetchAttempt).where(
+            SourceFetchAttempt.source_id == source.id, SourceFetchAttempt.result == "success",
+        ).order_by(SourceFetchAttempt.started_at.desc(), SourceFetchAttempt.id.desc()).limit(1))
+        if prior and hasattr(adapter, "validators"):
+            adapter.validators = {
+                key: value for key, value in (("If-None-Match", prior.etag), ("If-Modified-Since", prior.last_modified))
+                if value
+            }
+        try:
+            articles = adapter.fetch(source.feed_url)
+        except FeedNotModified:
+            if not prior or not getattr(adapter, "validators", {}):
+                raise AppError("FEED_UNEXPECTED_304", "资讯源在没有已知版本校验器时返回 HTTP 304。", 502) from None
+            outcome, articles = "not_modified", []
     except AppError as exc:
-        if failure_interval is not None:
+        headers = getattr(adapter, "response_headers", {})
+        status = getattr(adapter, "http_status", None)
+        retry = parse_retry_after(headers.get("retry-after"), utcnow())
+        if failure_interval is not None or isinstance(exc, FeedRateLimited) or status and status >= 500 or retry:
             now = utcnow()
-            source.next_fetch_at = now + failure_interval
+            source.next_fetch_at = now + (failure_interval or timedelta(minutes=5))
             if isinstance(exc, FeedRateLimited):
                 backoff = UNSPECIFIED_BACKOFF
                 if source.adapter_type == "gdelt_doc":
                     source.rate_limit_streak = min(source.rate_limit_streak + 1, MAX_GDELT_RATE_LIMIT_STREAK)
                     backoff *= 2 ** (source.rate_limit_streak - 1)
-                deadline = exc.retry_at if exc.retry_at and exc.retry_at > now else now + backoff
-                source.next_fetch_at = max(source.next_fetch_at, deadline)
+                retry = exc.retry_at if exc.retry_at and exc.retry_at > now else now + backoff
+            if retry:
+                source.next_fetch_at = max(source.next_fetch_at, retry)
         source.last_status = "error"
         source.last_error = f"{exc.code}: {exc.message}"
-        db.commit()
         logger.warning("Feed failed source_id=%s code=%s retry_at=%s", source.id, exc.code, source.next_fetch_at)
-        return IngestionResult(
-            source_id=source.id,
-            source_name=source.name,
-            status="error",
-            inserted=0,
-            skipped=0,
-            error=source.last_error,
-            next_fetch_at=source.next_fetch_at,
-        )
-    inserted = 0
+        return finish("failed", exc=exc)
+    inserted = updated = duplicates = 0
+    observed = utcnow()
+    if articles:
+        db.execute(text("SELECT pg_advisory_xact_lock(710025)"))
     for article in articles:
         statement = (
             insert(NewsItem)
@@ -96,21 +131,32 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
         )
         if db.scalar(statement) is not None:
             inserted += 1
+            new = True
+        else:
+            new = False
+        news = db.scalars(select(NewsItem).where(
+            NewsItem.source_id == source.id, NewsItem.external_id == article.external_id,
+        )).one()
+        if news.is_demo:
+            duplicates += 1
+            continue
+        version, changed = observe_material(db, news, "feed", material_from_item(news, article), observed,
+                                            compare_body=article.source_category != "software_release" or bool(article.original_summary))
+        if not new:
+            if changed and (version.sequence > 1 or any(getattr(news, key) != getattr(article, key)
+                               for key in ("title", "summary", "url", "published_at", "source_updated_at"))):
+                updated += 1
+            else:
+                duplicates += 1
+    if getattr(adapter, "http_status", None) in (200, 304):
+        record_source_identity(db, source, observed)
     source.last_success_at = utcnow()
     source.next_fetch_at = source.last_success_at + interval if interval is not None else None
     source.last_status = "ok"
     source.last_error = None
     source.rate_limit_streak = 0
-    db.commit()
     logger.info("Feed succeeded source_id=%s inserted=%s", source.id, inserted)
-    return IngestionResult(
-        source_id=source.id,
-        source_name=source.name,
-        status="ok",
-        inserted=inserted,
-        skipped=len(articles) - inserted,
-        next_fetch_at=source.next_fetch_at,
-    )
+    return finish(outcome, inserted, updated, duplicates)
 
 
 def select_sources(db: Session, ids):

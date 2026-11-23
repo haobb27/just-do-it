@@ -48,7 +48,7 @@ ATOM = b"""<?xml version="1.0" encoding="UTF-8"?>
             "urn:test-only:entry",
         ),
     ],
-    ids=["rss", "atom-updated-fallback"],
+    ids=["rss", "atom-updated-only"],
 )
 def test_fetch_rss_and_atom(settings, document, title, summary, url, published, external_id):
     requests = []
@@ -72,8 +72,9 @@ def test_fetch_rss_and_atom(settings, document, title, summary, url, published, 
         title,
         summary,
         url,
-        published,
+        published if document == RSS else None,
     )
+    assert article.source_updated_at == (published if document == ATOM else None)
     assert article.external_id == hashlib.sha256(external_id.encode()).hexdigest()
 
 
@@ -191,9 +192,10 @@ def test_http_errors_do_not_return_articles(settings, status):
     ) as client:
         with pytest.raises(AppError) as error:
             RSSAdapter(settings, client).fetch(FEED_URL)
-    assert error.value.code == "FEED_HTTP_ERROR"
-    assert str(status) in error.value.message
-    assert "演示" in error.value.message
+    assert error.value.code == ("FEED_RATE_LIMITED" if status == 429 else "FEED_HTTP_ERROR")
+    if status != 429:
+        assert str(status) in error.value.message
+        assert "演示" in error.value.message
 
 
 FORBIDDEN_URLS = [

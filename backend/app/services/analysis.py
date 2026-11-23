@@ -17,10 +17,14 @@ from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, Mod
 from app.schemas import AnalysisOutput, KnowledgeKind
 from app.services.event_candidates import discover_candidates
 from app.services.impacts import save_impact_graph
+from app.services.provenance import identity_kind, material_from_item
 from app.world_schemas import WorldEventInfo
 
 
 def source_snapshot(news: NewsItem) -> dict:
+    kind = identity_kind(news.source)
+    if kind == "official" and news.source.website_url and material_from_item(news).publisher is None:
+        kind = "publisher"
     return {
         "news_item_id": str(news.id),
         "source_id": str(news.source_id or news.source.id),
@@ -28,7 +32,7 @@ def source_snapshot(news: NewsItem) -> dict:
         "summary": news.summary,
         "url": news.url,
         "source_name": news.source.name,
-        "source_kind": news.source.source_kind,
+        "source_kind": kind,
         "published_at": news.published_at.isoformat() if news.published_at else None,
         "is_demo": news.is_demo,
     }
@@ -112,7 +116,7 @@ def persist_event(
                 news_item_id=news.id,
                 position=position,
                 **evidence.model_dump(mode="json"),
-                source_kind=news.source.source_kind,
+                source_kind=snapshot["source_kind"],
                 verification_status="demo" if demo else "unverified",
             )
         )

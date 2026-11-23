@@ -107,6 +107,9 @@ button, select { max-width: 100%; }
 .world-filters input { width: 100%; min-width: 0; height: 44px; border: 1px solid #bbc8d8; border-radius: 4px; background: var(--surface); color: var(--ink); padding: 6px 10px; font-size: 14px; }
 .world-filters select { min-width: 0; min-height: 44px; }
 .world-filter-actions { grid-column: 1 / -1; }
+.provenance-details { margin-block: 12px 0; min-width: 0; overflow-wrap: anywhere; }
+.provenance-details > summary { cursor: pointer; color: var(--teal); }
+.provenance-details > div { margin-top: 10px; }
 .event-tabs { flex-wrap: wrap; }
 .list-caption { padding-top: 16px; }
 .news-item { padding: 24px 0; }

@@ -38,6 +38,10 @@ class SourceArticle:
     official_url: str | None = None
     source_updated_at: datetime | None = None
     source_category: str | None = None
+    original_title: str | None = None
+    original_summary: str | None = None
+    original_digest: str | None = None
+    content_language: str | None = None
 
 
 class SourceAdapter(Protocol):
@@ -76,11 +80,42 @@ def validate_feed_url(url: str) -> None:
         raise AppError("FEED_URL_FORBIDDEN", "资讯源地址不在服务端允许列表中。", 502)
 
 
-class RSSAdapter:
+class FeedNotModified(Exception):
+    pass
+
+
+class FeedTransport:
     def __init__(self, settings: Settings, client: httpx.Client | None = None):
         self.settings = settings
         self.client = client
+        self.validators: dict[str, str] = {}
+        self.http_status: int | None = None
+        self.response_headers: dict[str, str] = {}
 
+    def check_response(self, response: httpx.Response, name: str):
+        self.http_status = response.status_code
+        self.response_headers = {
+            key: value[:2048] for key in ("etag", "last-modified", "retry-after")
+            if (value := response.headers.get(key)) and value.isascii()
+            and all(32 <= ord(char) < 127 for char in value)
+        }
+        if response.status_code == 304:
+            raise FeedNotModified
+        if response.status_code == 429:
+            raise FeedRateLimited(name, self.response_headers.get("retry-after"))
+        response.raise_for_status()
+
+
+def rss_time(timestamp) -> datetime | None:
+    if timestamp:
+        try:
+            return datetime.fromtimestamp(calendar.timegm(timestamp), timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            pass
+    return None
+
+
+class RSSAdapter(FeedTransport):
     def fetch(self, feed_url: str) -> list[SourceArticle]:
         if self.client is not None:
             return self._fetch(self.client, feed_url)
@@ -96,7 +131,7 @@ class RSSAdapter:
 
     def _fetch(self, client: httpx.Client, feed_url: str) -> list[SourceArticle]:
         try:
-            for _ in range(4):
+            for hop in range(4):
                 validate_feed_url(feed_url)
                 with client.stream(
                     "GET",
@@ -104,15 +139,16 @@ class RSSAdapter:
                     headers={
                         "User-Agent": "FutureLens/0.1 (RSS metadata reader)",
                         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+                        **(self.validators if hop == 0 else {}),
                     },
                 ) as response:
-                    if response.is_redirect:
+                    if response.is_redirect and response.status_code != 304:
                         location = response.headers.get("location")
                         if not location:
                             raise AppError("FEED_REDIRECT_INVALID", "资讯源返回了无效重定向。", 502)
                         feed_url = urljoin(feed_url, location)
                         continue
-                    response.raise_for_status()
+                    self.check_response(response, "RSS")
                     data = bytearray()
                     for chunk in response.iter_bytes():
                         data.extend(chunk)
@@ -152,20 +188,19 @@ class RSSAdapter:
             url = entry.get("link", "")
             if not title or not public_article_url(url):
                 continue
-            timestamp = entry.get("published_parsed") or entry.get("updated_parsed")
-            published_at = None
-            if timestamp:
-                try:
-                    published_at = datetime.fromtimestamp(calendar.timegm(timestamp), timezone.utc)
-                except (ValueError, OverflowError, OSError):
-                    pass
+            original_summary = entry.get("summary", "")
             articles.append(
                 SourceArticle(
                     external_id=hashlib.sha256(str(entry.get("id") or url).encode()).hexdigest(),
                     title=title,
-                    summary=plain_text(entry.get("summary", ""), 600),
+                    summary=plain_text(original_summary, 600),
                     url=url,
-                    published_at=published_at,
+                    published_at=rss_time(dict.get(entry, "published_parsed")),
+                    source_updated_at=rss_time(dict.get(entry, "updated_parsed")),
+                    original_title=plain_text(entry.get("title", ""), 2000),
+                    original_summary=plain_text(original_summary, 8000),
+                    original_digest=hashlib.sha256(original_summary.encode()).hexdigest() if original_summary else None,
+                    content_language=parsed.feed.get("language"),
                 )
             )
         if parsed.entries and not articles:
@@ -195,11 +230,7 @@ def parse_retry_after(header: str | None, now: datetime) -> datetime | None:
         return None
 
 
-class JsonSource:
-    def __init__(self, settings: Settings, client: httpx.Client | None = None):
-        self.settings = settings
-        self.client = client
-
+class JsonSource(FeedTransport):
     def request(self, url: str, params, service_name: str, accept: str = "application/json"):
         if self.client is not None:
             return self._request(self.client, url, params, service_name, accept)
@@ -214,11 +245,9 @@ class JsonSource:
         try:
             with client.stream(
                 "GET", url, params=params, follow_redirects=False,
-                headers={"User-Agent": "FutureLens/1.3 (public metadata reader)", "Accept": accept},
+                headers={"User-Agent": "FutureLens/1.3 (public metadata reader)", "Accept": accept, **self.validators},
             ) as response:
-                if response.status_code == 429:
-                    raise FeedRateLimited(service_name, response.headers.get("Retry-After"))
-                response.raise_for_status()
+                self.check_response(response, service_name)
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
@@ -259,10 +288,15 @@ class GitHubReleaseAdapter(JsonSource):
             published_at = source_datetime(row.get("published_at"))
             if row.get("html_url") != url or published_at is None:
                 continue
+            body = row.get("body")
             articles.setdefault(tag, SourceArticle(
                 external_id=tag, title=f"{project.label} {tag}",
                 summary=f"官方发布档案记录了稳定版 {tag}。具体变更见原始发布页。",
                 url=url, published_at=published_at, official_url=url, source_category="software_release",
+                source_updated_at=source_datetime(row.get("updated_at")),
+                original_title=metadata_text(row.get("name"), 2000) or None,
+                original_summary=metadata_text(body, 8000) or None,
+                original_digest=hashlib.sha256(body.encode()).hexdigest() if isinstance(body, str) and body else None,
             ))
         return list(articles.values())
 
@@ -292,11 +326,7 @@ class GdeltDocAdapter(JsonSource):
         return list(articles.values())
 
 
-class GovUKSearchAdapter:
-    def __init__(self, settings: Settings, client: httpx.Client | None = None):
-        self.settings = settings
-        self.client = client
-
+class GovUKSearchAdapter(FeedTransport):
     def fetch(self, feed_url: str) -> list[SourceArticle]:
         if feed_url != GOVUK_SEARCH_URL:
             raise AppError("FEED_URL_FORBIDDEN", "资讯源地址不在服务端允许列表中。", 502)
@@ -321,9 +351,9 @@ class GovUKSearchAdapter:
         try:
             with client.stream(
                 "GET", GOVUK_SEARCH_URL, params=params, follow_redirects=False,
-                headers={"User-Agent": "FutureLens/1.2 (GOV.UK metadata reader)", "Accept": "application/json"},
+                headers={"User-Agent": "FutureLens/1.2 (GOV.UK metadata reader)", "Accept": "application/json", **self.validators},
             ) as response:
-                response.raise_for_status()
+                self.check_response(response, "GOV.UK 搜索")
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
@@ -370,6 +400,9 @@ class GovUKSearchAdapter:
                 official_url=url,
                 source_updated_at=source_datetime(entry.get("public_timestamp")),
                 source_category=category,
+                original_title=metadata_text(entry.get("title"), 2000) or None,
+                original_summary=metadata_text(entry.get("description"), 8000) or None,
+                content_language="en",
             ))
         return list(articles.values())
 

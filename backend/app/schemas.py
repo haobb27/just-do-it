@@ -159,6 +159,7 @@ class IngestionResult(BaseModel):
     status: Literal["ok", "error", "cached"]
     next_fetch_at: datetime | None = None
     inserted: int
+    updated: int = 0
     skipped: int
     error: str | None = None
 

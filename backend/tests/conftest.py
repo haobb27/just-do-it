@@ -252,7 +252,7 @@ def source(db_session):
         name=f"TEST_ONLY official source {uuid4().hex}",
         adapter_type="rss",
         feed_url="https://openai.com/news/rss.xml",
-        website_url="https://openai.com",
+        website_url="https://example.invalid",
         source_kind="official",
         usage_notes="Hand-authored test fixture; not factual source material.",
         enabled=True,

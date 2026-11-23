@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { NewsProvenance, SourceFetchHistory } from "./source-provenance";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { feedErrorText, newsDisplay, providerLabel, words } from "@/lib/i18n";
@@ -164,6 +165,7 @@ export default function NewsDashboard() {
               <span>抓取 {formatTime(item.fetched_at)}</span>
             </div>
             <div className="item-footer"><OriginalLink url={item.official_url ?? item.url}>{item.official_url ? (item.source_category === "software_release" ? "查看官方发布" : "查看官方公告") : "查看原文"}</OriginalLink>{item.event_id ? <Link className="button" href={`/events/${encodeURIComponent(item.event_id)}`}>查看事件 →</Link> : item.is_demo ? <span className="small muted">演示未关联事件，不能调用模型</span> : <button className="button button-primary" disabled={!!pending || callsDisabled} onClick={() => analyze(item)}>分析这条资讯</button>}</div>
+            {!item.is_demo && <NewsProvenance newsId={item.id} />}
           </article>)}</div>}
           <nav className="pagination" aria-label="资讯分页"><span className="small muted">{news.data ? total ? `共 ${total} 条 · 第 ${Math.floor(offset / PAGE_SIZE) + 1} 页` : "共 0 条" : "等待列表数据"}</span><div className="actions"><button className="button" disabled={news.loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}>上一页</button><button className="button" disabled={news.loading || !news.data || offset + PAGE_SIZE >= total} onClick={() => setOffset((value) => value + PAGE_SIZE)}>下一页</button></div></nav>
         </section>
@@ -179,6 +181,7 @@ export default function NewsDashboard() {
               {source.health === "rate_limited" && !source.next_fetch_at && <p className="small muted">冷却时间待确认</p>}
               {source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
               {source.last_status === "error" && <div className="source-error"><p>{feedErrorText(source.last_error)}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
+              <SourceFetchHistory key={source.last_fetched_at ?? source.id} sourceId={source.id} />
               {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p></details>}
             </li>)}</ul>}
           </section>
