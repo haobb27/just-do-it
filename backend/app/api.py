@@ -29,7 +29,7 @@ from app.schemas import (
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
 from app.services.impacts import build_existing_impacts, read_impact_graph
-from app.services.ingestion import ingest_source, select_sources
+from app.services.ingestion import ingest_source, select_sources, source_health
 from app.services.scenarios import (
     archive_scenario,
     create_scenario,
@@ -126,7 +126,10 @@ def status():
 
 @router.get("/sources", response_model=list[SourceOut])
 def sources(db: DB):
-    return db.scalars(select(Source).order_by(Source.name)).all()
+    saved_news = select(NewsItem.id).where(NewsItem.source_id == Source.id, NewsItem.is_demo.is_(False)).exists()
+    return [source_health(source, has_news) for source, has_news in db.execute(
+        select(Source, saved_news).order_by(Source.name)
+    )]
 
 
 @router.post("/ingestions", response_model=IngestionResponse)

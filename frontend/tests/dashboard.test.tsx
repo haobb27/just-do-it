@@ -93,6 +93,31 @@ describe("news workbench", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "重试此来源" }));
     await waitFor(() => expect(api.ingest).toHaveBeenLastCalledWith([source.id], expect.any(AbortSignal)));
   });
+  it("shows cached source metadata and blocks all source retry buttons until the cooldown expires", async () => {
+    const deadline = new Date(Date.now() + 10_000).toISOString();
+    const limited = {
+      ...source, last_status: "error", health: "rate_limited" as const, has_cached_news: true,
+      last_error: "FEED_RATE_LIMITED", last_success_at: "2026-11-22T00:00:00Z", next_fetch_at: deadline,
+    };
+    vi.mocked(api.sources).mockResolvedValue([limited]);
+    vi.mocked(api.ingest).mockResolvedValue({
+      inserted: 0, results: [
+        { source_id: source.id, source_name: source.name, status: "error", next_fetch_at: deadline, inserted: 0, skipped: 0, error: limited.last_error },
+      ],
+    });
+    render(<NewsDashboard />);
+    expect(await screen.findByText("临时限流")).toBeInTheDocument();
+    expect(screen.getByText(/可再次尝试/)).toBeInTheDocument();
+    expect(screen.getByText(/最近成功/)).toBeInTheDocument();
+    expect(screen.getByText("已有资讯可阅读，本次更新失败。")).toBeInTheDocument();
+    expect(screen.getByText(newsItem.title)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重试抓取" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "抓取最新资讯" }));
+    expect(await screen.findByRole("button", { name: "重试此来源" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("资讯来源"), { target: { value: source.id } });
+    expect(screen.getByRole("button", { name: "抓取所选来源" })).toBeDisabled();
+    expect(api.ingest).toHaveBeenCalledTimes(1);
+  });
   it("loads demos only after an explicit click and switches to the labeled demo list", async () => {
     render(<NewsDashboard />);
     await screen.findByText(newsItem.title);

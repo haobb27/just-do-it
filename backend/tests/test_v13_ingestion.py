@@ -44,7 +44,7 @@ def test_release_ingestion_persists_metadata_and_hf_failure_is_isolated(client, 
     def fetch(request):
         calls.append(request.url.host)
         if request.url.host == "huggingface.co":
-            raise httpx.ConnectTimeout("TEST ONLY", request=request)
+            raise httpx.ConnectTimeout("TEST ONLY: TLS handshake timed out", request=request)
         return httpx.Response(200, json=[release(id=100 + len(calls))])
 
     monkeypatch.setattr(ingestion, "utcnow", lambda: clock[0])
@@ -55,8 +55,13 @@ def test_release_ingestion_persists_metadata_and_hf_failure_is_isolated(client, 
         first = client.post("/api/v1/ingestions", json={"source_ids": [hf, github_id]}).json()
         assert first["inserted"] == 1 and len(calls) == 2
         results = {r["source_id"]: r for r in first["results"]}
-        assert results[hf]["error"].startswith("FEED_TIMEOUT")
+        assert results[hf]["error"].startswith("FEED_TIMEOUT") and "连接/TLS" in results[hf]["error"]
         assert results[github_id]["status"] == "ok"
+        states = {row["id"]: row for row in client.get("/api/v1/sources").json()}
+        assert states[hf]["health"] == "network_error" and states[hf]["last_error_code"] == "FEED_TIMEOUT"
+        assert states[hf]["last_success_at"] is None
+        cached_hf = client.post("/api/v1/ingestions", json={"source_ids": [hf]}).json()["results"][0]
+        assert cached_hf["status"] == "cached" and len(calls) == 2
         second = client.post("/api/v1/ingestions", json={"source_ids": [github_id]}).json()["results"][0]
         assert second["status"] == "cached" and second["next_fetch_at"] and len(calls) == 2
         clock[0] += timedelta(minutes=6)
@@ -110,6 +115,11 @@ def test_gdelt_optional_cache_retains_data_and_respects_429(client, db_session, 
         failed = client.post("/api/v1/ingestions", json=body).json()["results"][0]
         assert failed["status"] == "error" and failed["error"].startswith("FEED_RATE_LIMITED")
         assert datetime.fromisoformat(failed["next_fetch_at"]) == retry_at
+        state = next(row for row in client.get("/api/v1/sources").json() if row["id"] == str(gdelt.id))
+        assert state["health"] == "rate_limited" and state["last_error_code"] == "FEED_RATE_LIMITED"
+        assert state["has_cached_news"] is True
+        assert datetime.fromisoformat(state["last_success_at"]) == clock[0] - timedelta(minutes=11)
+        assert datetime.fromisoformat(state["last_fetched_at"]) == clock[0]
         clock[0] += timedelta(minutes=30)
         cache = client.post("/api/v1/ingestions", json=body).json()["results"][0]
         assert cache["status"] == "cached" and cache["error"] == failed["error"] and len(calls) == 2
@@ -118,3 +128,35 @@ def test_gdelt_optional_cache_retains_data_and_respects_429(client, db_session, 
         assert news[0]["source_kind"] == "aggregator" and news[0]["verification_status"] == "pending"
         assert news[0]["url"] == "https://example.invalid/story"
         assert news[0]["published_at"] is None and news[0]["official_url"] is None
+
+
+def test_gdelt_without_retry_after_grows_and_caps_cooldown(client, db_session, monkeypatch):
+    seed_sources(db_session)
+    gdelt = db_session.scalar(select(Source).where(Source.adapter_type == "gdelt_doc"))
+    body = {"source_ids": [str(gdelt.id)]}
+    clock = [datetime.now(timezone.utc).replace(microsecond=0)]
+    serving = [False]
+    calls = []
+
+    def fetch(request):
+        calls.append(request)
+        return httpx.Response(200, json={"articles": []}) if serving[0] else httpx.Response(429)
+
+    monkeypatch.setattr(ingestion, "utcnow", lambda: clock[0])
+    with httpx.Client(transport=httpx.MockTransport(fetch)) as transport:
+        monkeypatch.setattr(ingestion, "get_source_adapter", lambda kind, settings: GdeltDocAdapter(settings, transport))
+        for attempt, minutes in enumerate((30, 60, 120, 240, 240), start=1):
+            until = clock[0] + timedelta(minutes=minutes)
+            failed = client.post("/api/v1/ingestions", json=body).json()["results"][0]
+            assert failed["status"] == "error" and datetime.fromisoformat(failed["next_fetch_at"]) == until
+            db_session.expire_all()
+            clock[0] = until - timedelta(seconds=1)
+            assert client.post("/api/v1/ingestions", json=body).json()["results"][0]["status"] == "cached"
+            assert len(calls) == attempt
+            clock[0] = until
+        serving[0] = True
+        assert client.post("/api/v1/ingestions", json=body).json()["results"][0]["status"] == "ok"
+        serving[0] = False
+        clock[0] += timedelta(minutes=10)
+        failed = client.post("/api/v1/ingestions", json=body).json()["results"][0]
+        assert datetime.fromisoformat(failed["next_fetch_at"]) == clock[0] + timedelta(minutes=30)

@@ -20,6 +20,7 @@ from app.release_catalog import GOOGLE_GENAI, TRANSFORMERS
 ALLOWED_FEED_HOSTS = {"openai.com", "www.openai.com", "huggingface.co"}
 GOVUK_SEARCH_URL = "https://www.gov.uk/api/search.json"
 GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
+HUGGING_FACE_BLOG_URL = "https://huggingface.co/blog/feed.xml"
 RELEASE_FEEDS = {project.api: project for project in (GOOGLE_GENAI, TRANSFORMERS)}
 STABLE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 GOVUK_CATEGORIES = ("press_release", "news_story")
@@ -83,8 +84,10 @@ class RSSAdapter:
     def fetch(self, feed_url: str) -> list[SourceArticle]:
         if self.client is not None:
             return self._fetch(self.client, feed_url)
+        budget = self.settings.feed_timeout_seconds
+        timeout = httpx.Timeout(budget, connect=min(budget, 5)) if feed_url == HUGGING_FACE_BLOG_URL else budget
         with httpx.Client(
-            timeout=self.settings.feed_timeout_seconds,
+            timeout=timeout,
             follow_redirects=False,
             trust_env=False,
             proxy=str(self.settings.outbound_proxy) if self.settings.outbound_proxy else None,

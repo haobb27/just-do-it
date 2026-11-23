@@ -17,6 +17,10 @@ export interface SourceOut {
   license_url?: string | null;
   enabled: boolean;
   last_fetched_at: string | null;
+  last_success_at?: string | null;
+  last_error_code?: string | null;
+  health?: "pending" | "success" | "rate_limited" | "network_error" | "upstream_error" | "unavailable";
+  has_cached_news?: boolean;
   next_fetch_at?: string | null;
   last_status: string | null;
   last_error: string | null;

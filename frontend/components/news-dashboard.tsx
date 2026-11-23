@@ -10,6 +10,18 @@ import type { DataMode, DemoResponse, IngestionResponse, NewsOut } from "@/lib/t
 import { ErrorNotice, KindLegend, Loading, OriginalLink, SourceLabel } from "./ui";
 
 const PAGE_SIZE = 20;
+const sourceHealthLabels = {
+  pending: "尚未抓取",
+  success: "抓取成功",
+  rate_limited: "临时限流",
+  network_error: "网络失败",
+  upstream_error: "上游服务异常",
+  unavailable: "暂时不可用",
+};
+
+function coolingDown(deadline?: string | null): boolean {
+  return !!deadline && Date.parse(deadline) > Date.now();
+}
 const categoryLabels: Record<string, string> = {
   press_release: "新闻稿", news_story: "部门动态", software_release: "软件版本发布",
 };
@@ -29,9 +41,25 @@ export default function NewsDashboard() {
   const [pending, setPending] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{ error: unknown; retry: () => void } | null>(null);
   const [ingestion, setIngestion] = useState<IngestionResponse | null>(null);
+  const [clockTick, setClockTick] = useState(0);
   const [demo, setDemo] = useState<DemoResponse | null>(null);
   const activeMutation = useRef<AbortController | null>(null);
   useEffect(() => () => activeMutation.current?.abort(), []);
+  useEffect(() => {
+    const now = Date.now();
+    const deadlines = [...(sources.data ?? []), ...(ingestion?.results ?? [])]
+      .map((item) => Date.parse(item.next_fetch_at ?? ""))
+      .filter((time) => time > now);
+    if (!deadlines.length) return;
+    const timer = setTimeout(() => setClockTick((tick) => tick + 1), Math.min(Math.min(...deadlines) - now, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [sources.data, ingestion, clockTick]);
+
+  function retryBlocked(id: string) {
+    const source = sources.data?.find((item) => item.id === id);
+    const result = ingestion?.results.find((item) => item.source_id === id);
+    return source?.enabled === false || coolingDown(source?.next_fetch_at) || coolingDown(result?.next_fetch_at);
+  }
 
   async function mutate<T>(label: string, job: (signal: AbortSignal) => Promise<T>, done: (result: T) => void, retry: () => void) {
     if (activeMutation.current) return;
@@ -53,6 +81,7 @@ export default function NewsDashboard() {
   }
 
   function ingest(ids?: string[]) {
+    if (ids?.some(retryBlocked)) return;
     setIngestion(null);
     void mutate("正在抓取资讯…", (signal) => api.ingest(ids, signal), (result) => {
       setIngestion(result);
@@ -88,7 +117,7 @@ export default function NewsDashboard() {
     <div className="page-stack">
       <header className="page-heading">
         <div><p className="eyebrow">AI 行业 / 海外资讯</p><h1>资讯仪表盘</h1><p className="muted">从原始资讯出发，查看事件、证据与结构分析。</p></div>
-        <button className="button button-primary" disabled={!!pending} onClick={() => ingest(sourceId ? [sourceId] : undefined)}>{pending?.startsWith("正在抓取") ? "正在抓取…" : sourceId ? "抓取所选来源" : "抓取最新资讯"}</button>
+        <button className="button button-primary" disabled={!!pending || (!!sourceId && retryBlocked(sourceId))} onClick={() => ingest(sourceId ? [sourceId] : undefined)}>{pending?.startsWith("正在抓取") ? "正在抓取…" : sourceId ? "抓取所选来源" : "抓取最新资讯"}</button>
       </header>
 
       <section className="status-strip" aria-label="工作台状态">
@@ -109,7 +138,7 @@ export default function NewsDashboard() {
             <p>{result.status === "cached" ? (result.error ? `沿用本地资料。上次抓取失败：${result.error}` : "沿用本地资料，本次无网络请求。") : result.status === "error" ? result.error ?? "来源未返回错误详情" : `新增 ${result.inserted} 条，跳过 ${result.skipped} 条`}</p>
             {result.next_fetch_at && <p className="small muted">最早再次连接：{formatTime(result.next_fetch_at)}</p>}
           </div>
-          {result.status === "error" && <button className="button button-danger" disabled={!!pending} onClick={() => ingest([result.source_id])}>重试此来源</button>}
+          {result.status === "error" && <button className="button button-danger" disabled={!!pending || retryBlocked(result.source_id)} onClick={() => ingest([result.source_id])}>重试此来源</button>}
         </li>)}</ul>
       </section>}
       {demo && <div className="notice notice-demo" role="status"><strong>自编演示已加载</strong><p>{demo.message}</p><p>非实时资讯，非模型输出。</p><Link className="text-link" href={`/events/${encodeURIComponent(demo.event_id)}`}>查看演示事件 →</Link></div>}
@@ -141,11 +170,14 @@ export default function NewsDashboard() {
         <aside className="sidebar">
           <section className="card" aria-labelledby="sources-heading"><div className="section-heading"><h2 id="sources-heading">来源状态</h2><button className="button button-quiet" disabled={sources.loading} onClick={sources.reload}>刷新</button></div><p className="small muted">官方来源说明发布主体，不代表内容已被独立核验。</p>
             {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{sources.data.filter((source) => source.adapter_type !== "release_archive").map((source) => <li key={source.id}>
-              <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.last_status === "error" ? "error-text" : "muted"}`}>{!source.enabled ? "已停用" : source.last_status === "error" ? "抓取失败" : source.last_status === "ok" ? "抓取成功" : "尚未抓取"}</span></div>
-              <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink>{source.license_url && <OriginalLink url={source.license_url}>使用许可</OriginalLink>}</div><p className="small muted">最近抓取：{formatTime(source.last_fetched_at)}</p>
+              <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.last_status === "error" ? "error-text" : "muted"}`}>{!source.enabled ? "已停用" : sourceHealthLabels[source.health ?? (source.last_status === "ok" ? "success" : source.last_status === "error" ? "unavailable" : "pending")]}</span></div>
+              <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink>{source.license_url && <OriginalLink url={source.license_url}>使用许可</OriginalLink>}</div><p className="small muted">最近尝试 {formatTime(source.last_fetched_at ?? null)}</p>
+              <p className="small muted">最近成功 {formatTime(source.last_success_at ?? null)}</p>
               {source.adapter_type === "gdelt_doc" && <p className="small muted">单独选择后抓取。常规批次跳过此来源。</p>}
-              {source.next_fetch_at && <p className="small muted">最早再次连接：{formatTime(source.next_fetch_at)}</p>}
-              {source.last_status === "error" && <div className="source-error"><p>{source.last_error ?? "来源抓取失败，请重试。"}</p><button className="button button-danger" disabled={!!pending || !source.enabled} onClick={() => ingest([source.id])}>重试抓取</button></div>}
+              {coolingDown(source.next_fetch_at) && <p className="small muted">可再次尝试 {formatTime(source.next_fetch_at ?? null)}</p>}
+              {source.health === "rate_limited" && !source.next_fetch_at && <p className="small muted">冷却时间待确认</p>}
+              {source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
+              {source.last_status === "error" && <div className="source-error"><p>{source.last_error ?? "来源抓取失败，请重试。"}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
               {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p></details>}
             </li>)}</ul>}
           </section>

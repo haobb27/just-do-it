@@ -111,6 +111,10 @@ class SourceOut(BaseModel):
     next_fetch_at: datetime | None = None
     last_status: str | None
     last_error: str | None
+    last_success_at: datetime | None = None
+    last_error_code: str | None = None
+    health: Literal["pending", "success", "rate_limited", "network_error", "upstream_error", "unavailable"] = "pending"
+    has_cached_news: bool = False
 
 
 class NewsOut(BaseModel):

@@ -114,3 +114,11 @@
 - 修正常规 Next.js / Uvicorn 启动未带开发开关时再次要求用户名密码的问题。回环访问现在默认免登录，并校验转发头和写入 Origin。显式 FUTURELENS_LOCAL_DEV=0 可以要求认证。
 - 本轮只调整认证入口、定向回归与使用说明，业务数据及迁移保持原配置。
 - 验证通过后端认证 41 项、前端代理 153 项、Ruff、TypeScript 和前端生产构建。重启已确认的本机前后端并启动原 PostgreSQL 后，Chrome 全新会话访问 localhost 与 127.0.0.1 的首页、API 和刷新均为 200，54 条真实资讯可读，模型上限为 0。
+
+## 2026-11-23 · GDELT 与 Hugging Face 来源修复
+
+- 从 `c2467af` 接续 V1.3，本机库升级到 `0008`。资料源保留最近实际尝试、最近成功、脱敏错误类型、冷却截止及上次资料是否可读。已有最近尝试成功的来源沿用旧记录的时间，无法确认的旧成功时间仍为空。
+- GDELT DOC 仅在单独选择时请求。使用有效的 `Retry-After`，并保留每轮请求至少 10 分钟的间隔。没有有效指示时连续 429 分别等待 30、60、120、240 分钟，上限 240 分钟，成功后重置。冷却与退避次数写入 PostgreSQL，冷却内的请求返回缓存状态。前端显示可再次尝试的时间，禁用所选来源和两个重试入口，到期自动恢复。
+- 实测 HTTPX 使用原端点、`trust_env=False`、无项目代理。单次 GDELT 诊断探测在连接阶段超时，之后真实业务抓取得到 HTTP 429。业务日志中同源获取只尝试一次，紧接的第二次调用读取持久冷却。服务端具体限流判定依据未知。 [GDELT DOC 接口](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/) · [GDELT 使用条款](https://gdeltproject.org/about.html#termsofuse)
+- Hugging Face 博客旧错误记录为 HTTPX 连接或 TLS 阶段超时。本轮探测解析到 IPv4，未取得 IPv6 地址。TCP 443、带验证的 TLS 1.3 与 HTTP 均通过，原 URL 返回 200，有效 RSS 含 915 条。沿用正常 RSS 入口，将该源的连接时限缩至最多 5 秒，沿用读取时限，失败后冷却 15 分钟。实测同一业务批次 30 条成功入库。独立的 Hugging Face Transformers 发布源可继续使用。 [RSS 原地址](https://huggingface.co/blog/feed.xml)
+- 数据核验覆盖全部原有 55 条资讯及其余业务记录的行指纹。新增 30 条资讯，现有 84 条真实资讯与 1 条演示，2 条模型审计仍匹配，模型调用上限为 0。后端 527 项、前端 205 项通过，Ruff、TypeScript、生产构建和两库 Alembic check 通过。Chrome 验证冷却显示、按钮禁用和到期重新开放。真实探测与采集证据保存在 `.artifacts/source-repair-20261123/`。
