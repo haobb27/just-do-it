@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
-import { domainNames, worldEventNames } from "@/lib/world";
+import { domainName, regionName, worldEventNames } from "@/lib/world";
 import { useResource } from "@/lib/use-resource";
 import type { AnalysisResponse, Claim, EntityInput, EventOut } from "@/lib/types";
 import { directionLabels, newsDisplay, translateText, words } from "@/lib/i18n";
@@ -34,22 +34,24 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
   const originalNews = newsDisplay(event.news);
   const zh = (value: string) => translateText(translations, value);
   return <TranslationProvider value={translations}><div className="page-stack">
-    <nav className="breadcrumb" aria-label="面包屑"><Link href={event.world ? "/world" : "/"}>{event.world ? "世界事件" : "资讯仪表盘"}</Link><span aria-hidden="true">/</span><span>{showAnalysis ? "结构分析" : "事件详情"}</span></nav>
-    <header className="event-heading"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{event.world?.domains.map((domain) => domainNames[domain]).join(" · ") ?? "AI 行业"}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title === event.news.title ? originalNews.title : zh(event.title)}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
+    <nav className="breadcrumb" aria-label="面包屑"><Link href="/world">世界事件</Link><span aria-hidden="true">/</span><span>{showAnalysis ? "结构分析" : "事件详情"}</span></nav>
+    <header className="event-heading break-anywhere"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{(event.world?.domains ?? [event.domain]).map(domainName).join(" · ")}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title === event.news.title ? originalNews.title : zh(event.title)}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
     {event.is_demo && <DemoNotice />}
     <TranslationNotice value={translations} />
     {event.world && <section className="card">
-      <p>{worldEventNames[event.world.event_type]} · 官方公告日期 {event.world.published_on}</p>
+      <p>{worldEventNames[event.world.event_type]} · 信息公布日期 {event.world.published_on}</p>
+      {event.world.occurred_on && <p>事件发生日期 {event.world.occurred_on}</p>}
+      {!!event.world.regions?.length && <p>国家或地区 · {event.world.regions.map(regionName).join("、")}</p>}
       <p>{event.world.evidence_standard}</p>
-      <OriginalLink url={event.world.reference_url}>官方法规或数据序列</OriginalLink>
+      <OriginalLink url={event.world.reference_url}>参考资料</OriginalLink>
     </section>}
-    <nav className="event-tabs" aria-label="事件视图"><Link href={eventPath} aria-current={!showAnalysis ? "page" : undefined}>事件详情</Link><Link href={`${eventPath}/analysis`} aria-current={showAnalysis ? "page" : undefined}>结构分析与引用</Link></nav>
+    <nav className="event-tabs" aria-label="事件视图"><Link href={eventPath} aria-current={!showAnalysis ? "page" : undefined}>事件详情</Link><Link href={`${eventPath}/analysis`} aria-current={showAnalysis ? "page" : undefined}>结构分析与引用</Link><Link href={`${eventPath}#impacts-heading`}>影响分析</Link><Link href={`${eventPath}/scenarios`}>假设推演</Link><Link href={`${eventPath}/forecasts`}>可验证预测</Link></nav>
     {analysis ? <AnalysisContent response={analysis} /> : <div className="workspace-grid">
       <div className="event-main page-stack">
-        <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{zh(event.summary)}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
+        <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{event.summary === event.news.summary ? originalNews.summary : zh(event.summary)}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
         <ImpactGraphPanel key={`${id}:${linksRevision}`} eventId={id} />
-        {event.world && <CandidatePanel key={id} eventId={id} onAccepted={() => setLinksRevision((revision) => revision + 1)} />}
-        <section className="card"><p className="eyebrow">原始资讯</p><h2>{originalNews.title}</h2><div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} />{originalNews.label && <span>{originalNews.label}</span>}</div><p className="body-copy">{originalNews.summary || words.emptySummary}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>{words.original}</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
+        <CandidatePanel key={id} eventId={id} onAccepted={() => setLinksRevision((revision) => revision + 1)} />
+        <section className="card"><p className="eyebrow">原始资讯</p><h2>{originalNews.title}</h2>{originalNews.title !== event.news.title && <p className="small muted break-anywhere" lang={event.news.translation?.source_language}>{event.news.title}</p>}<div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} />{originalNews.label && <span>{originalNews.label}</span>}</div><p className="body-copy">{originalNews.summary || words.emptySummary}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>{words.original}</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
       </div>
       <aside className="sidebar"><GenerationInfo info={event} /><section className="card"><h2>信息类别</h2><KindLegend /></section></aside>
     </div>}

@@ -1,5 +1,6 @@
 from datetime import date, timezone
 from graphlib import CycleError, TopologicalSorter
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import or_, select, text
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.errors import AppError
 from app.event_link_models import EventLink
 from app.event_link_schemas import EventLinkCreate, EventLinkOut, LinkEndpoint
-from app.models import Entity, Event, EventChange, ImpactDetail, ImpactRelation, impact_change_links
+from app.models import Entity, Event, EventChange, ImpactDetail, ImpactRelation
 from app.services.impacts import evidence_url_map, normalize, read_impact_graph
 from app.world_schemas import DOMAINS
 
@@ -20,6 +21,41 @@ def published_on(event: Event) -> date | None:
         return date.fromisoformat(event.world["published_on"])
     published = event.news.published_at
     return published.astimezone(timezone.utc).date() if published else None
+
+
+def chronology(source: Event, target: Event) -> tuple[date | None, date | None, str]:
+    first, second = ((event.world or {}).get("occurred_on") for event in (source, target))
+    if first and second:
+        return date.fromisoformat(first), date.fromisoformat(second), "occurrence"
+    return published_on(source), published_on(target), "publication"
+
+
+def source_key(value: str):
+    url = urlsplit(value)
+    return url.netloc.lower(), url.path.rstrip("/"), url.query
+
+
+def duplicate_reason(source: Event, target: Event) -> str | None:
+    left, right = source.news, target.news
+    left_urls = {source_key(url) for url in (left.url, left.official_url) if url}
+    right_urls = {source_key(url) for url in (right.url, right.official_url) if url}
+    # A shared dataset landing page can publish several distinct decisions.
+    if source_key(left.url) == source_key(right.url):
+        return "同一原始链接"
+    if left.source_id == right.source_id and left_urls & right_urls and normalize(left.title) == normalize(right.title):
+        return "同一来源、标题与官方链接"
+    a, b, _ = chronology(source, target)
+    if a and a == b and normalize(left.title) == normalize(right.title):
+        return "同日同标题，需核对是否重复报道"
+    return None
+
+
+def rooted_impacts(db: Session, event: Event):
+    rooted = {}
+    for impact in read_impact_graph(db, event).impacts:
+        if impact.change_ids or any(parent in rooted for parent in impact.parent_ids):
+            rooted[impact.id] = impact.level
+    return rooted
 
 
 def citations(event: Event, ids):
@@ -73,11 +109,11 @@ def validate_direction(db: Session, source: Event, target: Event, relation_type:
         TopologicalSorter(nodes).prepare()
     except CycleError as exc:
         raise AppError("EVENT_LINK_CYCLE", "此关联会让事件先后或影响路径形成循环。", 409) from exc
-    left, right = published_on(source), published_on(target)
+    left, right, _ = chronology(source, target)
     if relation_type == "precedes" and (not left or not right or left >= right):
-        raise AppError("EVENT_LINK_ORDER", "时间先后需要两端明确且不同的公布日期，来源事件须先公布。", 422)
+        raise AppError("EVENT_LINK_ORDER", "时间先后需要两端明确且不同的日期，来源事件须在前。", 422)
     if relation_type == "possible_influence" and left and right and left > right:
-        raise AppError("EVENT_LINK_ORDER", "有公布日期时，影响路径的来源事件须先于或同日于目标事件。", 422)
+        raise AppError("EVENT_LINK_ORDER", "有明确日期时，影响路径的来源事件须先于或同日于目标事件。", 422)
 
 
 def validate_support(db: Session, source: Event, target: Event, inputs: EventLinkCreate, left_refs, right_refs):
@@ -95,7 +131,7 @@ def validate_support(db: Session, source: Event, target: Event, inputs: EventLin
     detail = db.get(ImpactDetail, impact.id) if impact else None
     if (not detail or impact.event_id != source.id or impact.target_event_id not in (None, target.id)
             or not {item.position for item in left_refs}.intersection(impact.evidence_indices)
-            or not db.scalar(select(impact_change_links.c.change_id).where(impact_change_links.c.impact_id == impact.id).limit(1))):
+            or impact.id not in rooted_impacts(db, source)):
         raise AppError("EVENT_LINK_IMPACT", "影响推断需要来源事件中一条有起点、且与所选引文重合的影响路径。", 422)
     if inputs.target_change_id:
         change = db.get(EventChange, inputs.target_change_id)
@@ -130,6 +166,8 @@ def create_event_link(db: Session, source: Event, inputs: EventLinkCreate) -> tu
             raise AppError("EVENT_LINK_DUPLICATE", "这两个事件已有此类关联，原有记录保持原样。", 409)
         return present_link(db, existing), False
 
+    if duplicate_reason(source, target):
+        raise AppError("EVENT_LINK_DUPLICATE_SOURCE", "疑似重复报道，请先核对来源与标题。", 422)
     validate_support(db, source, target, inputs, left_refs, right_refs)
     if inputs.relation_type != "shared_subject":
         validate_direction(db, source, target, inputs.relation_type)

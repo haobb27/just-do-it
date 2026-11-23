@@ -44,6 +44,14 @@ from app.services.scenarios import (
     visible_scenarios,
 )
 from app.services.translations import event_texts, news_translations, text_translations
+from app.services.world_workbench import (
+    Filters,
+    WorkbenchOptions,
+    WorkbenchPage,
+    workbench_item,
+    workbench_options,
+    workbench_rows,
+)
 from app.translation_models import NewsTranslationOut, TextTranslationsOut
 from app.world_schemas import DOMAINS, PILOT_DOMAINS, Domain
 
@@ -203,6 +211,20 @@ def list_world_events(db: DB, domain: Domain | None = None, limit: int = Query(2
     return [event_out(event, translations[event.news_item_id]) for event in events]
 
 
+@router.get("/world/workbench", response_model=WorkbenchPage)
+def world_workbench(db: DB, filters: Annotated[Filters, Query()]):
+    rows, total = workbench_rows(db, filters)
+    translations = news_translations(db, (event.news for event, _, _ in rows))
+    items = [workbench_item(event_out(event, translations[event.news_item_id]), event, count, statuses)
+             for event, count, statuses in rows]
+    return WorkbenchPage(items=items, total=total, limit=filters.limit, offset=filters.offset)
+
+
+@router.get("/world/workbench/options", response_model=WorkbenchOptions)
+def world_workbench_options(db: DB):
+    return workbench_options(db)
+
+
 @router.get("/events/{event_id}", response_model=EventOut)
 def event_detail(event_id: UUID, db: DB):
     event = find_event(db, event_id)
@@ -214,9 +236,25 @@ def event_translations(event_id: UUID, db: DB):
     return text_translations(db, event_texts(db, find_event(db, event_id)))
 
 
+def localize_candidate_titles(db: Session, candidates: list[CandidateOut]) -> None:
+    ids = {side.id for candidate in candidates for side in (candidate.source, candidate.target)}
+    if ids:
+        news = dict(db.execute(select(Event.id, NewsItem).join(NewsItem, Event.news_item_id == NewsItem.id)
+                               .where(Event.id.in_(ids))).all())
+        translations = news_translations(db, news.values())
+        for candidate in candidates:
+            source, target = news[candidate.source.id], news[candidate.target.id]
+            if source.title == candidate.source.title:
+                candidate.source_title_zh = translations[source.id].title_zh
+            if target.title == candidate.target.title:
+                candidate.target_title_zh = translations[target.id].title_zh
+
+
 @router.get("/events/{event_id}/link-candidates", response_model=list[CandidateOut])
 def event_candidates(event_id: UUID, db: DB, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
-    return list_candidates(db, find_event(db, event_id), limit, offset)
+    candidates = list_candidates(db, find_event(db, event_id), limit, offset)
+    localize_candidate_titles(db, candidates)
+    return candidates
 
 
 @router.post("/events/{event_id}/link-candidates/discover")
@@ -229,6 +267,7 @@ def discover_event_candidates(event_id: UUID, db: DB):
 @router.post("/events/{event_id}/link-candidates/{candidate_id}/review", response_model=CandidateOut)
 def post_candidate_review(event_id: UUID, candidate_id: UUID, body: CandidateReview, db: DB):
     result = review_candidate(db, find_event(db, event_id), candidate_id, body)
+    localize_candidate_titles(db, [result])
     db.commit()
     return result
 

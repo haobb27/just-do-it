@@ -25,7 +25,10 @@ class ReviewRecord(BaseModel):
 
 
 class MatchSignal(BaseModel):
-    kind: Literal["shared_entity", "related_entity", "topic", "time", "source_reference", "impact_object", "recorded_path"]
+    kind: Literal[
+        "shared_entity", "related_entity", "topic", "time", "source_reference", "impact_object",
+        "recorded_path", "duplicate_source", "direct_impact", "indirect_impact",
+    ]
     values: list[str]
 
 
@@ -36,6 +39,9 @@ class CandidateSnapshot(BaseModel):
     target_url: HttpUrl
     signals: list[MatchSignal]
     days_apart: int | None
+    chronology_basis: Literal["occurrence", "publication"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
     proposal: EventLinkCreate | None = None
 
 
@@ -47,3 +53,5 @@ class CandidateOut(CandidateSnapshot):
     event_link_id: UUID | None
     created_at: datetime
     reviews: list[ReviewRecord]
+    source_title_zh: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    target_title_zh: str | None = Field(default=None, exclude_if=lambda value: value is None)

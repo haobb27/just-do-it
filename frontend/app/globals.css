@@ -102,6 +102,12 @@ button, select { max-width: 100%; }
 .segmented button[aria-pressed="true"] { border-color: var(--line); background: var(--surface); color: var(--navy); }
 .select-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; font-size: 12px; color: var(--muted); }
 .select-field select { width: 100%; min-width: 130px; height: 40px; border: 1px solid #bbc8d8; border-radius: 4px; background: var(--surface); color: var(--ink); padding: 6px 10px; font-size: 14px; }
+.world-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; align-items: end; }
+.world-search { grid-column: 1 / -1; }
+.world-filters input { width: 100%; min-width: 0; height: 44px; border: 1px solid #bbc8d8; border-radius: 4px; background: var(--surface); color: var(--ink); padding: 6px 10px; font-size: 14px; }
+.world-filters select { min-width: 0; min-height: 44px; }
+.world-filter-actions { grid-column: 1 / -1; }
+.event-tabs { flex-wrap: wrap; }
 .list-caption { padding-top: 16px; }
 .news-item { padding: 24px 0; }
 .news-item + .news-item { border-top: 1px solid var(--line); }

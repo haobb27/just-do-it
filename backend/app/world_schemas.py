@@ -1,21 +1,34 @@
 from datetime import date
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, Field, HttpUrl, model_validator
+from pydantic import BaseModel, Field, HttpUrl, StringConstraints, model_validator
 
-Domain = Literal["ai", "macroeconomics", "technology_policy"]
+Domain = Literal[
+    "ai", "macroeconomics", "technology_policy", "finance", "international_politics",
+    "geopolitics", "policy_regulation", "energy_climate", "culture_society",
+]
 DOMAINS = get_args(Domain)
-PILOT_DOMAINS = DOMAINS[1:]
+PILOT_DOMAINS = ("macroeconomics", "technology_policy")
+RegionCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2,3}$")]
 
 
 class WorldEventInfo(BaseModel):
     domains: list[Domain] = Field(min_length=1)
-    event_type: Literal["legislation", "monetary_policy", "statistical_release", "technology_release"]
+    event_type: Literal[
+        "legislation", "monetary_policy", "statistical_release", "technology_release",
+        "market_event", "diplomatic_event", "energy_event", "social_event",
+    ]
     published_on: date
     evidence_standard: str
     source_id: UUID
     reference_url: HttpUrl
+    occurred_on: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    regions: list[RegionCode] = Field(default_factory=list, max_length=30, exclude_if=lambda value: not value)
+    keywords: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]] = Field(
+        default_factory=list, max_length=30, exclude_if=lambda value: not value,
+    )
+    importance: int | None = Field(default=None, ge=1, le=5, exclude_if=lambda value: value is None)
 
 
 class WorldRelationInfo(BaseModel):

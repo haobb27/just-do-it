@@ -6,11 +6,15 @@ import { request } from "@/lib/api";
 import { relationNames, type LinkEndpoint } from "@/lib/event-links";
 import { formatTime } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
+import { reviewNames as states } from "@/lib/world";
 import { useZh } from "./translation-context";
 import { ErrorNotice, Loading, OriginalLink } from "./ui";
 
-const states = { pending: "待审核", accepted: "已接受", rejected: "已拒绝", insufficient_evidence: "证据不足" } as const;
-const signals = { shared_entity: "同一主体", related_entity: "同名同类主体", topic: "共同主题", time: "公布日期", source_reference: "原文交叉引用", impact_object: "共同影响对象", recorded_path: "已有影响路径" } as const;
+const signals = {
+  shared_entity: "同一主体", related_entity: "同名同类主体", topic: "共同主题", time: "日期先后",
+  source_reference: "原文交叉引用", impact_object: "共同影响对象", recorded_path: "已有影响路径",
+  duplicate_source: "疑似重复报道", direct_impact: "直接影响路径", indirect_impact: "间接影响路径",
+} as const;
 type Decision = Exclude<keyof typeof states, "pending">;
 interface Candidate {
   id: string;
@@ -18,10 +22,14 @@ interface Candidate {
   target: LinkEndpoint;
   source_url: string;
   target_url: string;
+  source_title_zh?: string;
+  target_title_zh?: string;
   status: keyof typeof states;
   relation_type: keyof typeof relationNames | "related_context";
   signals: { kind: keyof typeof signals; values: string[] }[];
   days_apart: number | null;
+  chronology_basis?: "occurrence" | "publication";
+  proposal?: { reasoning: string } | null;
   rule_version: string;
   event_link_id: string | null;
   reviews: { decision: Decision; reviewer: string; note: string; reviewed_at: string }[];
@@ -64,14 +72,17 @@ export default function CandidatePanel({ eventId, onAccepted }: { eventId: strin
     {results.loading ? <Loading text="正在读取候选关联…" /> : results.error ? <ErrorNotice title="无法读取候选关联" error={results.error} retry={results.reload} /> :
       results.data?.length ? <ul className="claim-list">{results.data.map((item) => {
         const other = item.source.id === eventId ? item.target : item.source;
+        const title = (side: LinkEndpoint) =>
+          (side.id === item.source.id ? item.source_title_zh : item.target_title_zh) ?? zh(side.title);
         return <li key={item.id} data-candidate-id={item.id}>
           <div className="item-meta"><strong>{states[item.status]}</strong><span>{item.relation_type === "related_context" ? "相关背景" : relationNames[item.relation_type]}</span>
-            {item.days_apart !== null && <span>相隔 {item.days_apart} 天</span>}</div>
-          <p><Link className="text-link" href={`/events/${other.id}`}>{zh(other.title)}</Link></p>
+            {item.days_apart !== null && <span>{item.chronology_basis === "occurrence" ? "发生日期" : "公布日期"}相隔 {item.days_apart} 天</span>}</div>
+          <p><Link className="text-link" href={`/events/${other.id}`}>{title(other)}</Link></p>
           <details><summary>匹配依据与原文</summary>
+            {item.proposal && <p>{item.proposal.reasoning}</p>}
             <ul className="plain-list small break-anywhere">{item.signals.map((signal) => <li key={signal.kind}>{signals[signal.kind]} · {signal.values.join("、")}</li>)}</ul>
             {[{ side: item.source, url: item.source_url }, { side: item.target, url: item.target_url }].map(({ side, url }) => <div key={side.id}>
-              <p>{zh(side.title)} · {side.published_on ?? "公布日期未知"} · <OriginalLink url={url}>查看原文</OriginalLink></p>
+              <p>{title(side)} · {side.published_on ?? "公布日期未知"} · <OriginalLink url={url}>查看原文</OriginalLink></p>
               {side.evidence.map((quote) => <div key={quote.id}><Link className="text-link" href={`/events/${side.id}/analysis#evidence-${quote.position + 1}`}>引用 [{quote.position + 1}]</Link><blockquote>{quote.quote}</blockquote></div>)}
             </div>)}
             <p className="small muted">规则版本 {item.rule_version}</p>
