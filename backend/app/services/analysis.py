@@ -15,7 +15,9 @@ from app.errors import AppError
 from app.evidence import evidence_candidates, validate_official_support, validation_failure
 from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, ModelCall, NewsItem, utcnow
 from app.schemas import AnalysisOutput, KnowledgeKind
+from app.services.event_candidates import discover_candidates
 from app.services.impacts import save_impact_graph
+from app.world_schemas import WorldEventInfo
 
 
 def source_snapshot(news: NewsItem) -> dict:
@@ -64,6 +66,7 @@ def persist_event(
     model_name: str | None,
     demo: bool = False,
     generation_method: Literal["curated_official"] | None = None,
+    world: WorldEventInfo | None = None,
 ) -> Event:
     snapshot = source_snapshot(news)
     validate_grounding(output, snapshot)
@@ -82,6 +85,7 @@ def persist_event(
         ).hexdigest(),
         input_snapshot=snapshot,
         analysis_json=output.model_dump(mode="json"),
+        world=world.model_dump(mode="json") if world else None,
     )
     db.add(event)
     db.flush()
@@ -116,6 +120,7 @@ def persist_event(
     db.add_all(impacts)
     db.flush()
     save_impact_graph(db, event, changes, impacts, output.impact_paths, output.uncertainties)
+    discover_candidates(db, event)
     return event
 
 

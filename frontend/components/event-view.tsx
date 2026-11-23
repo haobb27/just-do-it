@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { domainNames, worldEventNames } from "@/lib/world";
@@ -9,6 +9,7 @@ import { useResource } from "@/lib/use-resource";
 import type { AnalysisResponse, Claim, EntityInput, EventOut } from "@/lib/types";
 import { directionLabels, newsDisplay, translateText, words } from "@/lib/i18n";
 import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
+import CandidatePanel from "./event-candidates";
 import ImpactGraphPanel from "./impact-graph";
 import { DemoNotice, ErrorNotice, KindBadge, KindLegend, Loading, OriginalLink, SourceLabel } from "./ui";
 
@@ -17,6 +18,7 @@ const entityLabels: Record<EntityInput["entity_type"], string> = {
 };
 
 export default function EventView({ id, showAnalysis = false }: { id: string; showAnalysis?: boolean }) {
+  const [linksRevision, setLinksRevision] = useState(0);
   const resource = useResource(`event:${id}:${showAnalysis}`, async (signal) => {
     const [event, analysis] = await Promise.all([
       api.event(id, signal),
@@ -45,7 +47,8 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
     {analysis ? <AnalysisContent response={analysis} /> : <div className="workspace-grid">
       <div className="event-main page-stack">
         <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{zh(event.summary)}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
-        <ImpactGraphPanel key={id} eventId={id} />
+        <ImpactGraphPanel key={`${id}:${linksRevision}`} eventId={id} />
+        {event.world && <CandidatePanel key={id} eventId={id} onAccepted={() => setLinksRevision((revision) => revision + 1)} />}
         <section className="card"><p className="eyebrow">原始资讯</p><h2>{originalNews.title}</h2><div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} />{originalNews.label && <span>{originalNews.label}</span>}</div><p className="body-copy">{originalNews.summary || words.emptySummary}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>{words.original}</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
       </div>
       <aside className="sidebar"><GenerationInfo info={event} /><section className="card"><h2>信息类别</h2><KindLegend /></section></aside>

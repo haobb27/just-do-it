@@ -46,8 +46,7 @@ def record_event(db, *, publisher, website, url, title, excerpt, domain, classif
     )
     db.add(news)
     db.flush()
-    event = persist_event(db, news, analysis, provider=None, model_name=None, generation_method="curated_official")
-    event.world = context.model_dump(mode="json")
+    event = persist_event(db, news, analysis, provider=None, model_name=None, generation_method="curated_official", world=context)
     event.prompt_version = "curated-official-v2"
     return event, True
 

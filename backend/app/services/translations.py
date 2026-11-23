@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.event_candidate_models import EventLinkCandidate
 from app.models import (
     Event,
     Forecast,
@@ -21,6 +22,7 @@ from app.models import (
     NewsItem,
     Scenario,
 )
+from app.services.event_candidates import for_event as candidates_for_event
 from app.services.event_links import list_event_links
 from app.translation_models import NewsTranslationOut, TextTranslationsOut, TranslationCache
 
@@ -87,6 +89,12 @@ def collect(value, field: str = "") -> Iterator[str]:
 
 
 def event_texts(db: Session, event: Event) -> Iterator[str]:
+    candidate_titles = candidates_for_event(event.id).with_only_columns(
+        EventLinkCandidate.snapshot["source"]["title"].as_string(),
+        EventLinkCandidate.snapshot["target"]["title"].as_string(),
+    )
+    for titles in db.execute(candidate_titles):
+        yield from collect({"title": list(titles)})
     yield from collect([link.model_dump(mode="json") for link in list_event_links(db, event)])
     yield from collect({"title": event.title, "summary": event.summary, "analysis": event.analysis_json})
     for impact, detail in db.execute(

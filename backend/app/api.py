@@ -9,6 +9,7 @@ from app.adapters.llm import get_model_adapter
 from app.config import get_settings
 from app.database import get_db
 from app.errors import AppError
+from app.event_candidate_schemas import CandidateOut, CandidateReview
 from app.event_link_schemas import EventLinkCreate, EventLinkOut
 from app.forecast_api import router as forecast_router
 from app.models import Event, NewsItem, Scenario, Source
@@ -29,6 +30,7 @@ from app.schemas import (
 )
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
+from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
 from app.services.event_links import create_event_link, graph_with_links, list_event_links
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
@@ -210,6 +212,25 @@ def event_detail(event_id: UUID, db: DB):
 @router.get("/events/{event_id}/translations", response_model=TextTranslationsOut)
 def event_translations(event_id: UUID, db: DB):
     return text_translations(db, event_texts(db, find_event(db, event_id)))
+
+
+@router.get("/events/{event_id}/link-candidates", response_model=list[CandidateOut])
+def event_candidates(event_id: UUID, db: DB, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
+    return list_candidates(db, find_event(db, event_id), limit, offset)
+
+
+@router.post("/events/{event_id}/link-candidates/discover")
+def discover_event_candidates(event_id: UUID, db: DB):
+    discover_candidates(db, find_event(db, event_id))
+    db.commit()
+    return {"completed": True}
+
+
+@router.post("/events/{event_id}/link-candidates/{candidate_id}/review", response_model=CandidateOut)
+def post_candidate_review(event_id: UUID, candidate_id: UUID, body: CandidateReview, db: DB):
+    result = review_candidate(db, find_event(db, event_id), candidate_id, body)
+    db.commit()
+    return result
 
 
 @router.get("/events/{event_id}/links", response_model=list[EventLinkOut])
