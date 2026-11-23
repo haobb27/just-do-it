@@ -46,10 +46,11 @@ def read_forecast(db: Session, item: Forecast, now: datetime) -> ForecastOut:
     history = []
     for row in versions:
         version = ForecastVersionOut.model_validate(row.data)
-        version.brier_score = brier_score(version.estimate.probability, score_outcome)
+        version.brier_score = brier_score(version.estimate.probability, score_outcome) if version.is_pre_window else None
         history.append(version)
     return ForecastOut(
-        **forecast_summary(item, now).model_dump(), versions=history,
+        **forecast_summary(item, now).model_dump(), revisions_open=item.status == "open" and now < item.horizon_start,
+        versions=history,
         reviews=[ForecastReviewOut.model_validate(row.data) for row in reviews],
     )
 
@@ -72,7 +73,7 @@ def save_version(
         estimate=result, note=note, state_at_publication="open",
     )
     db.add(ForecastVersion(forecast_id=item.id, version=version, dataset_id=dataset_id, created_at=now,
-                           data=snapshot.model_dump(mode="json")))
+                           data=snapshot.model_dump(mode="json", exclude={"is_pre_window"})))
     item.probability = result.probability
     db.flush()
 
@@ -116,6 +117,8 @@ def revise_forecast(db: Session, item: Forecast, body: ForecastVersionCreate) ->
     now = utcnow()
     if now >= item.horizon_end:
         raise AppError("FORECAST_DEADLINE_PASSED", "预测已经截止，历史概率保持原样。", 409)
+    if now >= item.horizon_start:
+        raise AppError("FORECAST_WINDOW_STARTED", "观察窗口已经开始，发布预测版本的时间已截止。", 409)
     latest = db.scalar(select(ForecastVersion.version).where(ForecastVersion.forecast_id == item.id)
                        .order_by(ForecastVersion.version.desc()).limit(1))
     if latest != body.expected_version:

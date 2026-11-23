@@ -114,7 +114,9 @@ describe("news workbench", () => {
     expect(screen.getByRole("button", { name: "重试抓取" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "抓取最新资讯" }));
     expect(await screen.findByRole("button", { name: "重试此来源" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("资讯来源"), { target: { value: source.id } });
+    const picker = screen.getByLabelText("资讯来源");
+    await waitFor(() => expect(picker).toBeEnabled());
+    fireEvent.change(picker, { target: { value: source.id } });
     expect(screen.getByRole("button", { name: "抓取所选来源" })).toBeDisabled();
     expect(api.ingest).toHaveBeenCalledTimes(1);
   });

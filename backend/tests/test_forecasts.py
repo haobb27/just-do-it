@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import func, select
 
@@ -34,7 +35,7 @@ def example_setup(client):
         "rule": RULE,
         "cases": [
             *[case(f"reference-{n}", "reference", f"2026-01-{1 + (n - 1) * 3:02}", int(n <= 3)) for n in range(1, 6)],
-            case("late-reference", "reference", "2026-01-24", 1, "2026-02-03T09:00:00"),
+            case("late-reference", "reference", "2026-01-24", 1, "2026-02-01T16:00:00"),
             case("too-early-holdout", "holdout", "2026-01-02", 1),
             case("early-holdout", "holdout", "2026-01-18", 1),
             case("late-holdout", "holdout", "2026-02-10", 0),
@@ -83,13 +84,18 @@ def test_m4_lifecycle_and_walk_forward(client, db_session, monkeypatch):
     assert condition_ref["revision"] == scenario["revision"] and condition_ref["baseline_hash"] == scenario["baseline_hash"]
     assert condition_ref["condition"] == scenario["condition"]
 
-    now = at("2026-02-03T12:00:00")
+    now = at("2026-02-01T18:00:00")
     request = {"expected_version": 1, "dataset_id": registered["id"], "note": "加入新公开的参考案例。"}
     revised = client.post(f"{detail}/versions", json=request)
     assert revised.status_code == 201, revised.text
     history = revised.json()["versions"]
     assert history[0] == initial and history[1]["estimate"]["probability"] == "0.66667"
     assert client.post(f"{detail}/versions", json=request).status_code == 409
+
+    now = datetime.fromisoformat(original["definition"]["horizon_start"])
+    denied = client.post(f"{detail}/versions", json={**request, "expected_version": 2})
+    assert denied.status_code == 409 and denied.json()["error"]["code"] == "FORECAST_WINDOW_STARTED"
+    assert client.get(detail).json()["revisions_open"] is False
 
     now = at("2026-02-05T12:00:00")
     assert client.get(detail).json()["status"] == "awaiting_review"
@@ -121,7 +127,22 @@ def test_m4_lifecycle_and_walk_forward(client, db_session, monkeypatch):
     assert client.get(detail).json() == corrected
     raw = db_session.scalars(select(ForecastVersion).where(ForecastVersion.forecast_id == original["id"])
                              .order_by(ForecastVersion.version)).all()
-    assert raw[0].data == initial and raw[1].data == history[1]
+    assert raw[0].data == {key: value for key, value in initial.items() if key != "is_pre_window"}
+    assert raw[1].data == {key: value for key, value in history[1].items() if key != "is_pre_window"}
+    assert initial["is_pre_window"] and history[1]["is_pre_window"]
+
+    # Reproduce an older version published at the start of the window.
+    legacy_time = original["definition"]["horizon_start"]
+    legacy = {**raw[1].data, "created_at": legacy_time, "data_cutoff": legacy_time, "version": 3}
+    db_session.add(ForecastVersion(
+        forecast_id=UUID(original["id"]), version=3, dataset_id=UUID(registered["id"]),
+        created_at=datetime.fromisoformat(legacy_time), data=legacy,
+    ))
+    db_session.flush()
+    response = client.get(detail).json()
+    assert response["versions"][2]["is_pre_window"] is False
+    assert response["versions"][2]["brier_score"] is None
+    assert response["versions"][2]["estimate"] == history[1]["estimate"]
     assert db_session.scalar(select(func.count()).select_from(ModelCall)) == audit_before
 
     run_url = f"/api/v1/forecast-datasets/{registered['id']}/backtests"
@@ -130,6 +151,9 @@ def test_m4_lifecycle_and_walk_forward(client, db_session, monkeypatch):
     run = run_response.json()
     assert run["scored_count"] == 2 and run["excluded_not_public"] == 1
     assert Decimal(run["mean_brier_score"]) == Decimal("0.302224")
+    assert run["baseline"] == {
+        "method": "fixed_50_percent", "probability": "0.50", "scored_count": 2, "mean_brier_score": "0.250000",
+    }
     early, first, second = run["rows"]
     assert early["estimate"]["status"] == "insufficient_evidence" and early["brier_score"] is None
     assert "late-reference" not in first["estimate"]["sample_case_ids"]
@@ -143,6 +167,10 @@ def test_m4_rejects_wrong_sources_and_duplicate_cases(client):
     item = dataset["cases"][0]
     duplicate = client.post("/api/v1/forecast-datasets", json={**dataset, "cases": [item, {**item, "case_id": "clone"}]})
     assert duplicate.status_code == 422
+    overlap = client.post("/api/v1/forecast-datasets", json={
+        **dataset, "cases": [item, case("overlap", "reference", "2026-01-02", 1)],
+    })
+    assert overlap.status_code == 422 and overlap.json()["error"]["code"] == "FORECAST_OVERLAPPING_WINDOWS"
     bad = client.post("/api/v1/forecast-datasets", json={**dataset, "cases": [{**item, "report_url": "https://unrelated.invalid/report"}]})
     assert bad.status_code == 422
     real = client.post("/api/v1/forecast-datasets", json={**dataset, "is_demo": False})

@@ -122,3 +122,10 @@
 - 实测 HTTPX 使用原端点、`trust_env=False`、无项目代理。单次 GDELT 诊断探测在连接阶段超时，之后真实业务抓取得到 HTTP 429。业务日志中同源获取只尝试一次，紧接的第二次调用读取持久冷却。服务端具体限流判定依据未知。 [GDELT DOC 接口](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/) · [GDELT 使用条款](https://gdeltproject.org/about.html#termsofuse)
 - Hugging Face 博客旧错误记录为 HTTPX 连接或 TLS 阶段超时。本轮探测解析到 IPv4，未取得 IPv6 地址。TCP 443、带验证的 TLS 1.3 与 HTTP 均通过，原 URL 返回 200，有效 RSS 含 915 条。沿用正常 RSS 入口，将该源的连接时限缩至最多 5 秒，沿用读取时限，失败后冷却 15 分钟。实测同一业务批次 30 条成功入库。独立的 Hugging Face Transformers 发布源可继续使用。 [RSS 原地址](https://huggingface.co/blog/feed.xml)
 - 数据核验覆盖全部原有 55 条资讯及其余业务记录的行指纹。新增 30 条资讯，现有 84 条真实资讯与 1 条演示，2 条模型审计仍匹配，模型调用上限为 0。后端 527 项、前端 205 项通过，Ruff、TypeScript、生产构建和两库 Alembic check 通过。Chrome 验证冷却显示、按钮禁用和到期重新开放。真实探测与采集证据保存在 `.artifacts/source-repair-20261123/`。
+
+## 2026-11-23 · V1.4 预测质量审计
+
+- 观察窗口开始时锁定预测版本，旧窗口内版本保留并从事前评分排除。同组参考或留出窗口重叠会被识别。回测增加同评分窗口固定 50% 的基准，历史页保持事后回放标记。
+- 独立复算 vLLM 0.235000、Transformers 0.134259，基准均为 0.250000，各 6 个留出窗口。逐窗核对时间和引用、两次结果一致。窗口可用时间为历史档案回放约定，小样本和档案回溯偏差限制校准与比较结论。
+- 隔离环境验证 3 项变化、5 条关系。关闭起点后 2 失效、1 重算、2 不受影响。条件性预测缺少对应资料时保持空概率。浏览器刷新核对分支、预测版本和结果。
+- 527 个后端测试、205 个前端测试、Ruff、TypeScript、生产构建及 Alembic check 通过。Chrome 真实历史页和隔离业务链路通过。主库 `0008`、85 条资讯、预测快照和审计等行指纹一致，模型上限和真实调用均为 0。详见 [V1.4 审计报告](V14_FORECAST_QUALITY.md)，原始实测位于 `.artifacts/forecast-audit-20261123/`。

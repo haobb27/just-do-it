@@ -51,6 +51,7 @@ function ArchiveDataset({ id }: { id: string }) {
       <h2>留出样本评分</h2>
       {latest ? <>
         <p><strong>Brier Score {latest.mean_brier_score ?? "暂无"}</strong> · 已评分 {latest.scored_count} 个窗口</p>
+        {latest.baseline?.mean_brier_score && <p>固定 50% 基准的 Brier Score 为 <strong>{latest.baseline.mean_brier_score}</strong>，使用相同的 {latest.baseline.scored_count} 个可评分窗口。</p>}
         <p>方法为参考频率，模型版本 {latest.model_version}。得分为预测概率与实际二元结果的平方误差均值，越低越好。</p>
         <p className="small muted">{latest.interpretation} 回放截止 {formatTime(latest.cutoff)}。</p>
         <p className="small muted">参考窗口全达标或全未达标时，经验频率会显示 100% 或 0%，只表示这些历史样本的比例。</p>

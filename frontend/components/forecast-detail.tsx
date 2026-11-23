@@ -40,6 +40,8 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
   const scenario = definition.scenario;
   const current = forecast.versions.at(-1);
   const review = forecast.reviews.at(-1);
+  const impact = graph.impacts.find((item) => item.id === definition.impact_id);
+  const revisionsOpen = forecast.revisions_open ?? (forecast.status === "open" && Date.parse(definition.horizon_start) > Date.now());
   const evidence = graph.evidence.filter((item) => definition.evidence_ids.includes(item.id));
   const available = datasets.filter((item) => item.source_id === definition.source_id && item.rule.metric === definition.rule.metric &&
     item.rule.unit === definition.rule.unit && Number(item.rule.threshold) === Number(definition.rule.threshold) && item.rule.window_days === definition.rule.window_days);
@@ -49,7 +51,10 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
       <p>{scenario ? "条件性预测" : "基线预测"} · {review ? reviewNames[review.outcome] : forecast.status === "open" ? "观察中" : "待验证"}</p>
       <p><strong>{probabilityText(forecast.probability)}</strong></p>
       <p>{current?.estimate.reason}</p>
+      <p className="small muted">{scenario ? "不确定因素：现有样本未覆盖该假设条件。" : "不确定因素：参考窗口数量和同口径样本的代表性。"}</p>
+      {impact?.uncertainties.length ? <ul className="plain-list">{impact.uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul> : null}
       <dl className="metadata">
+        {current && <div><dt>最近发布时间</dt><dd>{formatTime(current.created_at)}</dd></div>}
         <div><dt>观察开始</dt><dd>{formatTime(definition.horizon_start)}</dd></div>
         <div><dt>预测截止</dt><dd>{formatTime(definition.deadline)}</dd></div>
         <div><dt>结果来源</dt><dd><OriginalLink url={definition.source_website}>{definition.source_name}</OriginalLink></dd></div>
@@ -65,15 +70,18 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
         <strong>版本 {item.version} · {probabilityText(item.estimate.probability)}</strong>
         <p>{item.note}</p>
         <p className="small">发布 {formatTime(item.created_at)} · 数据截止 {formatTime(item.data_cutoff)}</p>
-        <p className="small">基准频率 · {item.estimate.model_version} · {item.estimate.positive_count}/{item.estimate.sample_count} 个达标</p>
+        <p className="small">{item.estimate.method === "empirical_frequency" ? "历史参考频率" : item.estimate.method} · {item.estimate.model_version} · {item.estimate.positive_count}/{item.estimate.sample_count} 个达标</p>
         {item.estimate.observed_from && <p className="small">样本观测 {formatTime(item.estimate.observed_from)} 至 {formatTime(item.estimate.observed_until)} · 最晚公开 {formatTime(item.estimate.available_until)}</p>}
         {item.dataset_id && <p className="small">数据集 · {datasets.find((dataset) => dataset.id === item.dataset_id)?.name ?? item.dataset_id}</p>}
         {item.dataset_id && item.estimate.sample_count > 0 && <VersionEvidence version={item} datasetId={item.dataset_id} />}
-        <p className="small">Brier Score · {item.brier_score ?? "待评分"}</p>
+        {item.is_pre_window === false ? <p className="small muted">观察开始后发布，此版不参与事前评分。</p> :
+          <p className="small">Brier Score · {item.brier_score ?? "待评分"}</p>}
       </li>)}</ol>
-      {forecast.status === "open" && current && <RevisionForm forecast={forecast} datasets={available} onChange={onChange} />}
+      {revisionsOpen && current && <RevisionForm forecast={forecast} datasets={available} onChange={onChange} />}
+      {forecast.status === "open" && !revisionsOpen && <p className="small muted">观察窗口已经开始，预测版本已锁定。</p>}
     </section>
     <section className="card"><h2>结果验证</h2>
+      <p>覆盖完整观察窗口的资料中，{definition.rule.metric}达到 {definition.rule.threshold} {definition.rule.unit}即判达标。资料冲突或不足时保留待核验状态。</p>
       {scenario ? <p>此分支需要能验证假设条件及结果的独立资料。</p> : forecast.status === "open" ?
         <p>到达截止时间后可录入覆盖整个窗口的官方资料。</p> : <ReviewForm forecast={forecast} onChange={onChange} />}
       <ol className="claim-list">{[...forecast.reviews].reverse().map((item) => <li key={item.id}>

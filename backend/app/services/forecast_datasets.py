@@ -17,7 +17,12 @@ from app.forecast_schemas import (
     OfficialReport,
 )
 from app.models import ForecastBacktest, ForecastDataset, Source, utcnow
-from app.services.forecast_rules import MODEL_VERSION, brier_score, reference_frequency
+from app.services.forecast_rules import (
+    MODEL_VERSION,
+    brier_score,
+    has_overlapping_windows,
+    reference_frequency,
+)
 
 
 def find_dataset(db: Session, dataset_id: UUID) -> ForecastDataset:
@@ -66,6 +71,9 @@ def create_dataset(db: Session, body: DatasetCreate) -> DatasetOut:
         (case.period_start, case.period_end) for case in body.cases
     }) != len(body.cases):
         raise AppError("FORECAST_DUPLICATE_CASE", "数据集含重复案例编号或观测窗口。", 422)
+    for role in ("reference", "holdout"):
+        if has_overlapping_windows([case for case in body.cases if case.role == role]):
+            raise AppError("FORECAST_OVERLAPPING_WINDOWS", "同组历史案例的观测窗口不得重叠。", 422)
     for case in body.cases:
         validate_report(case, source.website_url, now)
         if case.period_end - case.period_start != window:
@@ -90,12 +98,11 @@ def run_backtest(db: Session, dataset: ForecastDataset, cutoff: datetime) -> Bac
     cases = load_cases(dataset)
     holdout = sorted((case for case in cases if case.role == "holdout"), key=lambda case: (case.period_start, case.case_id))
     references = [case for case in cases if case.role == "reference"]
+    available_holdout = [case for case in holdout if case.available_at <= cutoff]
+    if has_overlapping_windows(available_holdout):
+        raise AppError("FORECAST_OVERLAPPING_WINDOWS", "留出案例的观测窗口重叠，无法合并评分。", 422)
     rows = []
-    excluded = 0
-    for case in holdout:
-        if case.available_at > cutoff:
-            excluded += 1
-            continue
+    for case in available_holdout:
         estimate = reference_frequency(references, rule.threshold, case.period_start)
         outcome = case.value >= rule.threshold
         rows.append(BacktestRow(
@@ -108,9 +115,10 @@ def run_backtest(db: Session, dataset: ForecastDataset, cutoff: datetime) -> Bac
         id=uuid4(), dataset_id=dataset.id, model_version=MODEL_VERSION, created_at=now,
         dataset_version=(dataset.data.get("archive") or {}).get("version"),
         cutoff=cutoff, is_demo=dataset.is_demo, rows=rows, scored_count=len(scores), mean_brier_score=average,
-        excluded_not_public=excluded,
+        excluded_not_public=len(holdout) - len(available_holdout),
         interpretation="少量留出样本的评分波动较大。" if len(scores) < 30 else "评分以当前留出数据集为限。",
     )
-    db.add(ForecastBacktest(id=report.id, dataset_id=dataset.id, created_at=now, data=report.model_dump(mode="json")))
+    db.add(ForecastBacktest(id=report.id, dataset_id=dataset.id, created_at=now,
+                            data=report.model_dump(mode="json", exclude={"baseline"})))
     db.flush()
     return report

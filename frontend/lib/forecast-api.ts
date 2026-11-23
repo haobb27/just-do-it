@@ -47,6 +47,7 @@ export interface Estimate {
 }
 
 export interface ForecastVersion {
+  is_pre_window?: boolean;
   version: number; created_at: string; data_cutoff: string; dataset_id: string | null; estimate: Estimate; note: string; brier_score: string | null;
 }
 
@@ -57,12 +58,13 @@ export interface Review {
   replaced_previous: boolean;
 }
 
-export interface Forecast extends ForecastSummary { versions: ForecastVersion[]; reviews: Review[] }
+export interface Forecast extends ForecastSummary { versions: ForecastVersion[]; reviews: Review[]; revisions_open?: boolean }
 
 export interface Backtest {
   id: string; dataset_id: string; cutoff: string; created_at: string; model_version: string; is_demo: boolean; scored_count: number; mean_brier_score: string | null;
   dataset_version?: string | null;
   excluded_not_public: number; interpretation: string;
+  baseline?: { method: "fixed_50_percent"; probability: string; scored_count: number; mean_brier_score: string | null };
   rows: { case_id: string; as_of: string; outcome_available_at: string; outcome: boolean; estimate: Estimate; brier_score: string | null }[];
 }
 

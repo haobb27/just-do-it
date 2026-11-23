@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, computed_field, model_validator
 
 from app.schemas import StrictModel
 
@@ -148,6 +148,11 @@ class ForecastVersionOut(BaseModel):
     state_at_publication: Literal["open"]
     brier_score: Decimal | None = None
 
+    @computed_field
+    @property
+    def is_pre_window(self) -> bool:
+        return self.data_cutoff <= self.created_at < self.definition.horizon_start
+
 
 class ForecastSummary(BaseModel):
     id: UUID
@@ -168,6 +173,7 @@ class ForecastReviewOut(BaseModel):
 
 
 class ForecastOut(ForecastSummary):
+    revisions_open: bool
     versions: list[ForecastVersionOut]
     reviews: list[ForecastReviewOut]
 
@@ -185,6 +191,13 @@ class BacktestRow(BaseModel):
     brier_score: Decimal | None
 
 
+class BacktestBaseline(BaseModel):
+    method: Literal["fixed_50_percent"] = "fixed_50_percent"
+    probability: Decimal
+    scored_count: int
+    mean_brier_score: Decimal | None
+
+
 class BacktestOut(BaseModel):
     id: UUID
     dataset_id: UUID
@@ -198,3 +211,13 @@ class BacktestOut(BaseModel):
     mean_brier_score: Decimal | None
     excluded_not_public: int
     interpretation: str
+
+    @computed_field
+    @property
+    def baseline(self) -> BacktestBaseline:
+        # With p=0.50 either binary outcome gives a squared error of 0.25.
+        count = sum(row.brier_score is not None for row in self.rows)
+        return BacktestBaseline(
+            probability=Decimal("0.50"), scored_count=count,
+            mean_brier_score=Decimal("0.250000") if count else None,
+        )

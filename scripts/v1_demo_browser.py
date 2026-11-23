@@ -210,7 +210,7 @@ def run_flow(app, page, base_time):
                                "rule": rule, "cases": rows}, ensure_ascii=False))
         return post("/forecast-datasets", page.get_by_role("button", name="导入数据集", exact=True))
 
-    later = historical("reference-after-cutoff", -10, 1, released=start + timedelta(days=1))
+    later = historical("reference-after-cutoff", -10, 1, released=start + timedelta(hours=2))
     test_code, rejection = app.api("POST", "/api/v1/forecast-datasets", {
         "name": "未公开资料拒收试验", "source_id": info["source_id"], "is_demo": True, "rule": rule, "cases": [later],
     })
@@ -228,7 +228,7 @@ def run_flow(app, page, base_time):
     app.data["initial_forecast"] = first
     app.checkpoint("07 通过浏览器导入历史参考，拒收未来资料并发布 60% 首版")
 
-    advance(start + timedelta(days=1, minutes=1))
+    advance(start + timedelta(hours=3))
     dataset_two = import_dataset("[集成测试] 更新到六条参考", [*cases, later])
     page.get_by_label("更新参考数据").select_option(dataset_two["id"])
     page.get_by_label("更新说明").fill("新资料达到可公开时间，保留旧版。")
@@ -239,8 +239,18 @@ def run_flow(app, page, base_time):
         "expected_review": 0, "reviewer": "集成测试审核者", "rationale": "截止前应拒绝。", "reports": [],
     })
     assert status == 409 and early["error"]["code"] == "FORECAST_NOT_DUE"
+    window_start = datetime.fromisoformat(second["definition"]["horizon_start"])
+    advance(window_start)
+    status, denied = app.api("POST", f"{api}/forecasts/{forecast_id}/versions", {
+        "expected_version": 2, "dataset_id": dataset_two["id"], "note": "观察开始后发布测试",
+    })
+    assert status == 409 and denied["error"]["code"] == "FORECAST_WINDOW_STARTED"
+    page.reload()
+    expect(page.get_by_text("观察窗口已经开始，预测版本已锁定。")).to_be_visible()
+    assert read(f"{api}/forecasts/{forecast_id}")["versions"] == second["versions"]
     app.data["updated_forecast"] = second
-    app.checkpoint("08 模拟新证据公开并发布独立第二版，截止前拒绝判定")
+    app.data["window_revision_rejection"] = denied["error"]["code"]
+    app.checkpoint("08 观察前发布第二版，观察开始后锁定版本并刷新")
 
     deadline = datetime.fromisoformat(second["definition"]["deadline"])
     as_of = deadline + timedelta(hours=2)
@@ -269,6 +279,7 @@ def run_flow(app, page, base_time):
     page.get_by_label("回测数据集").select_option(dataset_two["id"])
     run = post("/backtests", page.get_by_role("button", name="按当前公开数据回测"))
     assert run["scored_count"] == 2 and run["mean_brier_score"] == "0.260000"
+    assert run["baseline"]["scored_count"] == 2 and run["baseline"]["mean_brier_score"] == "0.250000"
     assert all(later["case_id"] not in row["estimate"]["sample_case_ids"] for row in run["rows"])
     expect(page.get_by_text("2 个已评分 · Brier Score 0.260000", exact=False)).to_be_visible()
     page.reload()
