@@ -29,6 +29,15 @@ export interface SourceOut {
 }
 
 export interface NewsOut {
+  translation?: {
+    status: "translated" | "pending" | "failed" | "original_zh" | "unsupported";
+    source_language: string;
+    source_hash: string;
+    title_zh: string | null;
+    summary_zh: string | null;
+    method: string | null;
+    updated_at: string | null;
+  };
   id: string;
   source_id: string;
   source_name: string;

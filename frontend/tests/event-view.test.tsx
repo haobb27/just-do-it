@@ -32,7 +32,7 @@ describe("event details and structured analysis", () => {
   });
   it("distinguishes official sources from verification and presents claims, citations, model records and limitations", () => {
     render(<AnalysisContent response={analysis} />);
-    expect(screen.getByText("未经独立核验（unverified）")).toBeInTheDocument();
+    expect(screen.getByText("未经独立核验")).toBeInTheDocument();
     expect(screen.getByText("官方来源")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "查看引用原文（新窗口）" })).toHaveAttribute("href", "https://example.com/news");
     expect(screen.getAllByRole("link", { name: "引用 [1]" })[0]).toHaveAttribute("href", "#evidence-1");

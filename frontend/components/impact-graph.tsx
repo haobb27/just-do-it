@@ -3,14 +3,13 @@
 import Link from "next/link";
 import { domainNames, worldRelationNames } from "@/lib/world";
 import { useEffect, useRef, useState } from "react";
+import { directionLabels } from "@/lib/i18n";
+import { useZh } from "./translation-context";
 import { api } from "@/lib/api";
-import type { ImpactGraph, ImpactInput } from "@/lib/types";
+import type { ImpactGraph } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 import { ErrorNotice, KindBadge, Loading, OriginalLink } from "./ui";
 
-const directions: Record<ImpactInput["direction"], string> = {
-  positive: "正向", negative: "负向", mixed: "混合", unknown: "方向不明",
-};
 const levels = { direct: "直接影响", indirect: "间接推断", unlinked: "起点待补" } as const;
 
 export default function ImpactGraphPanel({ eventId }: { eventId: string }) {
@@ -52,6 +51,7 @@ export default function ImpactGraphPanel({ eventId }: { eventId: string }) {
 }
 
 export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
+  const zh = useZh();
   useEffect(() => {
     const hash = window.location.hash;
     if (!/^#impact-[a-f0-9-]{36}$/i.test(hash)) return;
@@ -83,7 +83,7 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
     </div></div>
     {graph.changes.length ? <ol className="claim-list">{graph.changes.map((change) =>
       <li id={`change-${change.id}`} key={change.id} tabIndex={-1}>
-        <KindBadge kind={change.kind} /><p className="body-copy">{change.description}</p>
+        <KindBadge kind={change.kind} /><p className="body-copy">{zh(change.description)}</p>
         {citations(change.evidence_ids)}
         {!graph.can_build && <Link className="text-link" href={`/events/${graph.event_id}/scenarios?change=${change.id}`}>创建假设</Link>}
       </li>,
@@ -91,18 +91,18 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
     <h3>可能后果</h3>
     {graph.impacts.length ? <ol className="claim-list">{graph.impacts.map((impact) =>
       <li id={`impact-${impact.id}`} key={impact.id} tabIndex={-1}>
-        <div className="section-heading"><h4>{impact.target_entity_id ? entityById.get(impact.target_entity_id) ?? impact.target : impact.target}</h4><KindBadge kind={impact.kind} /></div>
-        <p className="small muted">{levels[impact.level]} · {directions[impact.direction]}</p>
+        <div className="section-heading"><h4>{zh(impact.target_entity_id ? entityById.get(impact.target_entity_id) ?? impact.target : impact.target)}</h4><KindBadge kind={impact.kind} /></div>
+        <p className="small muted">{levels[impact.level]} · {directionLabels[impact.direction]}</p>
         <div className="citation-links">
           {impact.change_ids.map((id) => <a className="text-link" href={`#change-${id}`} key={id}>变化 {changeIndex.get(id)}</a>)}
           {impact.parent_ids.map((id) => <a className="text-link" href={`#impact-${id}`} key={id}>上游影响 {impactIndex.get(id)}</a>)}
         </div>
         {impact.world && <p className="small muted">{worldRelationNames[impact.world.relation_type]} · {domainNames[impact.world.target_domain]} · 研判窗口 {impact.world.starts_on} 至 {impact.world.ends_on ?? "待定"}</p>}
         {impact.world?.related_event_id && <Link className="text-link" href={`/events/${impact.world.related_event_id}`}>查看关联事件及原文</Link>}
-        <p className="body-copy">{impact.description}</p>
-        <p className="small">推理依据 · {impact.reasoning}</p>
+        <p className="body-copy">{zh(impact.description)}</p>
+        <p className="small">推理依据 · {zh(impact.reasoning)}</p>
         {citations(impact.evidence_ids)}
-        <ul className="plain-list small muted">{impact.uncertainties.map((note) => <li key={note}>{note}</li>)}</ul>
+        <ul className="plain-list small muted">{impact.uncertainties.map((note) => <li key={note}>{zh(note)}</li>)}</ul>
       </li>,
     )}</ol> : !graph.can_build && <p className="muted">目前没有已保存的影响关系。</p>}
   </>;

@@ -53,6 +53,7 @@ button, select { max-width: 100%; }
 .header-inner { max-width: 1280px; margin: auto; min-height: 74px; padding: 0 32px; display: flex; align-items: center; gap: 44px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-family: "Segoe UI", system-ui, sans-serif; font-size: 23px; font-weight: 700; letter-spacing: -.6px; color: var(--navy); flex-shrink: 0; }
 .brand-mark { width: 29px; height: 31px; background: var(--navy); color: white; font-size: 22px; font-weight: 600; line-height: 31px; text-align: center; border-radius: 4px; }
+.header-inner nav { display: flex; flex-wrap: wrap; min-width: 0; column-gap: 18px; }
 .header-inner nav a { color: var(--navy); font-size: 14px; font-weight: 600; display: inline-block; padding: 23px 0; border-bottom: 3px solid var(--teal); }
 .header-note { margin-left: auto; color: var(--muted); font-size: 13px; }
 .main-shell { width: 100%; max-width: 1280px; margin: auto; padding: 34px 32px 56px; min-height: calc(100vh - 154px); }
@@ -192,7 +193,8 @@ blockquote { margin: 16px 0; padding-left: 14px; border-left: 3px solid #a5b8cc;
 }
 @media (max-width: 540px) {
   body { font-size: 14px; }
-  .header-inner { min-height: 64px; padding: 0 16px; gap: 20px; }
+  .header-inner { min-height: 64px; padding: 0 16px; gap: 12px; }
+  .header-inner nav { column-gap: 8px; }
   .brand { font-size: 21px; gap: 8px; }
   .header-inner nav a { padding: 18px 0; font-size: 13px; }
   .main-shell { padding: 26px 16px 40px; }

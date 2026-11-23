@@ -35,6 +35,8 @@ from app.services.forecasts import (
     review_forecast,
     revise_forecast,
 )
+from app.services.translations import dataset_texts, text_translations
+from app.translation_models import TextTranslationsOut
 from app.world_schemas import DOMAINS
 
 router = APIRouter(tags=["forecasts"])
@@ -66,6 +68,11 @@ def register_dataset(body: DatasetCreate, db: DB):
 @router.get("/forecast-datasets/{dataset_id}", response_model=DatasetOut)
 def get_dataset(dataset_id: UUID, db: DB):
     return dataset_out(find_dataset(db, dataset_id))
+
+
+@router.get("/forecast-datasets/{dataset_id}/translations", response_model=TextTranslationsOut)
+def dataset_translations(dataset_id: UUID, db: DB):
+    return text_translations(db, dataset_texts(db, find_dataset(db, dataset_id)))
 
 
 @router.post("/forecast-datasets/{dataset_id}/backtests", response_model=BacktestOut, status_code=201)

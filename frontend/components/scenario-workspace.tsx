@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { translateText } from "@/lib/i18n";
+import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import type { Disposition, Scenario, ScenarioCondition } from "@/lib/scenario-types";
@@ -19,6 +21,8 @@ export default function ScenarioWorkspace({ eventId, initialChange, branchId }: 
 }) {
   const router = useRouter();
   const eventPath = `/events/${encodeURIComponent(eventId)}`;
+  const translations = useTranslations(eventPath);
+  const zh = (value: string) => translateText(translations, value);
   const scenariosPath = `${eventPath}/scenarios`;
   const base = useResource(`scenario-workspace:${eventId}`, async (signal) => {
     const [graph, branches] = await Promise.all([api.impacts(eventId, signal), api.scenarios(eventId, signal)]);
@@ -32,16 +36,17 @@ export default function ScenarioWorkspace({ eventId, initialChange, branchId }: 
   const branch = selected.data;
   const refresh = () => { base.reload(); selected.reload(); };
 
-  return <div className="page-stack">
+  return <TranslationProvider value={translations}><div className="page-stack">
     <nav className="breadcrumb" aria-label="面包屑"><Link href={eventPath}>事件详情</Link><span aria-hidden="true">/</span><span>假设推演</span></nav>
-    <header className="page-heading"><div><h1>假设推演</h1>{graph && <p>{graph.event_title}</p>}</div></header>
+    <header className="page-heading"><div><h1>假设推演</h1>{graph && <p>{zh(graph.event_title)}</p>}</div></header>
+    <TranslationNotice value={translations} />
     {graph?.is_demo && <DemoNotice />}
     {base.loading ? <Loading text="正在加载事件基线和分支…" /> : base.error || !graph ?
       <ErrorNotice error={base.error} title="无法加载假设工作台" retry={base.reload} /> : <>
       <section className="card">
         <div className="section-heading"><h2>假设分支</h2>{branchId && <Link className="text-link" href={scenariosPath}>新建假设</Link>}</div>
         {branches.length ? <ul className="plain-list">{branches.map((item) => <li key={item.id}>
-          <Link className="text-link" aria-current={branchId === item.id ? "page" : undefined} href={`${scenariosPath}?branch=${item.id}`}>{item.name}</Link>
+          <Link className="text-link" aria-current={branchId === item.id ? "page" : undefined} href={`${scenariosPath}?branch=${item.id}`}>{zh(item.name)}</Link>
         </li>)}</ul> : <p className="muted">当前事件还没有已保存的分支。</p>}
       </section>
       {branchId ? (selected.loading ? <Loading text="正在读取假设分支…" /> : branch ? <>
@@ -56,13 +61,14 @@ export default function ScenarioWorkspace({ eventId, initialChange, branchId }: 
           }} />
       )}
     </>}
-  </div>;
+  </div></TranslationProvider>;
 }
 
 function ScenarioForm({ graph, initialChange, branch, onSave, onRemove }: {
   graph: ImpactGraph; initialChange?: string; branch?: Scenario;
   onSave: (result: Scenario) => void; onRemove?: () => void;
 }) {
+  const zh = useZh();
   const [name, setName] = useState(branch?.name ?? "");
   const [changeId, setChangeId] = useState(branch?.change_id ?? graph.changes.find((item) => item.id === initialChange)?.id ?? graph.changes[0]?.id ?? "");
   const [mode, setMode] = useState(branch?.condition.kind === "timing" ? "date" : branch?.condition.occurs ? "present" : "absent");
@@ -110,7 +116,7 @@ function ScenarioForm({ graph, initialChange, branch, onSave, onRemove }: {
     {graph.changes.length === 0 ? <p className="muted">此事件需要先保存一项关键变化。</p> : <form className="page-stack" onSubmit={submit}>
       <label className="select-field">分支名称<input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} /></label>
       <label className="select-field">关键变化<select value={changeId} onChange={(e) => setChangeId(e.target.value)} disabled={Boolean(branch)}>
-        {graph.changes.map((item) => <option key={item.id} value={item.id}>{item.description}</option>)}
+        {graph.changes.map((item) => <option key={item.id} value={item.id}>{zh(item.description)}</option>)}
       </select></label>
       <label className="select-field">假设条件<select value={mode} onChange={(e) => setMode(e.target.value)}>
         <option value="absent">假设该变化未发生</option><option value="present">假设该变化仍发生</option><option value="date">改为指定日期</option>
@@ -127,6 +133,7 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
   const graph = branch.baseline.graph;
   const chosen = graph.changes.find((item) => item.id === branch.change_id);
   const relations = new Map(graph.impacts.map((item) => [item.id, item]));
+  const zh = useZh();
   const sources = new Map(graph.evidence.map((item) => [item.id, item]));
   const assumption = branch.condition.kind === "timing" ? `假设发生日期 ${branch.condition.effective_on}` :
     branch.condition.occurs ? "假设该变化仍发生" : "假设该变化未发生";
@@ -144,7 +151,7 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
   return <section className="card" aria-label="基线和假设差异">
     <div className="section-heading"><h2>基线和假设差异</h2><span className="small muted">{branch.result.status === "computed" ? "规则计算完成" : "部分结果依据不足"}</span></div>
     <dl className="metadata">
-      <div><dt>现实基线</dt><dd>{chosen?.description}{chosen && <KindBadge kind={chosen.kind} />}</dd></div>
+      <div><dt>现实基线</dt><dd>{zh(chosen?.description ?? "")}{chosen && <KindBadge kind={chosen.kind} />}</dd></div>
       <div><dt>原始条件</dt><dd>{branch.original_condition.kind === "timing" ? "分析未记录变化发生日期" : "原分析纳入此变化"}</dd></div>
       <div><dt>假设条件</dt><dd>{assumption}</dd></div>
       <div><dt>原资讯发布时间</dt><dd>{formatTime(branch.baseline.event_published_at)}</dd></div>
@@ -159,10 +166,10 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
         const original = relations.get(row.impact_id);
         return <li key={row.impact_id}>
           <strong>{original?.target}{original && <KindBadge kind={original.kind} />}</strong>
-          <p className="small muted">基线路径 · {original?.description}</p><p>{row.basis}</p>
+          <p className="small muted">基线路径 · {zh(original?.description ?? "")}</p><p>{zh(row.basis)}</p>
           <p className="small">已保留起点 {row.active_change_ids.length}/{row.change_ids.length} · 已失效上游 {row.removed_parent_ids.length}/{row.parent_ids.length}</p>
           {citations(row.evidence_ids)}
-          <ul className="plain-list small muted">{row.uncertainties.map((note) => <li key={note}>{note}</li>)}</ul>
+          <ul className="plain-list small muted">{row.uncertainties.map((note) => <li key={note}>{zh(note)}</li>)}</ul>
         </li>;
       })}</ul>
     </details>)}

@@ -39,6 +39,8 @@ from app.services.scenarios import (
     update_scenario,
     visible_scenarios,
 )
+from app.services.translations import event_texts, news_translations, text_translations
+from app.translation_models import NewsTranslationOut, TextTranslationsOut
 from app.world_schemas import DOMAINS, PILOT_DOMAINS, Domain
 
 router = APIRouter(prefix="/api/v1")
@@ -46,9 +48,10 @@ router.include_router(forecast_router)
 DB = Annotated[Session, Depends(get_db)]
 
 
-def news_out(news: NewsItem) -> NewsOut:
+def news_out(news: NewsItem, translation: NewsTranslationOut | None = None) -> NewsOut:
     return NewsOut(
         id=news.id,
+        translation=translation,
         source_id=news.source_id,
         source_name=news.source.name,
         source_kind=news.source.source_kind,
@@ -68,7 +71,7 @@ def news_out(news: NewsItem) -> NewsOut:
     )
 
 
-def event_out(event: Event) -> EventOut:
+def event_out(event: Event, translation: NewsTranslationOut | None = None) -> EventOut:
     return EventOut(
         id=event.id,
         title=event.title,
@@ -81,7 +84,7 @@ def event_out(event: Event) -> EventOut:
         prompt_version=event.prompt_version,
         input_hash=event.input_hash,
         created_at=event.created_at,
-        news=news_out(event.news),
+        news=news_out(event.news, translation),
         world=event.world,
     )
 
@@ -166,12 +169,14 @@ def news_list(
         .offset(offset)
         .limit(limit)
     ).all()
-    return NewsPage(items=[news_out(item) for item in items], total=total, limit=limit, offset=offset)
+    translations = news_translations(db, items)
+    return NewsPage(items=[news_out(item, translations[item.id]) for item in items], total=total, limit=limit, offset=offset)
 
 
 @router.get("/news/{news_id}", response_model=NewsOut)
 def news_detail(news_id: UUID, db: DB):
-    return news_out(find_news(db, news_id))
+    news = find_news(db, news_id)
+    return news_out(news, news_translations(db, [news])[news.id])
 
 
 @router.post("/news/{news_id}/analyze", response_model=EventOut)
@@ -181,7 +186,7 @@ def analyze(news_id: UUID, request: Request, db: DB):
         db, find_news(db, news_id), get_model_adapter(settings), settings, request_id=request.state.request_id
     )
     db.expire(event.news, ["event"])
-    return event_out(event)
+    return event_out(event, news_translations(db, [event.news])[event.news_item_id])
 
 
 @router.get("/world/events", response_model=list[EventOut])
@@ -189,14 +194,20 @@ def list_world_events(db: DB, domain: Domain | None = None, limit: int = Query(2
     query = select(Event).options(joinedload(Event.news).joinedload(NewsItem.source)).where(Event.domain.in_(PILOT_DOMAINS))
     if domain is not None:
         query = query.where(Event.world["domains"].contains([domain]))
-    return [event_out(event) for event in db.scalars(
-        query.order_by(Event.world["published_on"].as_string().desc(), Event.id).limit(limit).offset(offset)
-    )]
+    events = db.scalars(query.order_by(Event.world["published_on"].as_string().desc(), Event.id).limit(limit).offset(offset)).all()
+    translations = news_translations(db, (event.news for event in events))
+    return [event_out(event, translations[event.news_item_id]) for event in events]
 
 
 @router.get("/events/{event_id}", response_model=EventOut)
 def event_detail(event_id: UUID, db: DB):
-    return event_out(find_event(db, event_id))
+    event = find_event(db, event_id)
+    return event_out(event, news_translations(db, [event.news])[event.news_item_id])
+
+
+@router.get("/events/{event_id}/translations", response_model=TextTranslationsOut)
+def event_translations(event_id: UUID, db: DB):
+    return text_translations(db, event_texts(db, find_event(db, event_id)))
 
 
 @router.get("/events/{event_id}/impacts", response_model=ImpactGraphOut)

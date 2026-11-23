@@ -24,7 +24,7 @@ const base: Forecast = {
 it("renders version probability, score, and reviewed outcome", () => {
   render(<ForecastDetail forecast={base} graph={graph} datasets={[]} eventPath="/events/event" onChange={() => {}} />);
   expect(screen.getByText("版本 1 · 60%")).toBeVisible();
-  expect(screen.getByText("Brier Score · 0.160000")).toBeVisible();
+  expect(screen.getByText("布里尔分数（Brier Score） · 0.160000")).toBeVisible();
   expect(screen.getByText("已达标 · 测试核验")).toBeVisible();
 });
 

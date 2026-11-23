@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
+from app.translation_models import NewsTranslationOut
 from app.world_schemas import WorldEventInfo, WorldRelationInfo
 
 
@@ -120,6 +121,7 @@ class SourceOut(BaseModel):
 
 
 class NewsOut(BaseModel):
+    translation: NewsTranslationOut | None = Field(default=None, exclude_if=lambda value: value is None)
     id: UUID
     source_id: UUID
     source_name: str

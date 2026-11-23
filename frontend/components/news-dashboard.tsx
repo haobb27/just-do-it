@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { feedErrorText, newsDisplay, providerLabel, words } from "@/lib/i18n";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
@@ -103,7 +104,7 @@ export default function NewsDashboard() {
 
   function analyze(item: NewsOut) {
     if (callsDisabled) return;
-    void mutate(`正在分析：${item.title}`, (signal) => api.analyze(item.id, signal), (event) => {
+    void mutate(`正在分析：${newsDisplay(item).title}`, (signal) => api.analyze(item.id, signal), (event) => {
       router.push(`/events/${encodeURIComponent(event.id)}`);
     }, () => analyze(item));
   }
@@ -123,7 +124,7 @@ export default function NewsDashboard() {
       <section className="status-strip" aria-label="工作台状态">
         <div><span className="small muted">当前范围</span><strong>V1 · AI 行业</strong><span className="small muted">事件分析、影响关系、假设与预测</span></div>
         <div><span className="small muted">来源接入</span><strong>{sources.data ? `${sources.data.filter((source) => source.enabled).length} 个已启用来源` : sources.loading ? "读取来源中…" : "来源状态不可用"}</strong><span className="small muted">手动抓取，不自动加载演示</span></div>
-        <div><span className="small muted">分析服务</span><strong>{status.loading ? "检查配置中…" : !status.data ? "状态不可用" : callsDisabled ? "新模型调用已关闭" : status.data.llm.configured ? "模型已配置" : "模型未配置"}</strong><span className="small muted">{status.data?.llm.configured ? `${status.data.llm.provider} / ${status.data.llm.model ?? "未提供模型名称"}` : "模型凭据仅由后端管理"}</span></div>
+        <div><span className="small muted">分析服务</span><strong>{status.loading ? "检查配置中…" : !status.data ? "状态不可用" : callsDisabled ? "新模型调用已关闭" : status.data.llm.configured ? "模型已配置" : "模型未配置"}</strong><span className="small muted">{status.data?.llm.configured ? `${providerLabel(status.data.llm.provider)} / ${status.data.llm.model ?? "未提供模型名称"}` : "模型凭据仅由后端管理"}</span></div>
       </section>
       {!!status.error && <ErrorNotice error={status.error} retry={status.reload} title="无法读取服务状态" />}
       {callsDisabled && <div className="notice"><strong>本地模型调用上限为 0</strong><p>仍可阅读资讯、查看已有分析和加载自编演示。</p></div>}
@@ -135,7 +136,7 @@ export default function NewsDashboard() {
         <ul className="result-list">{ingestion.results.map((result) => <li key={result.source_id}>
           <div>
             <strong>{result.source_name}：{result.status === "cached" ? "缓存" : result.status === "error" ? "失败" : "成功"}</strong>
-            <p>{result.status === "cached" ? (result.error ? `沿用本地资料。上次抓取失败：${result.error}` : "沿用本地资料，本次无网络请求。") : result.status === "error" ? result.error ?? "来源未返回错误详情" : `新增 ${result.inserted} 条，跳过 ${result.skipped} 条`}</p>
+            <p>{result.status === "cached" ? (result.error ? `沿用本地资料。上次抓取失败：${feedErrorText(result.error)}` : "沿用本地资料，本次无网络请求。") : result.status === "error" ? feedErrorText(result.error) : `新增 ${result.inserted} 条，跳过 ${result.skipped} 条`}</p>
             {result.next_fetch_at && <p className="small muted">最早再次连接：{formatTime(result.next_fetch_at)}</p>}
           </div>
           {result.status === "error" && <button className="button button-danger" disabled={!!pending || retryBlocked(result.source_id)} onClick={() => ingest([result.source_id])}>重试此来源</button>}
@@ -152,12 +153,12 @@ export default function NewsDashboard() {
           </div>
           <p className="small muted list-caption">{mode === "demo" ? "仅显示已由用户主动加载的自编演示内容。" : mode === "all" ? "真实资讯与已加载的演示内容分别标记，不混淆来源。" : "来自海外信息源的真实资讯；抓取不等于独立核验。"}</p>
           {news.loading ? <Loading text="正在加载资讯列表…" /> : news.error ? <ErrorNotice error={news.error} retry={news.reload} title="资讯列表加载失败" /> : items.length === 0 ? <div className="empty-state"><h3>{offset > 0 ? "本页暂无资讯" : "当前筛选下暂无资讯"}</h3><p>{mode === "demo" ? "演示不会自动出现。如需了解结构，可使用右侧「加载自编演示」按钮。" : "尝试调整筛选，或点击「抓取最新资讯」获取来源内容。"}</p><button className="button" onClick={() => { setSourceId(""); setOffset(0); news.reload(); }}>重置筛选并刷新</button></div> : <div className="news-list">{items.map((item) => <article className="news-item" key={item.id}>
-            <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} />
+            <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} />{newsDisplay(item).label && <span>{newsDisplay(item).label}</span>}
               {!item.is_demo && <span>{item.verification_status === "official_source" ? (item.source_category === "software_release" ? "官方发布" : "官方公告") + " · 内容待独立核验" : "内容待核验"}</span>}
-              {item.source_category && <span>{categoryLabels[item.source_category] ?? item.source_category}</span>}
+              {item.source_category && <span>{categoryLabels[item.source_category] ?? "其他资讯"}</span>}
             </div>
-            <h3>{item.event_id ? <Link href={`/events/${encodeURIComponent(item.event_id)}`}>{item.title}</Link> : item.title}</h3>
-            <p className="news-summary">{item.summary || "来源未提供摘要，请阅读原文。"}</p>
+            <h3>{item.event_id ? <Link href={`/events/${encodeURIComponent(item.event_id)}`}>{newsDisplay(item).title}</Link> : newsDisplay(item).title}</h3>
+            <p className="news-summary">{newsDisplay(item).summary || words.emptySummary}</p>
             <div className="small muted time-line"><span>{item.source_category ? "首次发布" : "发布"} {formatTime(item.published_at)}</span>
               {item.source_updated_at && <span>来源更新 {formatTime(item.source_updated_at)}</span>}
               <span>抓取 {formatTime(item.fetched_at)}</span>
@@ -177,7 +178,7 @@ export default function NewsDashboard() {
               {coolingDown(source.next_fetch_at) && <p className="small muted">可再次尝试 {formatTime(source.next_fetch_at ?? null)}</p>}
               {source.health === "rate_limited" && !source.next_fetch_at && <p className="small muted">冷却时间待确认</p>}
               {source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
-              {source.last_status === "error" && <div className="source-error"><p>{source.last_error ?? "来源抓取失败，请重试。"}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
+              {source.last_status === "error" && <div className="source-error"><p>{feedErrorText(source.last_error)}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
               {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p></details>}
             </li>)}</ul>}
           </section>

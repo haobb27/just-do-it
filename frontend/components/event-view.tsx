@@ -6,15 +6,14 @@ import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { domainNames, worldEventNames } from "@/lib/world";
 import { useResource } from "@/lib/use-resource";
-import type { AnalysisResponse, Claim, EntityInput, EventOut, ImpactInput } from "@/lib/types";
+import type { AnalysisResponse, Claim, EntityInput, EventOut } from "@/lib/types";
+import { directionLabels, newsDisplay, translateText, words } from "@/lib/i18n";
+import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
 import ImpactGraphPanel from "./impact-graph";
 import { DemoNotice, ErrorNotice, KindBadge, KindLegend, Loading, OriginalLink, SourceLabel } from "./ui";
 
 const entityLabels: Record<EntityInput["entity_type"], string> = {
   company: "公司", product: "产品", technology: "技术", person: "人物", organization: "组织", other: "其他",
-};
-const directionLabels: Record<ImpactInput["direction"], string> = {
-  positive: "正向", negative: "负向", mixed: "混合", unknown: "方向不明",
 };
 
 export default function EventView({ id, showAnalysis = false }: { id: string; showAnalysis?: boolean }) {
@@ -26,13 +25,17 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
     return { event, analysis };
   });
   const eventPath = `/events/${encodeURIComponent(id)}`;
+  const translations = useTranslations(eventPath);
   if (resource.loading) return <div className="page-stack"><Link className="text-link" href="/">← 资讯仪表盘</Link><Loading text={showAnalysis ? "正在加载结构分析与引用…" : "正在加载事件…"} /></div>;
   if (resource.error || !resource.data) return <div className="page-stack"><Link className="text-link" href="/">← 资讯仪表盘</Link><ErrorNotice error={resource.error} retry={resource.reload} title={showAnalysis ? "结构分析加载失败" : "事件加载失败"} /></div>;
   const { event, analysis } = resource.data;
-  return <div className="page-stack">
-    <nav className="breadcrumb" aria-label="面包屑"><Link href="/">资讯仪表盘</Link><span aria-hidden="true">/</span><span>{showAnalysis ? "结构分析" : "事件详情"}</span></nav>
-    <header className="event-heading"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{event.world?.domains.map((domain) => domainNames[domain]).join(" · ") ?? "AI 行业"}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
+  const originalNews = newsDisplay(event.news);
+  const zh = (value: string) => translateText(translations, value);
+  return <TranslationProvider value={translations}><div className="page-stack">
+    <nav className="breadcrumb" aria-label="面包屑"><Link href={event.world ? "/world" : "/"}>{event.world ? "世界事件" : "资讯仪表盘"}</Link><span aria-hidden="true">/</span><span>{showAnalysis ? "结构分析" : "事件详情"}</span></nav>
+    <header className="event-heading"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{event.world?.domains.map((domain) => domainNames[domain]).join(" · ") ?? "AI 行业"}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title === event.news.title ? originalNews.title : zh(event.title)}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
     {event.is_demo && <DemoNotice />}
+    <TranslationNotice value={translations} />
     {event.world && <section className="card">
       <p>{worldEventNames[event.world.event_type]} · 官方公告日期 {event.world.published_on}</p>
       <p>{event.world.evidence_standard}</p>
@@ -41,13 +44,13 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
     <nav className="event-tabs" aria-label="事件视图"><Link href={eventPath} aria-current={!showAnalysis ? "page" : undefined}>事件详情</Link><Link href={`${eventPath}/analysis`} aria-current={showAnalysis ? "page" : undefined}>结构分析与引用</Link></nav>
     {analysis ? <AnalysisContent response={analysis} /> : <div className="workspace-grid">
       <div className="event-main page-stack">
-        <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{event.summary}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
+        <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{zh(event.summary)}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
         <ImpactGraphPanel key={id} eventId={id} />
-        <section className="card"><p className="eyebrow">原始资讯</p><h2>{event.news.title}</h2><div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} /></div><p className="body-copy">{event.news.summary || "来源未提供摘要，请阅读原文。"}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>打开原始资讯</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
+        <section className="card"><p className="eyebrow">原始资讯</p><h2>{originalNews.title}</h2><div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} />{originalNews.label && <span>{originalNews.label}</span>}</div><p className="body-copy">{originalNews.summary || words.emptySummary}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>{words.original}</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
       </div>
       <aside className="sidebar"><GenerationInfo info={event} /><section className="card"><h2>信息类别</h2><KindLegend /></section></aside>
     </div>}
-  </div>;
+  </div></TranslationProvider>;
 }
 
 function GenerationInfo({ info }: { info: EventOut | AnalysisResponse }) {
@@ -62,11 +65,13 @@ function GenerationInfo({ info }: { info: EventOut | AnalysisResponse }) {
 }
 
 function ClaimContent({ claim, evidenceCount }: { claim: Claim; evidenceCount: number }) {
-  return <><KindBadge kind={claim.kind} /><p className="body-copy">{claim.description}</p><div className="citation-links">{claim.evidence_indices.length ? claim.evidence_indices.map((index) => index < evidenceCount && index >= 0 ? <a className="text-link" key={index} href={`#evidence-${index + 1}`}>引用 [{index + 1}]</a> : <span className="error-text small" key={index}>引用 [{index + 1}] 不可用</span>) : <span className="small muted">未关联直接引用，请谨慎阅读。</span>}</div></>;
+  const zh = useZh();
+  return <><KindBadge kind={claim.kind} /><p className="body-copy">{zh(claim.description)}</p><div className="citation-links">{claim.evidence_indices.length ? claim.evidence_indices.map((index) => index < evidenceCount && index >= 0 ? <a className="text-link" key={index} href={`#evidence-${index + 1}`}>引用 [{index + 1}]</a> : <span className="error-text small" key={index}>引用 [{index + 1}] 不可用</span>) : <span className="small muted">未关联直接引用，请谨慎阅读。</span>}</div></>;
 }
 
 export function AnalysisContent({ response }: { response: AnalysisResponse }) {
   const { analysis } = response;
+  const zh = useZh();
   useEffect(() => {
     const hash = window.location.hash;
     if (!/^#evidence-\d+$/.test(hash)) return;
@@ -80,21 +85,22 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
     <KindLegend />
     <div className="workspace-grid">
       <div className="event-main page-stack">
-        <section className="card"><div className="section-heading"><h2>事件概要</h2><KindBadge kind={analysis.summary_kind} /></div><p className="body-copy">{analysis.summary}</p></section>
-        <section className="card"><h2>涉及实体</h2>{analysis.entities.length ? <ul className="entity-list">{analysis.entities.map((entity, index) => <li key={`${entity.name}-${index}`}><strong>{entity.name}</strong><span className="small muted">{entityLabels[entity.entity_type]}</span></li>)}</ul> : <p className="empty-copy">分析未列出实体。</p>}</section>
+        <section className="card"><div className="section-heading"><h2>事件概要</h2><KindBadge kind={analysis.summary_kind} /></div><p className="body-copy">{zh(analysis.summary)}</p></section>
+        <section className="card"><h2>涉及实体</h2>{analysis.entities.length ? <ul className="entity-list">{analysis.entities.map((entity, index) => <li key={`${entity.name}-${index}`}><strong>{zh(entity.name)}</strong><span className="small muted">{entityLabels[entity.entity_type]}</span></li>)}</ul> : <p className="empty-copy">分析未列出实体。</p>}</section>
         <section className="card"><h2>发生了哪些变化</h2><ol className="claim-list">{analysis.changes.map((claim, index) => <li key={index}><ClaimContent claim={claim} evidenceCount={analysis.evidence.length} /></li>)}</ol></section>
-        <section className="card"><h2>材料中的影响关系</h2><p className="small muted">影响方向为本次分析的归类，不表示未来结果。</p>{analysis.impacts.length ? <ul className="claim-list">{analysis.impacts.map((impact, index) => <li key={index}><div className="section-heading"><h3>{impact.target}</h3><span className="small muted">方向：{directionLabels[impact.direction]}</span></div><ClaimContent claim={impact} evidenceCount={analysis.evidence.length} /></li>)}</ul> : <p className="empty-copy">当前材料未提供足够的影响关系。</p>}</section>
+        <section className="card"><h2>材料中的影响关系</h2><p className="small muted">影响方向为本次分析的归类，不表示未来结果。</p>{analysis.impacts.length ? <ul className="claim-list">{analysis.impacts.map((impact, index) => <li key={index}><div className="section-heading"><h3>{zh(impact.target)}</h3><span className="small muted">方向：{directionLabels[impact.direction]}</span></div><ClaimContent claim={impact} evidenceCount={analysis.evidence.length} /></li>)}</ul> : <p className="empty-copy">当前材料未提供足够的影响关系。</p>}</section>
         <section className="card" aria-labelledby="evidence-heading"><h2 id="evidence-heading">引用片段与原文</h2><p className="small muted">引用来自原始材料；不将“被引用”视为“已验证”。</p><ol className="evidence-list">{analysis.evidence.map((evidence, index) => {
           const metadata = response.evidence[index];
           return <li className="evidence-card" id={`evidence-${index + 1}`} key={index} tabIndex={-1}>
-            <div className="item-meta"><strong>引用 [{index + 1}]</strong><KindBadge kind={evidence.kind} /><span className="verification-label">{response.is_demo || metadata?.verification_status === "demo" ? "自编演示 · 不适用核验" : "未经独立核验（unverified）"}</span></div>
+            <div className="item-meta"><strong>引用 [{index + 1}]</strong><KindBadge kind={evidence.kind} /><span className="verification-label">{response.is_demo || metadata?.verification_status === "demo" ? "自编演示 · 不适用核验" : "未经独立核验"}</span></div>
+            {zh(evidence.quote) !== evidence.quote && <p className="small">机器译文（供阅读） · {zh(evidence.quote)}</p>}
             <blockquote>{evidence.quote}</blockquote><div className="item-footer"><SourceLabel kind={metadata?.source_kind ?? "unknown"} /><OriginalLink url={evidence.url}>查看引用原文</OriginalLink></div><p className="small muted break-anywhere">{evidence.url}</p>
           </li>;
         })}</ol></section>
       </div>
       <aside className="sidebar">
-        <section className="card uncertainty-card"><h2>尚不确定的部分</h2>{analysis.uncertainties.length ? <ul className="plain-list">{analysis.uncertainties.map((text, index) => <li key={index}>{text}</li>)}</ul> : <p>后端未提供不确定性说明，不表示不存在不确定性。</p>}</section>
-        <section className="card"><h2>分析限制</h2>{response.limitations.length ? <ul className="plain-list">{response.limitations.map((text, index) => <li key={index}>{text}</li>)}</ul> : <p>后端未提供额外限制说明。引用内容未经独立核验。</p>}</section>
+        <section className="card uncertainty-card"><h2>尚不确定的部分</h2>{analysis.uncertainties.length ? <ul className="plain-list">{analysis.uncertainties.map((text, index) => <li key={index}>{zh(text)}</li>)}</ul> : <p>后端未提供不确定性说明，不表示不存在不确定性。</p>}</section>
+        <section className="card"><h2>分析限制</h2>{response.limitations.length ? <ul className="plain-list">{response.limitations.map((text, index) => <li key={index}>{zh(text)}</li>)}</ul> : <p>后端未提供额外限制说明。引用内容未经独立核验。</p>}</section>
         <GenerationInfo info={response} />
       </aside>
     </div>

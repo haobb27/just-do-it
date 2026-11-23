@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { translateText } from "@/lib/i18n";
+import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
 import { api } from "@/lib/api";
 import { forecastApi, probabilityText, type Dataset, type Forecast, type ForecastCreate, type ForecastRule, type ForecastStatus } from "@/lib/forecast-api";
 import type { Scenario } from "@/lib/scenario-types";
@@ -18,6 +20,8 @@ const statusNames: Record<ForecastStatus, string> = {
 export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: { eventId: string; forecastId?: string; scenarioId?: string }) {
   const router = useRouter();
   const eventPath = `/events/${encodeURIComponent(eventId)}`;
+  const translations = useTranslations(eventPath);
+  const zh = (value: string) => translateText(translations, value);
   const forecastPath = `${eventPath}/forecasts`;
   const base = useResource(`forecasts:${eventId}:${scenarioId ?? "baseline"}`, async (signal) => {
     const [graph, list, sources, scenario] = await Promise.all([
@@ -30,16 +34,17 @@ export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: {
   const detail = useResource(`forecast:${forecastId ?? "new"}`, (signal) => forecastId ? forecastApi.get(eventId, forecastId, signal) : Promise.resolve(null));
   const data = base.data;
 
-  return <div className="page-stack">
+  return <TranslationProvider value={translations}><div className="page-stack">
     <nav className="breadcrumb" aria-label="面包屑"><Link href={eventPath}>事件详情</Link><span aria-hidden="true">/</span><span>可验证预测</span></nav>
-    <header className="page-heading"><div><h1>可验证预测</h1>{data && <p>{data.graph.event_title}</p>}</div></header>
+    <header className="page-heading"><div><h1>可验证预测</h1>{data && <p>{zh(data.graph.event_title)}</p>}</div></header>
+    <TranslationNotice value={translations} />
     {data?.graph.is_demo && <><DemoNotice /><p className="notice notice-demo">本页数据和概率仅用于演示。</p></>}
     {base.loading ? <Loading text="正在加载预测…" /> : base.error || !data ?
       <ErrorNotice title="无法加载预测" error={base.error} retry={base.reload} /> : <>
         <section className="card">
           <div className="section-heading"><h2>预测问题</h2>{forecastId && <Link className="text-link" href={forecastPath}>创建预测</Link>}</div>
           {data.list.length ? <ul className="claim-list">{data.list.map((item) => <li key={item.id}>
-            <Link className="text-link" href={`${forecastPath}?forecast=${item.id}`} aria-current={forecastId === item.id ? "page" : undefined}>{item.definition.question}</Link>
+            <Link className="text-link" href={`${forecastPath}?forecast=${item.id}`} aria-current={forecastId === item.id ? "page" : undefined}>{zh(item.definition.question)}</Link>
             <p className="small muted">{item.definition.scenario ? "条件性预测" : "基线预测"} · {statusNames[item.status]} · {probabilityText(item.probability)}</p>
           </li>)}</ul> : <p className="muted">此事件暂无已保存的预测。</p>}
         </section>
@@ -54,12 +59,13 @@ export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: {
         <DatasetImport onImport={base.reload} />
         <BacktestPanel datasets={data.datasets} />
       </>}
-  </div>;
+  </div></TranslationProvider>;
 }
 
 function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
   graph: ImpactGraph; sources: SourceOut[]; scenario: Scenario | null; datasets: Dataset[]; onCreate: (forecast: Forecast) => void;
 }) {
+  const zh = useZh();
   const matchingSources = sources.filter((item) => graph.world
     ? item.id === graph.world.source_id
     : item.adapter_type !== "curated_official" && item.source_kind === (graph.is_demo ? "demo" : "official"));
@@ -80,10 +86,10 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
 
   return <section className="card">
     <h2>创建预测</h2>
-    {scenario && <p>条件性预测 · {scenario.name} · 版本 {scenario.revision}</p>}
+    {scenario && <p>条件性预测 · {zh(scenario.name)} · 版本 {scenario.revision}</p>}
     {!impact || !source ? <p>创建预测需要已保存的影响关系和适用的来源。</p> : <form className="page-stack" onSubmit={submit}>
       <label className="select-field">影响关系<select value={impact} onChange={(e) => setImpact(e.target.value)}>
-        {graph.impacts.map((item) => <option value={item.id} key={item.id}>{item.target} · {item.description}</option>)}
+        {graph.impacts.map((item) => <option value={item.id} key={item.id}>{zh(item.target)} · {zh(item.description)}</option>)}
       </select></label>
       <label className="select-field">结果来源<select value={source} onChange={(e) => { setSource(e.target.value); setDataset(""); }}>
         {matchingSources.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}

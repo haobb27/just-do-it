@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { forecastApi, probabilityText, type Dataset, type Forecast, type ForecastVersion, type OfficialReport, type ReviewOutcome } from "@/lib/forecast-api";
 import { formatTime } from "@/lib/format";
 import type { ImpactGraph } from "@/lib/types";
+import { translateText, words } from "@/lib/i18n";
+import { useTranslations, useZh } from "./translation-context";
 import { useResource } from "@/lib/use-resource";
 import { ErrorNotice, Loading, OriginalLink } from "./ui";
 
@@ -36,6 +38,7 @@ export function useForecastAction() {
 export default function ForecastDetail({ forecast, graph, datasets, eventPath, onChange }: {
   forecast: Forecast; graph: ImpactGraph; datasets: Dataset[]; eventPath: string; onChange: () => void;
 }) {
+  const zh = useZh();
   const definition = forecast.definition;
   const scenario = definition.scenario;
   const current = forecast.versions.at(-1);
@@ -47,12 +50,12 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
     item.rule.unit === definition.rule.unit && Number(item.rule.threshold) === Number(definition.rule.threshold) && item.rule.window_days === definition.rule.window_days);
   return <>
     <section className="card" aria-label="预测详情">
-      <h2>{definition.question}</h2>
+      <h2>{zh(definition.question)}</h2>
       <p>{scenario ? "条件性预测" : "基线预测"} · {review ? reviewNames[review.outcome] : forecast.status === "open" ? "观察中" : "待验证"}</p>
       <p><strong>{probabilityText(forecast.probability)}</strong></p>
-      <p>{current?.estimate.reason}</p>
+      <p>{zh(current?.estimate.reason ?? "")}</p>
       <p className="small muted">{scenario ? "不确定因素：现有样本未覆盖该假设条件。" : "不确定因素：参考窗口数量和同口径样本的代表性。"}</p>
-      {impact?.uncertainties.length ? <ul className="plain-list">{impact.uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul> : null}
+      {impact?.uncertainties.length ? <ul className="plain-list">{impact.uncertainties.map((item, index) => <li key={index}>{zh(item)}</li>)}</ul> : null}
       <dl className="metadata">
         {current && <div><dt>最近发布时间</dt><dd>{formatTime(current.created_at)}</dd></div>}
         <div><dt>观察开始</dt><dd>{formatTime(definition.horizon_start)}</dd></div>
@@ -64,7 +67,7 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
       </div>
       {!!definition.world?.related_events.length && <ul className="plain-list">
         {definition.world.related_events.map((item) => <li key={item.event_id}>
-          <Link className="text-link" href={`/events/${item.event_id}/analysis`}>{item.title}</Link> · {item.published_on}
+          <Link className="text-link" href={`/events/${item.event_id}/analysis`}>{zh(item.title)}</Link> · {item.published_on}
           <OriginalLink url={item.url}>官方原文</OriginalLink>
         </li>)}
       </ul>}
@@ -74,25 +77,25 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
     <section className="card"><h2>历史版本</h2>
       <ol className="claim-list">{[...forecast.versions].reverse().map((item) => <li key={item.version}>
         <strong>版本 {item.version} · {probabilityText(item.estimate.probability)}</strong>
-        <p>{item.note}</p>
+        <p>{zh(item.note)}</p>
         <p className="small">发布 {formatTime(item.created_at)} · 数据截止 {formatTime(item.data_cutoff)}</p>
         <p className="small">{item.estimate.method === "empirical_frequency" ? "历史参考频率" : item.estimate.method} · {item.estimate.model_version} · {item.estimate.positive_count}/{item.estimate.sample_count} 个达标</p>
         {item.estimate.observed_from && <p className="small">样本观测 {formatTime(item.estimate.observed_from)} 至 {formatTime(item.estimate.observed_until)} · 最晚公开 {formatTime(item.estimate.available_until)}</p>}
         {item.dataset_id && <p className="small">数据集 · {datasets.find((dataset) => dataset.id === item.dataset_id)?.name ?? item.dataset_id}</p>}
         {item.dataset_id && item.estimate.sample_count > 0 && <VersionEvidence version={item} datasetId={item.dataset_id} />}
         {item.is_pre_window === false ? <p className="small muted">观察开始后发布，此版不参与事前评分。</p> :
-          <p className="small">Brier Score · {item.brier_score ?? "待评分"}</p>}
+          <p className="small">{words.brier}（Brier Score） · {item.brier_score ?? "待评分"}</p>}
       </li>)}</ol>
       {revisionsOpen && current && <RevisionForm forecast={forecast} datasets={available} onChange={onChange} />}
       {forecast.status === "open" && !revisionsOpen && <p className="small muted">观察窗口已经开始，预测版本已锁定。</p>}
     </section>
     <section className="card"><h2>结果验证</h2>
-      <p>覆盖完整观察窗口的资料中，{definition.rule.metric}达到 {definition.rule.threshold} {definition.rule.unit}即判达标。资料冲突或不足时保留待核验状态。</p>
+      <p>覆盖完整观察窗口的资料中，{zh(definition.rule.metric)}达到 {definition.rule.threshold} {definition.rule.unit}即判达标。资料冲突或不足时保留待核验状态。</p>
       {scenario ? <p>此分支需要能验证假设条件及结果的独立资料。</p> : forecast.status === "open" ?
         <p>到达截止时间后可录入覆盖整个窗口的官方资料。</p> : <ReviewForm forecast={forecast} onChange={onChange} />}
       <ol className="claim-list">{[...forecast.reviews].reverse().map((item) => <li key={item.id}>
         <strong>{reviewNames[item.outcome]} · {item.reviewer}</strong> <span>{formatTime(item.reviewed_at)}</span>
-        <p>{item.rationale}</p>
+        <p>{zh(item.rationale)}</p>
         {item.reports.map((report, index) => <div key={`${report.report_url}-${index}`}>
           <blockquote>{report.excerpt}</blockquote>
           <p>观测值 {report.value} {definition.rule.unit} · 资料公开 {formatTime(report.available_at)}</p>
@@ -185,6 +188,7 @@ function ReviewForm({ forecast, onChange }: { forecast: Forecast; onChange: () =
 export function BacktestPanel({ datasets }: { datasets: Dataset[] }) {
   const [id, setId] = useState("");
   const action = useForecastAction();
+  const translations = useTranslations(id ? `/forecast-datasets/${id}` : "");
   const results = useResource(`backtests:${id}`, (signal) => id ? forecastApi.backtests(id, signal) : Promise.resolve([]));
   return <section className="card"><h2>历史回测</h2>
     <label className="select-field">回测数据集<select value={id} onChange={(e) => setId(e.target.value)}>
@@ -197,10 +201,10 @@ export function BacktestPanel({ datasets }: { datasets: Dataset[] }) {
     {!!action.error && <ErrorNotice title="回测失败" error={action.error} />}
     {results.loading ? <Loading text="正在读取回测…" /> : !!results.error && <ErrorNotice title="无法读取回测" error={results.error} retry={results.reload} />}
     {results.data?.map((item) => <details key={item.id} open>
-      <summary>{formatTime(item.created_at)} · {item.scored_count} 个已评分 · Brier Score {item.mean_brier_score ?? "暂无"}</summary>
-      <p>{item.is_demo ? "演示回测 · " : ""}{item.interpretation} · {item.model_version}</p>
+      <summary>{formatTime(item.created_at)} · {item.scored_count} 个已评分 · {words.brier}（Brier Score） {item.mean_brier_score ?? "暂无"}</summary>
+      <p>{item.is_demo ? "演示回测 · " : ""}{translateText(translations, item.interpretation)} · {item.model_version}</p>
       <ul className="claim-list">{item.rows.map((row) => <li key={row.case_id}>
-        {row.case_id} · {probabilityText(row.estimate.probability)} · {row.outcome ? "达标" : "未达标"} · Brier Score {row.brier_score ?? "暂无"}
+        {row.case_id} · {probabilityText(row.estimate.probability)} · {row.outcome ? "达标" : "未达标"} · {words.brier}（Brier Score） {row.brier_score ?? "暂无"}
       </li>)}</ul>
     </details>)}
   </section>;
