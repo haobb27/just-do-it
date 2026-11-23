@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 
 from app.adapters.local_translation import TranslationError
 from app.models import Evidence, ForecastVersion, ModelCall, NewsItem
-from app.services.translations import Task
+from app.services.translations import Task, news_task
 from app.translate import render, run_batch
 from app.translation_models import TranslationCache
 from app.world_pilot import import_pilot
@@ -36,8 +36,8 @@ def test_translation_projection_reuses_cache_and_invalidates_on_edit(client, db_
     assert saved["translation"]["summary_zh"] == "测试译文 2"
     assert saved["title"] == news.title and saved["summary"] == news.summary and saved["url"] == news.url
     assert client.get(url).json() == saved
-    run_batch(db_session, fixture, "mock-test", 100)
-    assert len(calls) == 2
+    run_batch(db_session, fixture, "mock-test-next", 100)
+    assert len(calls) == 2 and client.get(url).json() == saved
     news.summary = "Edited English summary."
     db_session.commit()
     changed = client.get(url).json()["translation"]
@@ -50,7 +50,15 @@ def test_translation_projection_reuses_cache_and_invalidates_on_edit(client, db_
     assert run_batch(db_session, fail, "mock-test", 100)["news"]["failed"] == 1
     assert client.get(url).json()["translation"]["status"] == "failed"
     assert db_session.get(NewsItem, news.id).summary == "Edited English summary."
-    assert run_batch(db_session, fixture, "mock-test", 100, retry_failed=True)["news"]["translated"] == 1
+    assert run_batch(db_session, fixture, "mock-test-next", 100)["news"]["failed"] == 1
+    assert len(calls) == 2
+    assert run_batch(db_session, fixture, "mock-test-next", 100, retry_failed=True)["news"]["translated"] == 1
+    row = db_session.get(TranslationCache, news_task(news).key)
+    history = row.content["prior_failures"]
+    assert len(history) == 1
+    assert history[0]["status"] == "failed" and history[0]["error"] == "number_mismatch"
+    assert history[0]["method"] == "mock-test" and history[0]["updated_at"]
+    assert client.get(url).json()["translation"]["title_zh"] == "测试译文 3"
 
 
 def test_world_translation_keeps_raw_evidence_and_prediction_tables(client, db_session):

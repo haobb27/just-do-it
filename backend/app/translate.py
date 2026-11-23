@@ -41,12 +41,35 @@ def pending_tasks(db: Session) -> tuple[list[Task], list[Task]]:
     return news, [Task({"text": value}) for value in sorted(texts)]
 
 
+def record_attempt(db: Session, task: Task, method: str, status: str, output: dict) -> None:
+    previous = db.get(TranslationCache, task.key, with_for_update=True)
+    content = dict(output)
+    if previous:
+        history = list(previous.content.get("prior_failures", []))
+        if previous.status == "failed":
+            error = previous.content["error"]
+            if not any(item["method"] == previous.method and item["error"] == error for item in history):
+                history.append({"status": "failed", "method": previous.method, "error": error,
+                                "updated_at": previous.updated_at.isoformat()})
+        if history:
+            content["prior_failures"] = history
+        previous.status = status
+        previous.method = method
+        previous.content = content
+        previous.updated_at = utcnow()
+    else:
+        db.execute(insert(TranslationCache).values(
+            key=task.key, news_id=task.news_id, source_hash=task.source_hash, source_language="en",
+            status=status, method=method, content=content, updated_at=utcnow(),
+        ).on_conflict_do_nothing(index_elements=[TranslationCache.key]))
+
+
 def run_batch(db: Session, translate: Callable[[str], str], method: str, limit: int, *, retry_failed: bool = False):
     news, analysis = pending_tasks(db)
     candidates = [task for task in (*news, *analysis) if task.language == "en"]
     existing = cache_rows(db, candidates)
     statuses = {key: row.status for key, row in existing.items()}
-    selected = [task for task in candidates if task.key not in existing or existing[task.key].method != method
+    selected = [task for task in candidates if task.key not in statuses
                 or (retry_failed and statuses[task.key] == "failed")]
     db.commit()
     failures = Counter()
@@ -60,11 +83,7 @@ def run_batch(db: Session, translate: Callable[[str], str], method: str, limit: 
         except RuntimeError:
             failures["local_inference_failed"] += 1
             status, output = "failed", {"error": "local_inference_failed"}
-        values = {"status": status, "method": method, "content": output, "updated_at": utcnow()}
-        db.execute(insert(TranslationCache).values(key=task.key, news_id=task.news_id, source_hash=task.source_hash,
-                                                   source_language="en", **values).on_conflict_do_update(
-            index_elements=[TranslationCache.key], set_=values, where=(TranslationCache.status == "failed") | (TranslationCache.method != method),
-        ))
+        record_attempt(db, task, method, status, output)
         db.commit()
         statuses[task.key] = status
     return {"news_total": len(news), "news": dict(Counter(
