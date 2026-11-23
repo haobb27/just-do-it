@@ -103,8 +103,12 @@ def test_authenticated_status(api_app, settings, host):
     assert settings.demo_access_password.get_secret_value() not in response.text
 
 
-def test_local_development_allows_loopback_without_credentials(api_app, settings, monkeypatch):
-    monkeypatch.setenv("FUTURELENS_LOCAL_DEV", "1")
+@pytest.mark.parametrize("local_mode", [None, "1"])
+def test_local_development_allows_loopback_without_credentials(api_app, settings, monkeypatch, local_mode):
+    if local_mode is None:
+        monkeypatch.delenv("FUTURELENS_LOCAL_DEV", raising=False)
+    else:
+        monkeypatch.setenv("FUTURELENS_LOCAL_DEV", local_mode)
     settings.demo_access_username = ""
     settings.demo_access_password = SecretStr("")
     with TestClient(api_app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)) as client:

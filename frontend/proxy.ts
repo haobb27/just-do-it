@@ -120,7 +120,8 @@ function reject(status: number, code: string, message: string): NextResponse {
 
 export async function proxy(request: NextRequest) {
   const host = hostnameFromHost(request.headers.get("host"));
-  if (process.env.FUTURELENS_LOCAL_DEV === "1") {
+  const localMode = process.env.FUTURELENS_LOCAL_DEV;
+  if (localMode === "1" || (localMode !== "0" && host !== null && LOOPBACK_HOSTS.has(host))) {
     const forwardedHost = hostnameFromHost(request.headers.get("x-forwarded-host") ?? host);
     const forwardedFor = request.headers.get("x-forwarded-for") ?? "127.0.0.1";
     if (!host || !LOOPBACK_HOSTS.has(host) || !forwardedHost || !LOOPBACK_HOSTS.has(forwardedHost)

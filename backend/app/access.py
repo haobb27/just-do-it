@@ -29,7 +29,11 @@ def is_local_request(request: Request, host: str) -> bool:
 def verify_access(request: Request, settings: Settings) -> None:
     host = request.headers.get("host", "")
     match = re.fullmatch(HOST_PATTERN, host)
-    if environ.get("FUTURELENS_LOCAL_DEV") == "1":
+    local_mode = environ.get("FUTURELENS_LOCAL_DEV")
+    local_peer = bool(request.client and request.client.host in LOOPBACK_PEERS)
+    if local_mode == "1" or (
+        local_mode != "0" and match and match[1].lower() in LOOPBACK_HOSTS and local_peer
+    ):
         if not match or match[1].lower() not in LOOPBACK_HOSTS or not is_local_request(request, host):
             raise AppError("HOST_FORBIDDEN", "本机开发模式只接受回环地址访问。", 400)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:

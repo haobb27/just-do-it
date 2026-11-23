@@ -92,6 +92,7 @@ async function expectAllowed(response: NextResponse) {
 
 beforeEach(() => {
   for (const key of ENV_KEYS) vi.stubEnv(key, undefined);
+  vi.stubEnv("FUTURELENS_LOCAL_DEV", "0");
   fileMock.mockReset().mockRejectedValue(Object.assign(new Error("Fake missing file"), { code: "ENOENT" }));
   parseMock.mockReset();
 });
@@ -100,6 +101,15 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("local development access", () => {
   beforeEach(() => vi.stubEnv("FUTURELENS_LOCAL_DEV", "1"));
+
+  it("allows ordinary loopback startup without an environment switch", async () => {
+    vi.stubEnv("FUTURELENS_LOCAL_DEV", undefined);
+    await expectAllowed(await proxy(request("/api/v1/status")));
+    expect(fileMock).not.toHaveBeenCalled();
+    await expectDenied(await proxy(request("/", {
+      headers: { "x-forwarded-host": "public.example.test" },
+    })), 400, "HOST_FORBIDDEN");
+  });
 
   it.each(["localhost:3000", "127.0.0.1:3000"]) ("allows %s without credentials", async (host) => {
     await expectAllowed(await proxy(request("/api/v1/status", { host, headers: { "x-forwarded-for": "127.0.0.1" } })));
@@ -164,7 +174,7 @@ describe("server-only access configuration", () => {
       method: "POST", headers: { origin: "https://demo.example.test" },
     })));
     expect(parseMock).toHaveBeenCalledOnce();
-    for (const key of ENV_KEYS) expect(process.env[key]).toBeUndefined();
+    for (const key of ENV_KEYS) expect(process.env[key]).toBe(key === "FUTURELENS_LOCAL_DEV" ? "0" : undefined);
   });
 
   it("applies per-field environment precedence, including intentionally empty values", async () => {
