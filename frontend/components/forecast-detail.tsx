@@ -62,6 +62,12 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
       <div className="citation-links"><Link className="text-link" href={`${eventPath}#impact-${definition.impact_id}`}>查看关联影响</Link>
         {evidence.map((item) => <Link key={item.id} className="text-link" href={`${eventPath}/analysis#evidence-${item.position + 1}`}>引用 [{item.position + 1}]</Link>)}
       </div>
+      {!!definition.world?.related_events.length && <ul className="plain-list">
+        {definition.world.related_events.map((item) => <li key={item.event_id}>
+          <Link className="text-link" href={`/events/${item.event_id}/analysis`}>{item.title}</Link> · {item.published_on}
+          <OriginalLink url={item.url}>官方原文</OriginalLink>
+        </li>)}
+      </ul>}
       {scenario && <div><Link className="text-link" href={`${eventPath}/scenarios?branch=${scenario.scenario_id}`}>查看关联假设</Link>
         <p>冻结版本 {scenario.revision} · {scenario.condition.kind === "timing" ? `假设日期 ${scenario.condition.effective_on}` : scenario.condition.occurs ? "假设仍发生" : "假设未发生"}</p></div>}
     </section>

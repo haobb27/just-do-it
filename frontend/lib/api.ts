@@ -72,6 +72,8 @@ export interface NewsQuery {
 }
 
 export const api = {
+  worldEvents: (domain: string, offset: number, signal?: AbortSignal) =>
+    request<EventOut[]>(`/world/events?offset=${offset}${domain ? `&domain=${encodeURIComponent(domain)}` : ""}`, { signal }),
   sources: (signal?: AbortSignal) => request<SourceOut[]>("/sources", { signal }),
   status: (signal?: AbortSignal) => request<StatusResponse>("/status", { signal }),
   news: (query: NewsQuery = {}, signal?: AbortSignal) => {

@@ -35,6 +35,11 @@ export interface Dataset {
 export interface DatasetDetails extends Dataset { cases: HistoricalCase[]; archive_releases?: ArchiveRelease[] }
 
 export interface ForecastDefinition {
+  world?: {
+    domains: string[];
+    supporting_impact_ids: string[];
+    related_events: { event_id: string; title: string; published_on: string; url: string; evidence_ids: string[] }[];
+  };
   event_id: string; impact_id: string; source_id: string; source_name: string; source_website: string; is_demo: boolean;
   rule: ForecastRule; question: string; horizon_start: string; deadline: string; evidence_ids: string[];
   scenario: { scenario_id: string; revision: number; baseline_hash: string; change_id: string; condition: ScenarioCondition } | null;

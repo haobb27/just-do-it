@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
+import { domainNames, worldEventNames } from "@/lib/world";
 import { useResource } from "@/lib/use-resource";
 import type { AnalysisResponse, Claim, EntityInput, EventOut, ImpactInput } from "@/lib/types";
 import ImpactGraphPanel from "./impact-graph";
@@ -30,8 +31,13 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
   const { event, analysis } = resource.data;
   return <div className="page-stack">
     <nav className="breadcrumb" aria-label="面包屑"><Link href="/">资讯仪表盘</Link><span aria-hidden="true">/</span><span>{showAnalysis ? "结构分析" : "事件详情"}</span></nav>
-    <header className="event-heading"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>AI 行业</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
+    <header className="event-heading"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{event.world?.domains.map((domain) => domainNames[domain]).join(" · ") ?? "AI 行业"}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
     {event.is_demo && <DemoNotice />}
+    {event.world && <section className="card">
+      <p>{worldEventNames[event.world.event_type]} · 官方公告日期 {event.world.published_on}</p>
+      <p>{event.world.evidence_standard}</p>
+      <OriginalLink url={event.world.reference_url}>官方法规或数据序列</OriginalLink>
+    </section>}
     <nav className="event-tabs" aria-label="事件视图"><Link href={eventPath} aria-current={!showAnalysis ? "page" : undefined}>事件详情</Link><Link href={`${eventPath}/analysis`} aria-current={showAnalysis ? "page" : undefined}>结构分析与引用</Link></nav>
     {analysis ? <AnalysisContent response={analysis} /> : <div className="workspace-grid">
       <div className="event-main page-stack">
@@ -46,7 +52,7 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
 
 function GenerationInfo({ info }: { info: EventOut | AnalysisResponse }) {
   return <section className="card"><h2>生成记录</h2>{info.is_demo && <p className="demo-label">自编演示，未调用模型</p>}<dl className="metadata">
-    <div><dt>生成方式</dt><dd>{info.is_demo ? "人工编写的演示内容" : info.generation_method === "model" ? "模型结构化分析" : info.generation_method}</dd></div>
+    <div><dt>生成方式</dt><dd>{info.is_demo ? "人工编写的演示内容" : info.generation_method === "model" ? "模型结构化分析" : info.generation_method === "curated_official" ? "人工核对官方公告" : info.generation_method}</dd></div>
     <div><dt>模型提供方</dt><dd>{info.is_demo ? "不适用（自编演示）" : info.provider ?? "未提供"}</dd></div>
     <div><dt>模型名称</dt><dd>{info.is_demo ? "不适用（非模型输出）" : info.model_name ?? "未提供"}</dd></div>
     <div><dt>提示词版本</dt><dd>{info.prompt_version}</dd></div>

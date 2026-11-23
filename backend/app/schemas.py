@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
+from app.world_schemas import WorldEventInfo, WorldRelationInfo
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -176,6 +178,7 @@ class EventOut(BaseModel):
     input_hash: str
     created_at: datetime
     news: NewsOut
+    world: WorldEventInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EvidenceOut(EvidenceInput):
@@ -229,6 +232,7 @@ class ImpactRelationOut(BaseModel):
     origin: Literal["structured", "shared_evidence", "unlinked"]
     analysis_version: str
     created_at: datetime
+    world: WorldRelationInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ImpactGraphOut(BaseModel):
@@ -241,6 +245,7 @@ class ImpactGraphOut(BaseModel):
     entities: list[ImpactEntityOut]
     evidence: list[ImpactEvidenceOut]
     impacts: list[ImpactRelationOut]
+    world: WorldEventInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DemoResponse(BaseModel):

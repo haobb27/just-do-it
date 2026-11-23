@@ -17,10 +17,38 @@ from app.forecast_schemas import (
     OutcomeReviewCreate,
 )
 from app.models import Event, Forecast, ForecastOutcome, ForecastReview, ForecastVersion, utcnow
+from app.schemas import ImpactGraphOut, ImpactRelationOut
 from app.services.forecast_datasets import find_dataset, load_cases, source_for_forecast, validate_report
 from app.services.forecast_rules import ProbabilityEstimator, brier_score, reference_frequency
 from app.services.impacts import read_impact_graph
 from app.services.scenarios import find_scenario, present
+
+
+def world_forecast_context(
+    db: Session, graph: ImpactGraphOut, impact: ImpactRelationOut, inactive: set[UUID],
+):
+    if graph.world is None:
+        return None
+    by_id = {item.id: item for item in graph.impacts}
+    supporting_ids = set()
+    related_ids = set()
+    stack = [impact.id]
+    while stack:
+        current = by_id[stack.pop()]
+        if current.id in supporting_ids or current.id in inactive:
+            continue
+        supporting_ids.add(current.id)
+        stack.extend(current.parent_ids)
+        if current.world and current.world.related_event_id:
+            related_ids.add(current.world.related_event_id)
+    related = []
+    for event_id in sorted(related_ids):
+        event = db.get(Event, event_id)
+        if event is None or event.world is None:
+            raise AppError("FORECAST_CONTEXT_MISSING", "预测引用的跨领域背景无法读取。", 409)
+        related.append({"event_id": event.id, "title": event.title, "published_on": event.world["published_on"],
+                        "url": event.news.url, "evidence_ids": [item.id for item in event.evidence]})
+    return {"domains": graph.world.domains, "supporting_impact_ids": sorted(supporting_ids), "related_events": related}
 
 
 def find_forecast(db: Session, event_id: UUID, forecast_id: UUID, *, lock: bool = False) -> Forecast:
@@ -67,7 +95,11 @@ def save_version(
             or ForecastRule.model_validate(dataset.data["rule"]) != definition.rule):
             raise AppError("FORECAST_DATASET_MISMATCH", "数据集须与预测的来源、演示类型和指标规则完全一致。", 422)
         cases = load_cases(dataset)
-    result = estimate(cases, definition.rule.threshold, now, conditional=definition.scenario is not None)
+    result = estimate(
+        [] if definition.world else cases, definition.rule.threshold, now, conditional=definition.scenario is not None,
+    )
+    if definition.world and definition.scenario is None:
+        result.reason = "试点领域尚无通过审查的同口径历史序列。"
     snapshot = ForecastVersionOut(
         version=version, created_at=now, data_cutoff=now, dataset_id=dataset_id, definition=definition,
         estimate=result, note=note, state_at_publication="open",
@@ -82,10 +114,14 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
     now = utcnow()
     source = source_for_forecast(db, body.source_id, event.is_demo)
     graph = read_impact_graph(db, event)
+    if graph.world and source.id != graph.world.source_id:
+        raise AppError("WORLD_FORECAST_SOURCE_MISMATCH", "此试点命题须使用该事件记录的官方发布方核验。", 422)
     scenario = None
+    inactive: set[UUID] = set()
     if body.scenario_id is not None:
         branch = present(*find_scenario(db, event.id, body.scenario_id, lock=True))
         graph = branch.baseline.graph
+        inactive = {item.impact_id for item in branch.result.changes if item.disposition == "removed"}
         scenario = {
             "scenario_id": str(branch.id), "revision": branch.revision, "baseline_hash": branch.baseline_hash,
             "change_id": str(branch.change_id), "condition": branch.condition.model_dump(mode="json"),
@@ -103,6 +139,7 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
         event_id=event.id, impact_id=impact.id, source_id=source.id, source_name=source.name,
         source_website=source.website_url, is_demo=event.is_demo, rule=rule, question=question,
         horizon_start=start, deadline=deadline, evidence_ids=impact.evidence_ids, scenario=scenario,
+        world=world_forecast_context(db, graph, impact, inactive),
     )
     item = Forecast(event_id=event.id, impact_id=impact.id, scenario_id=body.scenario_id,
                     proposition=question, horizon_start=start, horizon_end=deadline, status="open",

@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, computed_field, model_validator
 
 from app.schemas import StrictModel
+from app.world_schemas import WorldForecastContext
 
 Label = Annotated[str, Field(min_length=1, max_length=120)]
 Note = Annotated[str, Field(min_length=1, max_length=1000)]
@@ -135,6 +136,7 @@ class ForecastDefinition(BaseModel):
     deadline: AwareDatetime
     evidence_ids: list[UUID]
     scenario: dict | None = None
+    world: WorldForecastContext | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ForecastVersionOut(BaseModel):

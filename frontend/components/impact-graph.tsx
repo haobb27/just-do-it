@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { domainNames, worldRelationNames } from "@/lib/world";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { ImpactGraph, ImpactInput } from "@/lib/types";
@@ -96,6 +97,8 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
           {impact.change_ids.map((id) => <a className="text-link" href={`#change-${id}`} key={id}>变化 {changeIndex.get(id)}</a>)}
           {impact.parent_ids.map((id) => <a className="text-link" href={`#impact-${id}`} key={id}>上游影响 {impactIndex.get(id)}</a>)}
         </div>
+        {impact.world && <p className="small muted">{worldRelationNames[impact.world.relation_type]} · {domainNames[impact.world.target_domain]} · 研判窗口 {impact.world.starts_on} 至 {impact.world.ends_on ?? "待定"}</p>}
+        {impact.world?.related_event_id && <Link className="text-link" href={`/events/${impact.world.related_event_id}`}>查看关联事件及原文</Link>}
         <p className="body-copy">{impact.description}</p>
         <p className="small">推理依据 · {impact.reasoning}</p>
         {citations(impact.evidence_ids)}

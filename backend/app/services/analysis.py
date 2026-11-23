@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from contextlib import contextmanager
+from typing import Literal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -62,6 +63,7 @@ def persist_event(
     provider: str | None,
     model_name: str | None,
     demo: bool = False,
+    generation_method: Literal["curated_official"] | None = None,
 ) -> Event:
     snapshot = source_snapshot(news)
     validate_grounding(output, snapshot)
@@ -71,7 +73,7 @@ def persist_event(
         summary=output.summary,
         domain=news.domain,
         is_demo=demo,
-        generation_method="demo_fixture" if demo else "model",
+        generation_method=generation_method or ("demo_fixture" if demo else "model"),
         provider=provider,
         model_name=model_name,
         prompt_version=PROMPT_VERSION,

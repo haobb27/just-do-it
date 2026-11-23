@@ -103,6 +103,7 @@ class Event(Identity, Base):
     input_hash: Mapped[str] = mapped_column(String(64))
     input_snapshot: Mapped[dict] = mapped_column(JSONB)
     analysis_json: Mapped[dict] = mapped_column(JSONB)
+    world: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     news: Mapped[NewsItem] = relationship(back_populates="event")
     entities: Mapped[list[Entity]] = relationship(secondary=event_entities)
     evidence: Mapped[list["Evidence"]] = relationship(order_by="Evidence.position")
@@ -169,6 +170,7 @@ class ImpactDetail(Base):
     uncertainties: Mapped[list] = mapped_column(JSONB)
     analysis_version: Mapped[str] = mapped_column(String(40))
     origin: Mapped[str] = mapped_column(String(20))
+    world: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

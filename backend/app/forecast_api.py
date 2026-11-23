@@ -35,6 +35,7 @@ from app.services.forecasts import (
     review_forecast,
     revise_forecast,
 )
+from app.world_schemas import DOMAINS
 
 router = APIRouter(tags=["forecasts"])
 DB = Annotated[Session, Depends(get_db)]
@@ -42,8 +43,8 @@ DB = Annotated[Session, Depends(get_db)]
 
 def forecast_event(db: Session, event_id: UUID):
     event = db.get(Event, event_id)
-    if event is None or event.domain != "ai":
-        raise AppError("EVENT_NOT_FOUND", "没有找到这个 AI 事件。", 404)
+    if event is None or event.domain not in DOMAINS:
+        raise AppError("EVENT_NOT_FOUND", "没有找到这个事件。", 404)
     return event
 
 

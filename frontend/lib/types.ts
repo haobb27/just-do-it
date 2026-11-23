@@ -1,4 +1,6 @@
 // Mirrors backend/app/schemas.py. No model credentials or generated fallback data.
+import type { WorldEventInfo, WorldRelationInfo } from "./world";
+
 export type KnowledgeKind = "fact" | "official_statement" | "inference" | "assumption";
 export type DataMode = "all" | "live" | "demo";
 
@@ -81,6 +83,7 @@ export interface EventOut {
   input_hash: string;
   created_at: string;
   news: NewsOut;
+  world?: WorldEventInfo;
 }
 
 export interface EntityInput {
@@ -140,6 +143,7 @@ export interface ImpactGraph {
   is_demo: boolean;
   prompt_version: string;
   can_build: boolean;
+  world?: WorldEventInfo;
   changes: { id: string; description: string; kind: KnowledgeKind; evidence_ids: string[] }[];
   entities: (EntityInput & { id: string })[];
   evidence: (EvidenceOut & { id: string; position: number })[];
@@ -154,6 +158,7 @@ export interface ImpactGraph {
     uncertainties: string[];
     origin: "structured" | "shared_evidence" | "unlinked";
     analysis_version: string;
+  world?: WorldRelationInfo;
     created_at: string;
   })[];
 }

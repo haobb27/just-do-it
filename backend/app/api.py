@@ -39,6 +39,7 @@ from app.services.scenarios import (
     update_scenario,
     visible_scenarios,
 )
+from app.world_schemas import DOMAINS, PILOT_DOMAINS, Domain
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(forecast_router)
@@ -81,6 +82,7 @@ def event_out(event: Event) -> EventOut:
         input_hash=event.input_hash,
         created_at=event.created_at,
         news=news_out(event.news),
+        world=event.world,
     )
 
 
@@ -99,10 +101,10 @@ def find_event(db: Session, event_id: UUID) -> Event:
     event = db.scalar(
         select(Event)
         .options(joinedload(Event.news).joinedload(NewsItem.source))
-        .where(Event.id == event_id, Event.domain == "ai")
+        .where(Event.id == event_id, Event.domain.in_(DOMAINS))
     )
     if not event:
-        raise AppError("EVENT_NOT_FOUND", "没有找到这个 AI 事件。", 404)
+        raise AppError("EVENT_NOT_FOUND", "没有找到这个事件。", 404)
     return event
 
 
@@ -113,7 +115,7 @@ def status():
         phase="V1 · 事件分析与可验证预测",
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
-        domains=["ai"],
+        domains=list(DOMAINS),
         llm={
             "configured": settings.llm_configured,
             "zero_call_limit": settings.llm_max_calls == 0,
@@ -180,6 +182,16 @@ def analyze(news_id: UUID, request: Request, db: DB):
     )
     db.expire(event.news, ["event"])
     return event_out(event)
+
+
+@router.get("/world/events", response_model=list[EventOut])
+def list_world_events(db: DB, domain: Domain | None = None, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+    query = select(Event).options(joinedload(Event.news).joinedload(NewsItem.source)).where(Event.domain.in_(PILOT_DOMAINS))
+    if domain is not None:
+        query = query.where(Event.world["domains"].contains([domain]))
+    return [event_out(event) for event in db.scalars(
+        query.order_by(Event.world["published_on"].as_string().desc(), Event.id).limit(limit).offset(offset)
+    )]
 
 
 @router.get("/events/{event_id}", response_model=EventOut)
@@ -261,7 +273,7 @@ def analysis_detail(event_id: UUID, db: DB):
             for item in event.evidence
         ],
         limitations=[
-            "仅分析标题与有限摘要，未抓取或核实原文全文。",
+            "人工录入的官方原文摘录已定位，关系是有边界的推断。" if event.world else "仅分析标题与有限摘要，未抓取或核实原文全文。",
             "官方声明不等于独立核实的事实；引用匹配仅验证出处，不验证主张真伪。",
             "潜在影响不是预测结果，不构成投资建议。",
         ],

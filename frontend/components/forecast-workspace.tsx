@@ -60,7 +60,9 @@ export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: {
 function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
   graph: ImpactGraph; sources: SourceOut[]; scenario: Scenario | null; datasets: Dataset[]; onCreate: (forecast: Forecast) => void;
 }) {
-  const matchingSources = sources.filter((item) => item.source_kind === (graph.is_demo ? "demo" : "official"));
+  const matchingSources = sources.filter((item) => graph.world
+    ? item.id === graph.world.source_id
+    : item.adapter_type !== "curated_official" && item.source_kind === (graph.is_demo ? "demo" : "official"));
   const [source, setSource] = useState(matchingSources[0]?.id ?? "");
   const [impact, setImpact] = useState(graph.impacts[0]?.id ?? "");
   const [dataset, setDataset] = useState("");
@@ -91,7 +93,7 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
       <label className="select-field">达标阈值（大于或等于）<input required type="number" step="0.0001" value={rule.threshold} onChange={(e) => setRule({ ...rule, threshold: e.target.value })} /></label>
       <label className="select-field">观察天数<input required type="number" min="1" max="366" value={rule.window_days} onChange={(e) => setRule({ ...rule, window_days: Number(e.target.value) })} /></label>
       <p className="small muted">观察从下一个 UTC 自然日开始。历史数据集须与来源、指标、单位、阈值和观察天数一致。</p>
-      {!scenario && <label className="select-field">历史参考数据集<select value={dataset} onChange={(e) => {
+      {!scenario && !graph.world && <label className="select-field">历史参考数据集<select value={dataset} onChange={(e) => {
         const picked = datasets.find((item) => item.id === e.target.value);
         setDataset(e.target.value);
         if (picked) setRule(picked.rule);

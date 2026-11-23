@@ -161,6 +161,7 @@ def read_impact_graph(db: Session, event: Event) -> ImpactGraphOut:
 
     return ImpactGraphOut(
         event_id=event.id, event_title=event.title, is_demo=event.is_demo, prompt_version=event.prompt_version,
+        world=event.world,
         can_build=not rows and db.scalar(select(ImpactRelation.id).where(ImpactRelation.event_id == event.id).limit(1)) is not None,
         changes=[{"id": item.id, "description": item.description, "kind": item.kind,
                   "evidence_ids": cited_ids(item.evidence_indices)} for item in changes],
@@ -175,6 +176,7 @@ def read_impact_graph(db: Session, event: Event) -> ImpactGraphOut:
                   "description": impact.description, "reasoning": detail.reasoning, "direction": impact.direction,
                   "kind": impact.kind, "evidence_ids": cited_ids(impact.evidence_indices),
                   "uncertainties": detail.uncertainties, "origin": detail.origin,
-                  "analysis_version": detail.analysis_version, "created_at": detail.created_at}
+                  "analysis_version": detail.analysis_version, "created_at": detail.created_at,
+                  "world": {**detail.world, "related_event_id": impact.target_event_id} if detail.world else None}
                  for impact, detail in (by_id[item] for item in order)],
     )
