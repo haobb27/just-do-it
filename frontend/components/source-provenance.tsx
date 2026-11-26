@@ -103,8 +103,8 @@ function FetchHistory({ sourceId }: { sourceId: string }) {
   </div>;
 }
 
-export function NewsProvenance({ newsId }: { newsId: string }) {
-  return <Expand label="来源与内容版本"><MaterialHistory newsId={newsId} /></Expand>;
+export function NewsProvenance({ newsId, onCapture }: { newsId: string; onCapture?: () => void }) {
+  return <Expand label="来源与内容版本"><MaterialHistory newsId={newsId} onCapture={onCapture} /></Expand>;
 }
 
 function MaterialDetails({ item }: { item: Material }) {
@@ -126,7 +126,7 @@ function MaterialDetails({ item }: { item: Material }) {
   </div>;
 }
 
-function MaterialHistory({ newsId }: { newsId: string }) {
+function MaterialHistory({ newsId, onCapture }: { newsId: string; onCapture?: () => void }) {
   const [offset, setOffset] = useState(0);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -139,6 +139,7 @@ function MaterialHistory({ newsId }: { newsId: string }) {
       await request(`${path}/capture`, { method: "POST" });
       setOffset(0);
       history.reload();
+      onCapture?.();
     } catch (failure) {
       setError(failure);
     } finally {

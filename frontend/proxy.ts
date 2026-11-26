@@ -129,7 +129,7 @@ export async function proxy(request: NextRequest) {
       || request.headers.has("forwarded") || request.headers.has("cf-connecting-ip")) {
       return reject(400, "HOST_FORBIDDEN", "Local development requires a loopback address.");
     }
-    return allowOrigin(request, LOCAL_ORIGINS);
+    return allowOrigin(request, [...LOCAL_ORIGINS, `http://${request.headers.get("host")}`]);
   }
 
   const access = await readAccessConfig();

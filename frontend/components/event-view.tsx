@@ -88,11 +88,17 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
   }, [response.event_id]);
   return <>
     {response.is_demo && <p className="notice notice-demo">以下分析为自编演示结构，非模型输出。</p>}
-    <div className="notice"><strong>先区分表述，再核对证据</strong><p>本阶段只有单条资讯摘要，不具备独立核实条件，因此不会自动标为事实。官方声明仍未经独立核验。以下仅分析现有材料，不提供预测。</p></div>
+    <div className="notice"><strong>先区分表述，再核对证据</strong><p>当前分析依据单一来源的资料，不具备独立核实条件，因此不会自动标为事实。官方声明仍未经独立核验。以下仅分析现有材料，不提供预测。</p></div>
     <KindLegend />
     <div className="workspace-grid">
       <div className="event-main page-stack">
         <section className="card"><div className="section-heading"><h2>事件概要</h2><KindBadge kind={analysis.summary_kind} /></div><p className="body-copy">{zh(analysis.summary)}</p></section>
+        {([["事件背景", analysis.background], ["潜在跨领域影响", analysis.cross_domain]] as const).map(([title, claims]) =>
+          !!claims?.length && <section className="card" key={title}><h2>{title}</h2>{claims.map((claim, i) =>
+            <div key={i}><ClaimContent claim={claim} evidenceCount={analysis.evidence.length} /></div>)}</section>)}
+        {!analysis.cross_domain?.length && <section className="card"><h2>潜在跨领域影响</h2><p>此次分析没有提出有引文支持的跨领域影响。</p></section>}
+        {!!analysis.verification_questions?.length && <section className="card"><h2>有待验证的问题</h2><ul>
+          {analysis.verification_questions.map((question, i) => <li key={i}>{zh(question)}</li>)}</ul></section>}
         <section className="card"><h2>涉及实体</h2>{analysis.entities.length ? <ul className="entity-list">{analysis.entities.map((entity, index) => <li key={`${entity.name}-${index}`}><strong>{zh(entity.name)}</strong><span className="small muted">{entityLabels[entity.entity_type]}</span></li>)}</ul> : <p className="empty-copy">分析未列出实体。</p>}</section>
         <section className="card"><h2>发生了哪些变化</h2><ol className="claim-list">{analysis.changes.map((claim, index) => <li key={index}><ClaimContent claim={claim} evidenceCount={analysis.evidence.length} /></li>)}</ol></section>
         <section className="card"><h2>材料中的影响关系</h2><p className="small muted">影响方向为本次分析的归类，不表示未来结果。</p>{analysis.impacts.length ? <ul className="claim-list">{analysis.impacts.map((impact, index) => <li key={index}><div className="section-heading"><h3>{zh(impact.target)}</h3><span className="small muted">方向：{directionLabels[impact.direction]}</span></div><ClaimContent claim={impact} evidenceCount={analysis.evidence.length} /></li>)}</ul> : <p className="empty-copy">当前材料未提供足够的影响关系。</p>}</section>

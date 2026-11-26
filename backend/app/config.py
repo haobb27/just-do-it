@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "postgresql+psycopg://futurelens:futurelens@127.0.0.1:5432/futurelens"
-    llm_provider: Literal["disabled", "openai-compatible", "qoder-sdk"] = "disabled"
+    llm_provider: Literal["disabled", "openai-compatible", "qoder-sdk", "local-llama"] = "disabled"
     qoder_access_token: SecretStr = SecretStr("")
     llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=60, ge=1, le=180)
     llm_max_tokens: int = Field(default=4000, ge=500, le=16000)
     llm_max_calls: int = Field(default=0, ge=0, le=1_000_000)
+    local_translation_dir: Path | None = None
     feed_timeout_seconds: float = Field(default=20, ge=1, le=60)
     feed_max_bytes: int = Field(default=4_000_000, ge=1000, le=10_000_000)
     feed_max_items: int = Field(default=30, ge=1, le=100)
@@ -49,6 +50,11 @@ class Settings(BaseSettings):
 
     @property
     def llm_configured(self) -> bool:
+        if self.llm_provider == "local-llama":
+            from urllib.parse import urlsplit
+            url = urlsplit(self.llm_base_url)
+            return bool(self.llm_model and url.scheme == "http" and url.hostname == "127.0.0.1"
+                        and not (url.username or url.password or url.query or url.fragment))
         if self.llm_provider == "qoder-sdk":
             return bool(self.qoder_access_token.get_secret_value() and self.llm_model)
         return self.llm_provider == "openai-compatible" and bool(

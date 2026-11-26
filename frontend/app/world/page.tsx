@@ -26,14 +26,14 @@ const domains = Object.entries(domainNames).filter(([key]) => key !== "technolog
 function EventCard({ event }: { event: WorkbenchItem }) {
   const news = newsDisplay(event.news);
   const date = event.world?.occurred_on ?? event.world?.published_on ?? event.news.published_at?.slice(0, 10);
-  return <article className="card break-anywhere">
+  return <article className="card break-anywhere reader-card">
     <div className="item-meta">
       <span>{date ?? "日期未知"}</span>
       {(event.world?.domains ?? [event.domain]).map((domain) => <span key={domain}>{domainName(domain)}</span>)}
       {event.is_demo && <span className="demo-label">测试数据</span>}
       {event.world?.importance && <span>重要程度 {event.world.importance}/5</span>}
     </div>
-    <h2><Link href={`/events/${event.id}`}>{news.title}</Link></h2>
+    <h2><Link className="reader-card-title" href={`/news/${event.news.id}`}>{news.title}</Link></h2>
     {news.title !== event.news.title && <p className="small muted" lang={event.news.translation?.source_language}>{event.news.title}</p>}
     <p>{news.summary || words.emptySummary}</p>
     {!!event.subjects.length && <p className="small">主体 · {event.subjects.join("、")}</p>}
@@ -44,7 +44,7 @@ function EventCard({ event }: { event: WorkbenchItem }) {
       <span>{event.review_statuses.map((status) => reviewNames[status]).join("、") || "暂无审核记录"}</span>
       {news.label && <span>{news.label}</span>}
     </div>
-    <OriginalLink url={event.news.url}>{words.original}</OriginalLink>
+    <div className="actions"><Link href={`/news/${event.news.id}`}>阅读详情</Link><Link href={`/events/${event.id}`}>查看事件分析</Link><OriginalLink url={event.news.url}>{words.original}</OriginalLink></div>
   </article>;
 }
 

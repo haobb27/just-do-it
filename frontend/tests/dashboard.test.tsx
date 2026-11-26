@@ -42,7 +42,7 @@ describe("news workbench", () => {
   it("analyzes an unanalyzed article and navigates to its returned event", async () => {
     render(<NewsDashboard />);
     fireEvent.click(await screen.findByRole("button", { name: "分析这条资讯" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/events/${event.id}`));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/events/${event.id}/analysis`));
     expect(api.analyze).toHaveBeenCalledWith(newsItem.id, expect.any(AbortSignal));
   });
   it("prevents duplicate model calls and cancels navigation after unmount", async () => {
@@ -139,7 +139,7 @@ describe("news workbench", () => {
     expect(within(alert).getByText(/request-503/)).toBeInTheDocument();
     expect(api.demo).not.toHaveBeenCalled();
     fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/events/${event.id}`));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/events/${event.id}/analysis`));
   });
   it("shows network errors with retry and never silently falls back to demos", async () => {
     vi.mocked(api.news).mockRejectedValueOnce(new ApiError("NETWORK_ERROR", "网络不可用"));

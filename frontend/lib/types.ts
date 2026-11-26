@@ -30,6 +30,7 @@ export interface SourceOut {
 }
 
 export interface NewsOut {
+  analysis_state?: string;
   translation?: {
     status: "translated" | "pending" | "failed" | "original_zh" | "unsupported";
     source_language: string;
@@ -126,6 +127,9 @@ export interface ImpactInput extends Claim {
 export interface AnalysisOutput {
   summary: string;
   summary_kind: KnowledgeKind;
+  background?: Claim[];
+  cross_domain?: Claim[];
+  verification_questions?: string[];
   entities: EntityInput[];
   changes: Claim[];
   evidence: EvidenceInput[];

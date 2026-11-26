@@ -371,7 +371,9 @@ def test_llm_http_errors_do_not_expose_provider_body_or_key(llm_settings, articl
     ) as client:
         with pytest.raises(AppError) as error:
             OpenAICompatibleAdapter(llm_settings, client).analyze(article_data)
-    assert (error.value.code, error.value.status_code) == ("LLM_HTTP_ERROR", 502)
+    expected = {401: ("LLM_AUTH_FAILED", 502), 403: ("LLM_AUTH_FAILED", 502),
+                429: ("LLM_RATE_LIMITED", 429), 500: ("LLM_HTTP_ERROR", 502)}
+    assert (error.value.code, error.value.status_code) == expected[status]
     assert str(status) in error.value.message
     assert secret not in str(error.value)
     assert secret not in caplog.text

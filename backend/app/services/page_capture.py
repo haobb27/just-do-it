@@ -8,7 +8,7 @@ from app.adapters.sources import source_datetime
 from app.provenance_schemas import Material
 
 MAX_PAGE_BYTES = 1_500_000
-MAX_EXCERPT_CHARS = 12_000
+MAX_EXCERPT_CHARS = 1_000
 PAGES = {
     "openai.com": ("/index/",),
     "www.openai.com": ("/index/",),
@@ -51,7 +51,12 @@ def page_metadata(data: bytes, snapshot: Material, url: str, code: int) -> Mater
     for element in soup(["script", "style", "noscript", "iframe", "nav", "footer", "form"]):
         element.decompose()
     region = soup.select_one("main article, main, article")
-    body = _text(region, MAX_EXCERPT_CHARS)
+    paragraphs = region.select(".govspeak p, .gem-c-govspeak p") if region else []
+    if not paragraphs and region:
+        paragraphs = region.select("p")
+    body = "\n".join(_text(p, MAX_EXCERPT_CHARS) for p in paragraphs)[:MAX_EXCERPT_CHARS]
+    if not body:
+        body = _text(region, MAX_EXCERPT_CHARS)
     published = soup.select_one('meta[property="article:published_time"], meta[itemprop="datePublished"]')
     updated = soup.select_one('meta[property="article:modified_time"], meta[itemprop="dateModified"]')
     heading = _text(soup.select_one("h1"), 2000) or _text(soup.title, 2000)

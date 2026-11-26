@@ -32,7 +32,7 @@ def evidence_url_map(event: Event) -> dict:
     return {
         item.position: item for item in event.evidence
         if item.news_item_id == event.news_item_id and item.url == snapshot.get("url") and item.quote
-        and any(item.quote in snapshot.get(field, "") for field in ("title", "summary"))
+        and any(item.quote in snapshot.get(field, "") for field in ("title", "summary", "page_excerpt"))
     }
 
 

@@ -1,0 +1,132 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { api, ApiError, request } from "@/lib/api";
+import { formatTime } from "@/lib/format";
+import { newsDisplay } from "@/lib/i18n";
+import type { NewsOut } from "@/lib/types";
+import { useResource } from "@/lib/use-resource";
+import { domainName } from "@/lib/world";
+import { NewsProvenance } from "./source-provenance";
+import { ErrorNotice, Loading, OriginalLink } from "./ui";
+
+interface Reading {
+  entities: string[]; editorial: { description: string }[]; translation_enabled: boolean;
+  news: NewsOut; state: "new" | "completed" | "running" | "insufficient" | "failed";
+  configured: boolean; limit_reached: boolean; can_analyze: boolean; provider: string; model: string;
+  validation_failure?: string | null; error_code: string | null; failure_stage: string | null;
+  excerpts: { original: string; zh: string | null }[]; page_version: number | null; page_observed_at: string | null;
+}
+
+function failureLabel(code: string | null) {
+  if (code === "LLM_QUOTA_EXHAUSTED") return "模型额度不足";
+  if (code === "INSUFFICIENT_MATERIAL") return "资料不足";
+  if (code === "ANALYSIS_IN_PROGRESS") return "正在分析";
+  if (code === "LLM_AUTH_FAILED" || code === "LLM_NOT_CONFIGURED" || code === "LLM_NETWORK_ERROR") return "模型服务未连接";
+  if (code?.startsWith("ANALYSIS_UN") || code === "ANALYSIS_FALSE_OFFICIAL" || code === "ANALYSIS_CONFIRMED_IMPACT"
+      || code?.startsWith("IMPACT_")) return "证据校验失败";
+  return "分析失败";
+}
+
+export default function NewsReader({ id }: { id: string }) {
+  const router = useRouter();
+  const path = `/news/${encodeURIComponent(id)}/reading`;
+  const reading = useResource(path, (signal) => request<Reading>(path, { signal }));
+  const busy = useRef(false);
+  const [translating, setTranslating] = useState(false);
+  const [translationError, setTranslationError] = useState<unknown>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  if (reading.loading) return <Loading text="读取资讯简报…" />;
+  if (!reading.data) return <ErrorNotice error={reading.error} retry={reading.reload} />;
+  const data = reading.data;
+  const news = data.news;
+  const display = newsDisplay(news);
+  const event = news.event_id && `/events/${news.event_id}`;
+  const errorCode = error instanceof ApiError ? error.code : data.error_code;
+  const label = pending || data.state === "running" ? "正在分析" : event ? "分析完成"
+    : data.state === "insufficient" ? "资料不足" : errorCode || data.state === "failed" ? (data.validation_failure?.includes("evidence") ? "证据校验失败" : failureLabel(errorCode))
+    : !data.configured ? "模型服务未连接" : "尚未分析";
+  async function translate() {
+    setTranslating(true);
+    setTranslationError(null);
+    try {
+      const result = await request<Reading>(path + "/translate", { method: "POST" });
+      if (result.news.translation?.status === "failed" || result.excerpts.some((x) => !x.zh && /[A-Za-z]/.test(x.original))) {
+        setTranslationError(new ApiError("TRANSLATION_INCOMPLETE", "部分原文的译文未通过本地质量检查，已保留原文。"));
+      }
+      reading.reload();
+    } catch (failure) { setTranslationError(failure); }
+    finally { setTranslating(false); }
+  }
+  async function analyze() {
+    if (busy.current || !data.can_analyze) return;
+    busy.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await api.analyze(id);
+      router.push(`/events/${encodeURIComponent(result.id)}/analysis`);
+    } catch (failure) {
+      setError(failure);
+      reading.reload();
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+  return <main className="page-stack reader break-anywhere">
+    <nav className="breadcrumb"><Link href="/">资讯仪表盘</Link><span>/</span><Link href="/world">世界事件</Link></nav>
+    <header className="event-heading">
+      <div className="item-meta"><span>{domainName(news.domain)}</span><span>{news.source_name}</span><time>{formatTime(news.published_at)}</time></div>
+      <h1>{display.title}</h1>{display.title !== news.title && <p lang="en" className="muted">{news.title}</p>}
+      <p className="small muted">{news.is_demo ? "自编演示" : display.label}</p>
+    </header>
+    <section className="card"><h2>核心简报</h2><p className="body-copy">{display.summary || "目前仅有标题，等待补充原始资料。"}</p>
+      {data.excerpts.length > 0 && <><h3>发布方网页摘录</h3>
+        {data.excerpts.map((item) => <div key={item.original}><p>{item.zh || item.original}</p>
+          {item.zh && <details><summary>核对这段英文原文</summary><blockquote lang="en">{item.original}</blockquote></details>}</div>)}
+        <p className="small muted">未命中译文缓存的摘录保留原文。网页版本 {data.page_version} · 观察于 {formatTime(data.page_observed_at)} · 中文摘录使用本地译文</p></>}
+      {data.translation_enabled && (news.translation?.status === "pending" || news.translation?.status === "failed" ||
+        data.excerpts.some((item) => !item.zh && /[A-Za-z]/.test(item.original))) &&
+        <button className="button" disabled={translating} onClick={() => void translate()}>{translating ? "正在本机翻译…" : "生成本地中文译文"}</button>}
+      {!!translationError && <ErrorNotice error={translationError} />}
+      {!data.excerpts.length && <p className="small muted">当前可读内容来自来源标题和摘要。可在下方核对原始资料或补充许可范围内的网页摘录。</p>}
+    </section>
+    <section className="card"><h2>关键事实与出处</h2><dl className="metadata">
+      {data.entities.length > 0 && <div><dt>分析提及的主体</dt><dd>{data.entities.join("、")}</dd></div>}
+      <div><dt>发布渠道</dt><dd>{news.source_name}</dd></div>
+      <div><dt>来源记录的发布时间</dt><dd>{formatTime(news.published_at)}</dd></div>
+      <div><dt>系统抓取时间</dt><dd>{formatTime(news.fetched_at)}</dd></div>
+      {news.source_updated_at && <div><dt>发布方更新时间</dt><dd>{formatTime(news.source_updated_at)}</dd></div>}
+    </dl>
+      {(() => {
+        const statements = [display.summary, ...data.excerpts.map((x) => x.zh || x.original)]
+          .flatMap((s) => s?.match(/[^。！？!?]+[。！？!?]|[^。！？!?]+$/g) ?? []);
+        const numbers = [...new Set(statements.filter((s) => /[0-9£€$%％万亿]/.test(s)))];
+        return numbers.length > 0 && <><h3>资料中的数字与时间</h3><ul>{numbers.slice(0, 4).map((s) => <li key={s}>{s}</li>)}</ul></>;
+      })()}
+      <details><summary>核对原始标题与摘要</summary><blockquote>{news.title}</blockquote><p>{news.summary || "未提供摘要"}</p></details>
+      <div className="actions">{news.official_url && <OriginalLink url={news.official_url}>查看官方公告</OriginalLink>}
+        <OriginalLink url={news.url}>查看来源原文</OriginalLink></div>
+      <NewsProvenance newsId={id} onCapture={reading.reload} />
+    </section>
+    {!!data.editorial.length && <section className="card"><h2>为什么值得关注</h2><p className="small muted">已保存分析中的推断，仍待验证</p>
+      <ul>{data.editorial.map((entry, i) => <li key={i}>{entry.description}</li>)}</ul></section>}
+    <section className="card" aria-live="polite"><h2>AI 分析</h2><strong>{label}</strong>
+      {event ? <div className="actions"><Link className="button button-primary" href={event + "/analysis"}>查看已保存的分析</Link>
+        <Link className="button" href={event + "#impacts-heading"}>影响关系</Link><Link className="button" href={event + "/scenarios"}>假设推演</Link>
+        <Link className="button" href={event + "/forecasts"}>预测命题</Link></div> : <>
+        <p>{news.is_demo ? "演示资讯仅供阅读。" : !data.configured ? "请先连接已获授权的运行时模型。"
+          : data.limit_reached ? "已达到本地累计调用上限，请核对调用审计。" : data.state === "insufficient" ? "可先补充官方网页摘录。"
+          : `运行时模型 · ${data.model}。分析会核对引用，并区分发布方声明、推断和假设。`}</p>
+        {!!error && <ErrorNotice error={error} />}
+        {data.error_code && <p className="small muted">最近失败记录 · {data.error_code} · {data.failure_stage}</p>}
+        <div className="actions"><button className="button button-primary" onClick={() => void analyze()} disabled={pending || !data.can_analyze}>开始 AI 分析</button>
+        <button className="button" disabled={pending} onClick={reading.reload}>刷新分析状态</button></div>
+      </>}
+    </section>
+  </main>;
+}

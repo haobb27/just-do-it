@@ -59,7 +59,7 @@ class Profile:
 
 
 def profile(db: Session, event: Event, impacts: list[ImpactRelation]) -> Profile:
-    original = "\n".join(event.input_snapshot.get(field, "") for field in ("title", "summary"))
+    original = "\n".join(event.input_snapshot.get(field, "") for field in ("title", "summary", "page_excerpt"))
     content = "\n".join([original, *((event.world or {}).get("keywords", []))])
     return Profile(
         event, evidence_url_map(event), {item.id: item for item in event.entities},

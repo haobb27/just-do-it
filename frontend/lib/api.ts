@@ -29,7 +29,7 @@ function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
 }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const deadline = AbortSignal.timeout(120_000);
+  const deadline = AbortSignal.timeout(185_000);
   const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
   try {
     const response = await fetch(`${API_ROOT}${path}`, {

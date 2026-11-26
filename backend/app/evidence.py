@@ -28,6 +28,9 @@ class ModelEvidenceReference(StrictModel):
 class ModelAnalysisOutput(StrictModel):
     summary: Text
     summary_kind: KnowledgeKind
+    background: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list)
+    cross_domain: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list)
+    verification_questions: Annotated[list[Text], Field(max_length=8)] = Field(default_factory=list)
     entities: Annotated[list[EntityInput], Field(max_length=30)]
     changes: Annotated[list[Claim], Field(min_length=1, max_length=30)]
     evidence: Annotated[list[ModelEvidenceReference], Field(min_length=1, max_length=20)]
@@ -64,7 +67,9 @@ def evidence_candidates(source: dict) -> list[dict]:
     if str(url) != source["url"]:
         raise validation_failure(source, "source.url", "source_url_not_round_trippable", "exact_source_url")
     candidates = []
-    for field in ("title", "summary"):
+    for field in ("title", "summary", "page_excerpt"):
+        if field not in source:
+            continue
         text = source[field]
         start = 0
         while start < len(text):
@@ -80,7 +85,7 @@ def evidence_candidates(source: dict) -> list[dict]:
                 quote = text[left:right]
                 identity = ["evidence-v1", source.get("news_item_id"), source.get("source_id"), field, left, right, quote, source["url"]]
                 evidence_id = "ev-" + hashlib.sha256(json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-                candidates.append({"evidence_id": evidence_id, "text": quote, "url": source["url"], "field": field, "start": left, "end": right, "is_fragment": len(text) > 500})
+                candidates.append({"evidence_id": evidence_id, "text": quote, "url": source["url"], "field": field, "start": left, "end": right, "is_fragment": len(text) > 500 or field == "page_excerpt"})
             start = stop
     if not candidates:
         raise validation_failure(source, "source", "missing_evidence", "nonempty_source_excerpt")
@@ -120,7 +125,7 @@ def validate_official_support(output: AnalysisOutput, source: dict, candidates: 
     }
     if output.summary_kind == KnowledgeKind.OFFICIAL_STATEMENT and output.summary not in official_quotes.values():
         raise validation_failure(source, "summary", "unsupported_official_statement", "exact_official_evidence_required")
-    for index, claim in enumerate(output.changes):
+    for index, claim in enumerate([*output.changes, *output.background]):
         if claim.kind == KnowledgeKind.OFFICIAL_STATEMENT and not any(
             claim.description == official_quotes.get(ref) for ref in claim.evidence_indices
         ):
@@ -145,7 +150,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
             "kind": "official_statement" if source["source_kind"] == "official" and not candidate["is_fragment"] else "inference",
         })
     kinds = [("summary_kind", model.summary_kind)]
-    for collection in ("changes", "impacts"):
+    for collection in ("changes", "impacts", "background", "cross_domain"):
         for index, claim in enumerate(getattr(model, collection)):
             path = f"{collection}[{index}]"
             kinds.append((path + ".kind", claim.kind))
@@ -159,7 +164,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
             raise validation_failure(source, path, "unverified_fact", "single_source_not_verified", code="ANALYSIS_UNVERIFIED_FACT")
         if kind == KnowledgeKind.OFFICIAL_STATEMENT and source["source_kind"] != "official":
             raise validation_failure(source, path, "nonofficial_source", "official_source_required", code="ANALYSIS_FALSE_OFFICIAL")
-        if path.startswith("impacts[") and kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
+        if path.startswith(("impacts[", "cross_domain[")) and kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
             raise validation_failure(source, path, "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
     payload = model.model_dump(mode="json")
     payload["evidence"] = evidence

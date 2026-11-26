@@ -7,6 +7,7 @@ from typing import Literal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.adapters.llm import PROMPT_VERSION, ModelAdapter
@@ -18,6 +19,7 @@ from app.schemas import AnalysisOutput, KnowledgeKind
 from app.services.event_candidates import discover_candidates
 from app.services.impacts import save_impact_graph
 from app.services.provenance import identity_kind, material_from_item
+from app.services.reading import has_material, page_passage
 from app.world_schemas import WorldEventInfo
 
 
@@ -40,7 +42,7 @@ def source_snapshot(news: NewsItem) -> dict:
 
 def validate_grounding(output: AnalysisOutput, source: dict) -> None:
     kinds = [("summary_kind", output.summary_kind)]
-    for collection in ("evidence", "changes", "impacts"):
+    for collection in ("evidence", "changes", "impacts", "background", "cross_domain"):
         kinds.extend((f"{collection}[{index}].kind", entry.kind) for index, entry in enumerate(getattr(output, collection)))
     for path, kind in kinds:
         if kind == KnowledgeKind.FACT:
@@ -53,9 +55,9 @@ def validate_grounding(output: AnalysisOutput, source: dict) -> None:
         evidence_id = next((item["evidence_id"] for item in candidates if item["text"] == evidence.quote), None)
         if str(evidence.url) != source["url"]:
             raise validation_failure(source, f"evidence[{index}].url", "url_mismatch", "exact_source_url", evidence_id=evidence_id)
-        if not any(evidence.quote in source[field] for field in ("title", "summary")):
+        if not any(evidence.quote in source.get(field, "") for field in ("title", "summary", "page_excerpt")):
             raise validation_failure(source, f"evidence[{index}].quote", "quote_not_found", "exact_title_or_summary_substring", evidence_id=evidence_id)
-    for index, impact in enumerate(output.impacts):
+    for index, impact in enumerate([*output.impacts, *output.cross_domain]):
         if impact.kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
             raise validation_failure(source, f"impacts[{index}].kind", "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
     validate_official_support(output, source, candidates)
@@ -71,8 +73,9 @@ def persist_event(
     demo: bool = False,
     generation_method: Literal["curated_official"] | None = None,
     world: WorldEventInfo | None = None,
+    snapshot: dict | None = None,
 ) -> Event:
-    snapshot = source_snapshot(news)
+    snapshot = snapshot if snapshot is not None else source_snapshot(news)
     validate_grounding(output, snapshot)
     event = Event(
         news_item_id=news.id,
@@ -197,7 +200,8 @@ def audited_model_call(
         db.rollback()
         if not adapter.telemetry.diagnostic.get("exceptions") or getattr(exc, "validation_diagnostic", None) is not None:
             adapter.telemetry.capture_error(exc)
-        error_code = exc.code if isinstance(exc, AppError) else "ANALYSIS_INTERNAL_ERROR"
+        error_code = (exc.code if isinstance(exc, AppError) else "ANALYSIS_SAVE_FAILED"
+                      if isinstance(exc, SQLAlchemyError) else "ANALYSIS_INTERNAL_ERROR")
         try:
             call = db.get(ModelCall, call_id)
             finish_call(call, adapter, started, "failed", error_code)
@@ -210,6 +214,8 @@ def audited_model_call(
                 "stage": adapter.telemetry.stage, "usage": adapter.telemetry.usage,
                 "diagnostic": adapter.telemetry.diagnostic,
             }))
+        if error_code == "ANALYSIS_SAVE_FAILED":
+            raise AppError(error_code, "分析结果保存失败，请先刷新核对数据库状态。", 503) from exc
         raise
     log_call(call)
 
@@ -227,10 +233,13 @@ def analyze_news(
     existing = db.scalar(select(Event).where(Event.news_item_id == news.id))
     if existing:
         return existing
+    snapshot = {**source_snapshot(news), **page_passage(db, news)}
+    if not has_material(news.summary, snapshot.get("page_excerpt", "")):
+        raise AppError("INSUFFICIENT_MATERIAL", "资料不足，请先补充发布方摘要或采集可用的官方网页摘录。", 422)
     with audited_model_call(db, news, adapter, settings, request_id=request_id):
-        output = adapter.analyze(source_snapshot(news))
+        output = adapter.analyze(snapshot)
         adapter.telemetry.stage = "grounding_and_persistence"
-        event = persist_event(db, news, output, provider=settings.llm_provider, model_name=settings.llm_model)
+        event = persist_event(db, news, output, provider=settings.llm_provider, model_name=settings.llm_model, snapshot=snapshot)
     db.refresh(event)
     return event
 

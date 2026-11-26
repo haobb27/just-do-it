@@ -38,7 +38,9 @@ def verify_access(request: Request, settings: Settings) -> None:
             raise AppError("HOST_FORBIDDEN", "本机开发模式只接受回环地址访问。", 400)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("origin")
-            if origin is not None and origin not in {"http://localhost:3000", "http://127.0.0.1:3000"}:
+            if origin is not None and origin not in {"http://localhost:3000", "http://127.0.0.1:3000"} and not (
+                origin in settings.allowed_origins and re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}", origin)
+            ):
                 raise AppError("ORIGIN_FORBIDDEN", "不允许该网页来源发起写入请求。", 403)
         return
     if not match or match[1].lower() not in settings.demo_allowed_hosts:

@@ -455,7 +455,7 @@ def test_model_analysis_persists_graph_and_repeat_does_not_call_model(
         ("invalid", 502, "LLM_INVALID_OUTPUT"),
         ("truncated", 502, "LLM_INCOMPLETE"),
         ("timeout", 504, "LLM_TIMEOUT"),
-        ("unauthorized", 502, "LLM_HTTP_ERROR"),
+        ("unauthorized", 502, "LLM_AUTH_FAILED"),
         ("fact", 502, "ANALYSIS_UNVERIFIED_FACT"),
         ("aggregator", 502, "ANALYSIS_FALSE_OFFICIAL"),
         ("quote", 502, "ANALYSIS_UNGROUNDED_EVIDENCE"),

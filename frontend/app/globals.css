@@ -1,4 +1,11 @@
 @import "tailwindcss";
+.reader { max-width: 860px; margin-inline: auto; }
+.reader .body-copy { line-height: 1.85; }
+.reader .card > * + * { margin-top: .85rem; }
+.reader-card { position: relative; }
+.reader-card-title::after { content: ""; position: absolute; inset: 0; }
+.reader-card .item-footer a, .reader-card .actions a, .reader-card button { position: relative; z-index: 1; }
+
 
 :root {
   --background: #f3f6fa;

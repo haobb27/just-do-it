@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 from app.adapters.local_translation import LocalTranslator, TranslationError
 from app.database import get_engine
 from app.models import Event, ForecastDataset, NewsItem, utcnow
+from app.provenance_models import NewsMaterialVersion
+from app.services.reading import page_passage
 from app.services.translations import Task, cache_rows, dataset_texts, event_texts, language, news_task
 from app.translation_models import TranslationCache
 
@@ -34,6 +36,9 @@ def render(task: Task, translate: Callable[[str], str]) -> dict[str, str]:
 def pending_tasks(db: Session) -> tuple[list[Task], list[Task]]:
     news = [news_task(item) for item in db.scalars(select(NewsItem).order_by(NewsItem.fetched_at.desc(), NewsItem.id))]
     texts = set()
+    for item in db.scalars(select(NewsItem).where(NewsItem.id.in_(select(NewsMaterialVersion.news_id)
+                                 .where(NewsMaterialVersion.capture_kind == "page")))):
+        texts.update(page_passage(db, item).get("page_excerpt", "").splitlines())
     for item in db.scalars(select(Event)):
         texts.update(event_texts(db, item))
     for item in db.scalars(select(ForecastDataset)):

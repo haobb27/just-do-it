@@ -35,7 +35,7 @@ export function feedErrorText(value: string | null): string {
 
 export function providerLabel(value: string): string {
   const labels: Record<string, string> = {
-    "qoder-sdk": "Qoder 模型接口", "openai-compatible": "OpenAI 兼容接口", disabled: "已停用",
+    "local-llama": "本机模型", "qoder-sdk": "Qoder 模型接口", "openai-compatible": "OpenAI 兼容接口", disabled: "已停用",
   };
   return labels[value] ?? value;
 }

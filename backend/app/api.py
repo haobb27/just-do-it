@@ -1,3 +1,4 @@
+import os
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from app.errors import AppError
 from app.event_candidate_schemas import CandidateOut, CandidateReview
 from app.event_link_schemas import EventLinkCreate, EventLinkOut
 from app.forecast_api import router as forecast_router
-from app.models import Event, NewsItem, Scenario, Source, utcnow
+from app.models import Event, ModelCall, NewsItem, Scenario, Source, utcnow
 from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
 from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
 from app.schemas import (
@@ -37,6 +38,8 @@ from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
 from app.services.page_capture import can_capture_url, capture_page
 from app.services.provenance import fetch_history, material_from_item, material_history, observe_material
+from app.services.reading import has_material, page_passage
+from app.services.reading_translation import translate_reading
 from app.services.scenarios import (
     archive_scenario,
     create_scenario,
@@ -108,10 +111,10 @@ def find_news(db: Session, news_id: UUID) -> NewsItem:
     news = db.scalar(
         select(NewsItem)
         .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
-        .where(NewsItem.id == news_id, NewsItem.domain == "ai")
+        .where(NewsItem.id == news_id, NewsItem.domain.in_(DOMAINS))
     )
     if not news:
-        raise AppError("NEWS_NOT_FOUND", "没有找到这条 AI 资讯。", 404)
+        raise AppError("NEWS_NOT_FOUND", "没有找到这条资讯。", 404)
     return news
 
 
@@ -130,7 +133,8 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V1 · 事件分析与可验证预测",
+        phase="V2.4 B+ · 资讯阅读与分析",
+        revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
         domains=list(DOMAINS),
@@ -193,13 +197,84 @@ def news_list(
         .limit(limit)
     ).all()
     translations = news_translations(db, items)
-    return NewsPage(items=[news_out(item, translations[item.id]) for item in items], total=total, limit=limit, offset=offset)
+    latest = {row.news_item_id: row for row in db.scalars(select(ModelCall)
+              .where(ModelCall.news_item_id.in_([item.id for item in items]))
+              .distinct(ModelCall.news_item_id).order_by(ModelCall.news_item_id, ModelCall.started_at.desc()))}
+    result = []
+    for item in items:
+        out = news_out(item, translations[item.id])
+        call = latest.get(item.id)
+        if item.event:
+            out.analysis_state = "分析完成"
+        elif call and call.status == "running":
+            out.analysis_state = "正在分析"
+        elif call:
+            code = call.error_code or ""
+            if code == "LLM_QUOTA_EXHAUSTED":
+                out.analysis_state = "模型额度不足"
+            elif code in {"LLM_NOT_CONFIGURED", "LLM_NETWORK_ERROR", "LLM_AUTH_FAILED"}:
+                out.analysis_state = "模型服务未连接"
+            elif code.startswith(("ANALYSIS_UN", "ANALYSIS_FALSE", "ANALYSIS_CONFIRMED", "IMPACT_")) or (
+                "evidence" in (call.diagnostic.get("validation") or {}).get("failure_type", "")
+            ):
+                out.analysis_state = "证据校验失败"
+            else:
+                out.analysis_state = "分析失败"
+        else:
+            out.analysis_state = "尚未分析"
+        result.append(out)
+    return NewsPage(items=result, total=total, limit=limit, offset=offset)
 
 
 @router.get("/news/{news_id}", response_model=NewsOut)
 def news_detail(news_id: UUID, db: DB):
     news = find_news(db, news_id)
     return news_out(news, news_translations(db, [news])[news.id])
+
+
+@router.get("/news/{news_id}/reading")
+def reading(news_id: UUID, db: DB):
+    news = find_news(db, news_id)
+    passage = page_passage(db, news)
+    excerpts = passage.get("page_excerpt", "").splitlines()
+    translations = text_translations(db, excerpts)
+    latest = db.scalar(select(ModelCall).where(ModelCall.news_item_id == news.id)
+                       .order_by(ModelCall.started_at.desc()).limit(1))
+    settings = get_settings()
+    total = db.scalar(select(func.count()).select_from(ModelCall))
+    material_ok = has_material(news.summary, passage.get("page_excerpt", ""))
+    if news.event:
+        state = "completed"
+    elif latest and latest.status == "running":
+        state = "running"
+    elif not material_ok:
+        state = "insufficient"
+    elif latest and latest.status in ("failed", "interrupted"):
+        state = "failed"
+    else:
+        state = "new"
+    return {
+        "news": news_out(news, news_translations(db, [news])[news.id]),
+        "state": state, "can_analyze": bool(not news.is_demo and not news.event and material_ok
+            and settings.llm_configured and total < settings.llm_max_calls and state != "running"),
+        "provider": settings.llm_provider, "model": settings.llm_model,
+        "configured": settings.llm_configured, "limit_reached": total >= settings.llm_max_calls,
+        "translation_enabled": bool(settings.local_translation_dir),
+        "editorial": (news.event.analysis_json.get("cross_domain") or news.event.analysis_json.get("impacts") or [])[:2]
+            if news.event else [],
+        "entities": [entity.name for entity in news.event.entities] if news.event else [],
+        "error_code": latest.error_code if latest and state == "failed" else None,
+        "validation_failure": (latest.diagnostic.get("validation") or {}).get("failure_type") if latest and state == "failed" else None,
+        "failure_stage": latest.stage if latest and state == "failed" else None,
+        "excerpts": [{"original": value, "zh": translations.translated.get(value)} for value in excerpts],
+        "page_version": passage.get("page_version"), "page_observed_at": passage.get("page_observed_at"),
+    }
+
+
+@router.post("/news/{news_id}/reading/translate")
+def translate_news_reading(news_id: UUID, db: DB):
+    translate_reading(db, find_news(db, news_id), get_settings().local_translation_dir)
+    return reading(news_id, db)
 
 
 def provenance_item(db: Session, news_id: UUID) -> NewsItem:
@@ -400,7 +475,7 @@ def analysis_detail(event_id: UUID, db: DB):
             for item in event.evidence
         ],
         limitations=[
-            "人工录入的官方原文摘录已定位，关系是有边界的推断。" if event.world else "仅分析标题与有限摘要，未抓取或核实原文全文。",
+            "人工录入的官方原文摘录已定位，关系是有边界的推断。" if event.world else ("分析使用了保存的发布方网页摘录。" if event.input_snapshot.get("page_version") else "仅分析标题与有限摘要，未核实原文全文。"),
             "官方声明不等于独立核实的事实；引用匹配仅验证出处，不验证主张真伪。",
             "潜在影响不是预测结果，不构成投资建议。",
         ],

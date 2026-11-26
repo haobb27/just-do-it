@@ -69,6 +69,9 @@ ImpactPaths = Annotated[list[ImpactPath], Field(max_length=30)]
 class AnalysisOutput(StrictModel):
     summary: Text
     summary_kind: KnowledgeKind
+    background: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list, exclude_if=lambda values: not values)
+    cross_domain: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list, exclude_if=lambda values: not values)
+    verification_questions: Annotated[list[Text], Field(max_length=8)] = Field(default_factory=list, exclude_if=lambda values: not values)
     entities: Annotated[list[EntityInput], Field(max_length=30)]
     changes: Annotated[list[Claim], Field(min_length=1, max_length=30)]
     evidence: Annotated[list[EvidenceInput], Field(min_length=1, max_length=20)]
@@ -79,7 +82,7 @@ class AnalysisOutput(StrictModel):
 
     @model_validator(mode="after")
     def references_exist(self):
-        for claim in [*self.changes, *self.impacts]:
+        for claim in [*self.changes, *self.impacts, *self.background, *self.cross_domain]:
             if any(index >= len(self.evidence) for index in claim.evidence_indices):
                 raise ValueError("Evidence index does not exist")
             if (
@@ -122,6 +125,7 @@ class SourceOut(BaseModel):
 
 
 class NewsOut(BaseModel):
+    analysis_state: str | None = Field(default=None, exclude_if=lambda value: value is None)
     translation: NewsTranslationOut | None = Field(default=None, exclude_if=lambda value: value is None)
     id: UUID
     source_id: UUID
@@ -267,6 +271,7 @@ class LLMStatus(BaseModel):
 
 
 class StatusResponse(BaseModel):
+    revision: str | None = Field(default=None, exclude_if=lambda value: value is None)
     phase: str
     domains: list[str]
     llm: LLMStatus
