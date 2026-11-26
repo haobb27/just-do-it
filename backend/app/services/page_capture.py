@@ -51,7 +51,11 @@ def page_metadata(data: bytes, snapshot: Material, url: str, code: int) -> Mater
     for element in soup(["script", "style", "noscript", "iframe", "nav", "footer", "form"]):
         element.decompose()
     region = soup.select_one("main article, main, article")
-    paragraphs = region.select(".govspeak p, .gem-c-govspeak p") if region else []
+    if urlsplit(url).hostname == "github.com":
+        region = soup.select_one("main .markdown-body")
+    paragraphs = region.select(".govspeak p, .govspeak li, .gem-c-govspeak p") if region else []
+    if region and urlsplit(url).hostname == "github.com":
+        paragraphs = region.select("li, p")
     if not paragraphs and region:
         paragraphs = region.select("p")
     body = "\n".join(_text(p, MAX_EXCERPT_CHARS) for p in paragraphs)[:MAX_EXCERPT_CHARS]

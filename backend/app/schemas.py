@@ -69,6 +69,8 @@ ImpactPaths = Annotated[list[ImpactPath], Field(max_length=30)]
 class AnalysisOutput(StrictModel):
     summary: Text
     summary_kind: KnowledgeKind
+    summary_evidence_indices: References = Field(default_factory=list, exclude_if=lambda values: not values)
+    significance: Annotated[list[Claim], Field(max_length=2)] = Field(default_factory=list, exclude_if=lambda values: not values)
     background: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list, exclude_if=lambda values: not values)
     cross_domain: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list, exclude_if=lambda values: not values)
     verification_questions: Annotated[list[Text], Field(max_length=8)] = Field(default_factory=list, exclude_if=lambda values: not values)
@@ -82,7 +84,9 @@ class AnalysisOutput(StrictModel):
 
     @model_validator(mode="after")
     def references_exist(self):
-        for claim in [*self.changes, *self.impacts, *self.background, *self.cross_domain]:
+        if any(index >= len(self.evidence) for index in self.summary_evidence_indices):
+            raise ValueError("Summary evidence index does not exist")
+        for claim in [*self.changes, *self.impacts, *self.background, *self.cross_domain, *self.significance]:
             if any(index >= len(self.evidence) for index in claim.evidence_indices):
                 raise ValueError("Evidence index does not exist")
             if (

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, request } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { newsDisplay } from "@/lib/i18n";
@@ -15,6 +15,7 @@ import { ErrorNotice, Loading, OriginalLink } from "./ui";
 interface Reading {
   entities: string[]; editorial: { description: string }[]; translation_enabled: boolean;
   news: NewsOut; state: "new" | "completed" | "running" | "insufficient" | "failed";
+  started_at?: string | null;
   configured: boolean; limit_reached: boolean; can_analyze: boolean; provider: string; model: string;
   validation_failure?: string | null; error_code: string | null; failure_stage: string | null;
   excerpts: { original: string; zh: string | null }[]; page_version: number | null; page_observed_at: string | null;
@@ -37,11 +38,35 @@ export default function NewsReader({ id }: { id: string }) {
   const busy = useRef(false);
   const [translating, setTranslating] = useState(false);
   const [translationError, setTranslationError] = useState<unknown>(null);
-  const [pending, setPending] = useState(false);
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  const [observed, setObserved] = useState<Reading | null>(null);
+  const [clock, setClock] = useState(Date.now);
+  const running = (observed ?? reading.data)?.state === "running";
+  const pending = sentAt !== null;
+  useEffect(() => {
+    if (!pending && !running) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    let poll: number;
+    async function refresh() {
+      try {
+        const current = await request<Reading>(path, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setObserved(current);
+      } catch {
+        // Keep the current request state when a status check is temporarily unavailable.
+      }
+      if (!controller.signal.aborted) poll = window.setTimeout(refresh, 2500);
+    }
+    poll = window.setTimeout(refresh, 1000);
+    return () => { controller.abort(); window.clearInterval(timer); window.clearTimeout(poll); };
+  }, [path, pending, running]);
   const [error, setError] = useState<unknown>(null);
   if (reading.loading) return <Loading text="读取资讯简报…" />;
   if (!reading.data) return <ErrorNotice error={reading.error} retry={reading.reload} />;
-  const data = reading.data;
+  const data = observed ?? reading.data;
+  const started = data.started_at ? Date.parse(data.started_at) : sentAt;
+  const elapsed = started ? Math.max(0, Math.floor((clock - started) / 1000)) : 0;
   const news = data.news;
   const display = newsDisplay(news);
   const event = news.event_id && `/events/${news.event_id}`;
@@ -64,17 +89,20 @@ export default function NewsReader({ id }: { id: string }) {
   async function analyze() {
     if (busy.current || !data.can_analyze) return;
     busy.current = true;
-    setPending(true);
+    setObserved(null);
+    setClock(Date.now());
+    setSentAt(Date.now());
     setError(null);
     try {
       const result = await api.analyze(id);
       router.push(`/events/${encodeURIComponent(result.id)}/analysis`);
     } catch (failure) {
       setError(failure);
+      setObserved(null);
       reading.reload();
     } finally {
       busy.current = false;
-      setPending(false);
+      setSentAt(null);
     }
   }
   return <main className="page-stack reader break-anywhere">
@@ -116,6 +144,7 @@ export default function NewsReader({ id }: { id: string }) {
     {!!data.editorial.length && <section className="card"><h2>为什么值得关注</h2><p className="small muted">已保存分析中的推断，仍待验证</p>
       <ul>{data.editorial.map((entry, i) => <li key={i}>{entry.description}</li>)}</ul></section>}
     <section className="card" aria-live="polite"><h2>AI 分析</h2><strong>{label}</strong>
+      {(pending || running) && <p><span role="timer">已等待 {elapsed} 秒</span> · {running ? "服务器已登记本地分析请求" : "已发送分析请求，等待服务器确认"}</p>}
       {event ? <div className="actions"><Link className="button button-primary" href={event + "/analysis"}>查看已保存的分析</Link>
         <Link className="button" href={event + "#impacts-heading"}>影响关系</Link><Link className="button" href={event + "/scenarios"}>假设推演</Link>
         <Link className="button" href={event + "/forecasts"}>预测命题</Link></div> : <>
@@ -125,7 +154,7 @@ export default function NewsReader({ id }: { id: string }) {
         {!!error && <ErrorNotice error={error} />}
         {data.error_code && <p className="small muted">最近失败记录 · {data.error_code} · {data.failure_stage}</p>}
         <div className="actions"><button className="button button-primary" onClick={() => void analyze()} disabled={pending || !data.can_analyze}>开始 AI 分析</button>
-        <button className="button" disabled={pending} onClick={reading.reload}>刷新分析状态</button></div>
+        <button className="button" disabled={pending} onClick={() => { setObserved(null); reading.reload(); }}>刷新分析状态</button></div>
       </>}
     </section>
   </main>;

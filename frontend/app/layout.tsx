@@ -12,6 +12,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <a className="skip-link" href="#main-content">跳转到主要内容</a>
     <header className="site-header"><div className="header-inner"><Link className="brand" href="/" aria-label="FutureLens 资讯仪表盘"><span className="brand-mark" aria-hidden="true">F</span>FutureLens</Link><nav aria-label="主导航"><Link href="/">资讯工作台</Link><Link href="/world">世界事件</Link><Link href="/history">历史验证</Link></nav><span className="header-note">结构化事件分析</span></div></header>
     <main id="main-content" className="main-shell">{children}</main>
-    <footer className="site-footer"><span>FutureLens · V2.4 B+</span><span>以原文为依据 · 区分事实与推断</span><span>时间均为北京时间（UTC+8）</span></footer>
+    <footer className="site-footer"><span>FutureLens · V2.4 B++</span><span>以原文为依据 · 区分事实与推断</span><span>时间均为北京时间（UTC+8）</span></footer>
   </body></html>;
 }

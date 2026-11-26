@@ -133,7 +133,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.4 B+ · 资讯阅读与分析",
+        phase="V2.4 B++ · 资讯阅读与分析",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -255,12 +255,13 @@ def reading(news_id: UUID, db: DB):
         state = "new"
     return {
         "news": news_out(news, news_translations(db, [news])[news.id]),
+        "started_at": latest.started_at if state == "running" and latest else None,
         "state": state, "can_analyze": bool(not news.is_demo and not news.event and material_ok
             and settings.llm_configured and total < settings.llm_max_calls and state != "running"),
         "provider": settings.llm_provider, "model": settings.llm_model,
         "configured": settings.llm_configured, "limit_reached": total >= settings.llm_max_calls,
         "translation_enabled": bool(settings.local_translation_dir),
-        "editorial": (news.event.analysis_json.get("cross_domain") or news.event.analysis_json.get("impacts") or [])[:2]
+        "editorial": (news.event.analysis_json.get("significance") or news.event.analysis_json.get("cross_domain") or news.event.analysis_json.get("impacts") or [])[:2]
             if news.event else [],
         "entities": [entity.name for entity in news.event.entities] if news.event else [],
         "error_code": latest.error_code if latest and state == "failed" else None,

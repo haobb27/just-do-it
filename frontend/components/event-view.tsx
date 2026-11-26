@@ -92,8 +92,8 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
     <KindLegend />
     <div className="workspace-grid">
       <div className="event-main page-stack">
-        <section className="card"><div className="section-heading"><h2>事件概要</h2><KindBadge kind={analysis.summary_kind} /></div><p className="body-copy">{zh(analysis.summary)}</p></section>
-        {([["事件背景", analysis.background], ["潜在跨领域影响", analysis.cross_domain]] as const).map(([title, claims]) =>
+        <section className="card"><div className="section-heading"><h2>事件概要</h2><KindBadge kind={analysis.summary_kind} /></div><p className="body-copy">{zh(analysis.summary)}</p>{analysis.summary_evidence_indices?.map(index => <a className="text-link" key={index} href={`#evidence-${index + 1}`}>引用 [{index + 1}] </a>)}</section>
+        {([["事件背景", analysis.background], ["为什么值得关注", analysis.significance], ["潜在跨领域影响", analysis.cross_domain]] as const).map(([title, claims]) =>
           !!claims?.length && <section className="card" key={title}><h2>{title}</h2>{claims.map((claim, i) =>
             <div key={i}><ClaimContent claim={claim} evidenceCount={analysis.evidence.length} /></div>)}</section>)}
         {!analysis.cross_domain?.length && <section className="card"><h2>潜在跨领域影响</h2><p>此次分析没有提出有引文支持的跨领域影响。</p></section>}

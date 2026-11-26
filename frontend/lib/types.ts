@@ -127,6 +127,8 @@ export interface ImpactInput extends Claim {
 export interface AnalysisOutput {
   summary: string;
   summary_kind: KnowledgeKind;
+  summary_evidence_indices?: number[];
+  significance?: Claim[];
   background?: Claim[];
   cross_domain?: Claim[];
   verification_questions?: string[];

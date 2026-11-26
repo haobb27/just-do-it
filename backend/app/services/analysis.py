@@ -42,7 +42,7 @@ def source_snapshot(news: NewsItem) -> dict:
 
 def validate_grounding(output: AnalysisOutput, source: dict) -> None:
     kinds = [("summary_kind", output.summary_kind)]
-    for collection in ("evidence", "changes", "impacts", "background", "cross_domain"):
+    for collection in ("evidence", "changes", "impacts", "background", "cross_domain", "significance"):
         kinds.extend((f"{collection}[{index}].kind", entry.kind) for index, entry in enumerate(getattr(output, collection)))
     for path, kind in kinds:
         if kind == KnowledgeKind.FACT:
@@ -57,7 +57,7 @@ def validate_grounding(output: AnalysisOutput, source: dict) -> None:
             raise validation_failure(source, f"evidence[{index}].url", "url_mismatch", "exact_source_url", evidence_id=evidence_id)
         if not any(evidence.quote in source.get(field, "") for field in ("title", "summary", "page_excerpt")):
             raise validation_failure(source, f"evidence[{index}].quote", "quote_not_found", "exact_title_or_summary_substring", evidence_id=evidence_id)
-    for index, impact in enumerate([*output.impacts, *output.cross_domain]):
+    for index, impact in enumerate([*output.impacts, *output.cross_domain, *output.significance]):
         if impact.kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
             raise validation_failure(source, f"impacts[{index}].kind", "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
     validate_official_support(output, source, candidates)

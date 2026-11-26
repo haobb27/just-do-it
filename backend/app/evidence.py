@@ -14,6 +14,7 @@ from app.schemas import (
     ImpactInput,
     ImpactPaths,
     KnowledgeKind,
+    References,
     StrictModel,
     Text,
 )
@@ -28,6 +29,8 @@ class ModelEvidenceReference(StrictModel):
 class ModelAnalysisOutput(StrictModel):
     summary: Text
     summary_kind: KnowledgeKind
+    summary_evidence_indices: References = Field(default_factory=list, exclude_if=lambda values: not values)
+    significance: Annotated[list[Claim], Field(max_length=2)] = Field(default_factory=list, exclude_if=lambda values: not values)
     background: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list)
     cross_domain: Annotated[list[Claim], Field(max_length=5)] = Field(default_factory=list)
     verification_questions: Annotated[list[Text], Field(max_length=8)] = Field(default_factory=list)
@@ -150,7 +153,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
             "kind": "official_statement" if source["source_kind"] == "official" and not candidate["is_fragment"] else "inference",
         })
     kinds = [("summary_kind", model.summary_kind)]
-    for collection in ("changes", "impacts", "background", "cross_domain"):
+    for collection in ("changes", "impacts", "background", "cross_domain", "significance"):
         for index, claim in enumerate(getattr(model, collection)):
             path = f"{collection}[{index}]"
             kinds.append((path + ".kind", claim.kind))
@@ -164,7 +167,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
             raise validation_failure(source, path, "unverified_fact", "single_source_not_verified", code="ANALYSIS_UNVERIFIED_FACT")
         if kind == KnowledgeKind.OFFICIAL_STATEMENT and source["source_kind"] != "official":
             raise validation_failure(source, path, "nonofficial_source", "official_source_required", code="ANALYSIS_FALSE_OFFICIAL")
-        if path.startswith(("impacts[", "cross_domain[")) and kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
+        if path.startswith(("impacts[", "cross_domain[", "significance[")) and kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
             raise validation_failure(source, path, "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
     payload = model.model_dump(mode="json")
     payload["evidence"] = evidence
