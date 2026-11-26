@@ -18,3 +18,16 @@ it("shows the internal reading and only posts after an explicit click", async ()
   await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/events/saved-event/analysis"));
   expect(fetch.mock.calls[1][1].method).toBe("POST");
 });
+
+it("only polls GET when a reload discovers an analysis already running", async () => {
+  const base = { news: newsItem, state: "running", started_at: new Date(Date.now() - 5000).toISOString(),
+    can_analyze: false, configured: true, excerpts: [], entities: [], editorial: [], model: "local", translation_enabled: false };
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json(fetch.mock.calls.length === 1 ? base
+      : { ...base, state: "completed", news: { ...newsItem, event_id: "recovered" } }));
+  vi.stubGlobal("fetch", fetch);
+  render(<NewsReader id={newsItem.id} />);
+  expect(await screen.findByRole("timer")).toHaveTextContent(/已等待 [5-9] 秒/);
+  expect(await screen.findByRole("link", { name: "查看已保存的分析" }, { timeout: 3000 })).toHaveAttribute("href", "/events/recovered/analysis");
+  expect(fetch.mock.calls.every(([, init]) => init.method !== "POST")).toBe(true);
+});

@@ -21,6 +21,16 @@ def test_per_claim_ids_and_nested_dependency_reuse_existing_grounding(article_da
     assert str(result.evidence[0].url) == article_data["url"]
     assert result.impact_paths[0].change_indices == [0] and result.impact_paths[1].parent_indices == [0]
     assert len(result.entities) == 1
+    assert result.summary_evidence_indices == [0]
+    assert result.significance[0].evidence_indices == [0]
+    payload["changes"][0]["direct_effects"].append({**direct, "description": "根据测试材料推断"})
+    deduplicated = resolve_local(json.dumps(payload), article_data)
+    assert len(deduplicated.impacts) == 2
+    assert deduplicated.impact_paths[1].parent_indices == [0]
+    payload["changes"][0]["direct_effects"][-1]["evidence_ids"] = ["E99"]
+    with pytest.raises(AppError, match="证据"):
+        resolve_local(json.dumps(payload), article_data)
+    payload["changes"][0]["direct_effects"].pop()
     schema = local_schema(candidates)
     assert ref in schema["$defs"]["CitedClaim"]["properties"]["evidence_ids"]["items"]["enum"]
     payload["overview"] = {**claim, "evidence_ids": ["E99"]}
