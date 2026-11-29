@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.adapters.llm import get_model_adapter
 from app.config import get_settings
 from app.database import get_db
+from app.dossier_api import router as dossier_router
 from app.errors import AppError
 from app.event_candidate_schemas import CandidateOut, CandidateReview
 from app.event_link_schemas import EventLinkCreate, EventLinkOut
@@ -33,6 +34,7 @@ from app.schemas import (
 )
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
+from app.services.dossiers import article_view
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
 from app.services.event_links import create_event_link, graph_with_links, list_event_links
 from app.services.impacts import build_existing_impacts
@@ -70,6 +72,7 @@ from app.world_schemas import DOMAINS, PILOT_DOMAINS, Domain
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(forecast_router)
+router.include_router(dossier_router)
 DB = Annotated[Session, Depends(get_db)]
 
 
@@ -142,7 +145,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.5 B · 全球资讯采集",
+        phase="V2.5 C · 多来源事件档案",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -280,6 +283,7 @@ def reading(news_id: UUID, db: DB):
         "state": state, "can_analyze": bool(not news.is_demo and not news.event and material_ok
             and not metadata_only and settings.llm_configured and total < settings.llm_max_calls and state != "running"),
         "metadata_only": metadata_only,
+        "event_dossiers": article_view(db, news.id),
         "provider": settings.llm_provider, "model": settings.llm_model,
         "configured": settings.llm_configured, "limit_reached": total >= settings.llm_max_calls,
         "translation_enabled": bool(settings.local_translation_dir),

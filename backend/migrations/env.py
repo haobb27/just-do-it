@@ -1,7 +1,14 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from app import event_candidate_models, event_link_models, models, provenance_models, translation_models  # noqa: F401
+from app import (  # noqa: F401
+    dossier_models,
+    event_candidate_models,
+    event_link_models,
+    models,
+    provenance_models,
+    translation_models,
+)
 from app.config import get_settings
 from app.database import Base
 

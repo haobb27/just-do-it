@@ -9,6 +9,7 @@ import { newsDisplay } from "@/lib/i18n";
 import type { NewsOut } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 import { domainName } from "@/lib/world";
+import { NewsDossiers, type ArticleDossiers } from "./event-dossier";
 import { NewsProvenance } from "./source-provenance";
 import { ErrorNotice, Loading, OriginalLink, SourceLabel } from "./ui";
 
@@ -19,6 +20,7 @@ interface Reading {
   configured: boolean; limit_reached: boolean; can_analyze: boolean; provider: string; model: string;
   validation_failure?: string | null; error_code: string | null; failure_stage: string | null;
   metadata_only?: boolean;
+  event_dossiers?: ArticleDossiers;
   excerpts: { original: string; zh: string | null }[]; page_version: number | null; page_observed_at: string | null;
 }
 
@@ -37,6 +39,7 @@ export default function NewsReader({ id }: { id: string }) {
   const path = `/news/${encodeURIComponent(id)}/reading`;
   const reading = useResource(path, (signal) => request<Reading>(path, { signal }));
   const busy = useRef(false);
+  const [dossierScan, setDossierScan] = useState("");
   const [translating, setTranslating] = useState(false);
   const [translationError, setTranslationError] = useState<unknown>(null);
   const [sentAt, setSentAt] = useState<number | null>(null);
@@ -143,6 +146,7 @@ export default function NewsReader({ id }: { id: string }) {
         <OriginalLink url={news.url}>查看来源原文</OriginalLink>{news.license_url && <OriginalLink url={news.license_url}>使用与署名条款</OriginalLink>}</div>
       <NewsProvenance newsId={id} onCapture={reading.reload} />
     </section>
+    {data.event_dossiers && <NewsDossiers id={id} data={data.event_dossiers} scanResult={dossierScan} onScan={setDossierScan} reload={() => { setObserved(null); reading.reload(); }} />}
     {!!data.editorial.length && <section className="card"><h2>为什么值得关注</h2><p className="small muted">已保存分析中的推断，仍待验证</p>
       <ul>{data.editorial.map((entry, i) => <li key={i}>{entry.description}</li>)}</ul></section>}
     <section className="card" aria-live="polite"><h2>AI 分析</h2><strong>{label}</strong>
