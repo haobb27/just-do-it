@@ -20,10 +20,12 @@ class GlobalSource:
     public: str = "按条目核对许可与第三方例外"
     commercial: str = "按条目核对许可与第三方例外"
     url_host: str | None = None
+    translate: bool = True
+    enabled: bool = True
 
     def definition(self) -> dict:
         return dict(name=self.name, adapter_type=self.adapter, feed_url=self.endpoint,
-                    website_url=self.website, source_kind=self.kind, enabled=True,
+                    website_url=self.website, source_kind=self.kind, enabled=self.enabled,
                     license_url=self.license_url, usage_notes=self.attribution)
 
     def policy(self) -> dict:
@@ -31,7 +33,7 @@ class GlobalSource:
                   "published_at", "updated_at", "language", "source_category", "fetched_at", "content_hash"]
         if self.summary:
             fields += ["summary", "original_summary"]
-        return dict(fields=fields, frequency=self.frequency, translate=True,
+        return dict(fields=fields, frequency=self.frequency, translate=self.translate,
                     abstract_generation=False, model_analysis=False, public_display=self.public, commercial_use=self.commercial,
                     attribution=self.attribution, full_text=False, trust_level="publisher_channel")
 
@@ -92,8 +94,46 @@ GLOBAL_SOURCES = (
     ),
 )
 
-BY_NAME = {entry.name: entry for entry in GLOBAL_SOURCES}
-RSS_ENDPOINTS = {entry.endpoint: entry for entry in GLOBAL_SOURCES if entry.adapter == "global_rss"}
+INDUSTRY_SOURCES = (
+    GlobalSource(
+        "TechCrunch · 科技媒体", "global_rss", "https://techcrunch.com/feed/", "https://techcrunch.com/",
+        "https://techcrunch.com/rss-terms-of-use/", "technology_media", "ai",
+        "保留发布方、原始题名及链接。RSS 原样展示，保留署名，不翻译馈送、不插入广告。",
+        summary=False, translate=False, kind="media", frequency="按编辑发布节奏",
+        public="仅依 RSS 条款原样署名链接；历史核验链接限内部", commercial="独立审核",
+    ),
+    GlobalSource(
+        "Ars Technica · 科技媒体", "global_rss", "https://arstechnica.com/feed/", "https://arstechnica.com/",
+        "https://arstechnica.com/rss-feeds/", "technology_media", "ai",
+        "公开 RSS 阅读器场景仅保留标题、时间和链接；订阅全文及商业再发行另审。",
+        summary=False, translate=False, kind="media", frequency="按编辑发布节奏",
+        public="仅本机核验，公开展示未确认", commercial="未核实",
+    ),
+    GlobalSource(
+        "The Decoder · 编辑参考", "editorial_reference", "https://the-decoder.com/feed/", "https://the-decoder.com/",
+        "https://the-decoder.com/about/", "technology_media", "ai",
+        "仅逐条登记已阅资料的题名、日期及链接；RSS 连通性不等于转载权。",
+        summary=False, translate=False, kind="media", enabled=False, frequency="仅人工登记",
+        public="仅本机核验，公开展示未确认", commercial="未核实",
+    ),
+    GlobalSource(
+        "Google AI · 官方博客", "global_rss", "https://blog.google/innovation-and-ai/rss/", "https://blog.google/",
+        "https://policies.google.com/terms", "technology_announcement", "ai",
+        "公共 RSS 仅用于本机题名、时间和链接索引；事实短注由编辑独立撰写。",
+        summary=False, translate=False, frequency="按官方发布节奏",
+        public="仅本机核验，公开展示未确认", commercial="未核实",
+    ),
+    GlobalSource(
+        "Anthropic · 官方公告", "editorial_reference", "https://www.anthropic.com/news", "https://www.anthropic.com/",
+        "https://www.anthropic.com/legal/consumer-terms", "technology_announcement", "ai",
+        "按公告逐条登记可核对的题名、日期和链接；未启用抓取。",
+        summary=False, translate=False, enabled=False, frequency="仅人工登记",
+        public="仅本机核验，公开展示未确认", commercial="未核实",
+    ),
+)
+ALL_CATALOG_SOURCES = GLOBAL_SOURCES + INDUSTRY_SOURCES
+BY_NAME = {entry.name: entry for entry in ALL_CATALOG_SOURCES}
+RSS_ENDPOINTS = {entry.endpoint: entry for entry in ALL_CATALOG_SOURCES if entry.adapter == "global_rss"}
 
 
 def catalog_source(source) -> GlobalSource | None:

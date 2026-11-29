@@ -80,8 +80,11 @@ def news_task(news: NewsItem) -> Task:
 
 def news_tasks(news: NewsItem) -> list[Task]:
     task = news_task(news)
-    if not catalog_source(news.source):
+    policy = catalog_source(news.source)
+    if not policy:
         return [task]
+    if not policy.translate:
+        return []
     return [Task({key: value}, news.id) for key, value in task.values.items() if value.strip()]
 
 

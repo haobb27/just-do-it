@@ -9,6 +9,15 @@ from sqlalchemy.dialects.postgresql import insert
 from app.dossier_models import DossierArticle, EventDossier, NewsMatch
 from app.errors import AppError
 from app.models import Evidence, utcnow
+from app.services.dossier_audit import (
+    action_out,
+    actions_for,
+    latest_brief,
+    make_action,
+    set_visibility,
+    visible_member,
+    visible_members,
+)
 from app.services.dossier_facts import compare, facts
 from app.services.news_matching import discover_pairs, host, load_articles
 from app.services.translations import HAN, news_translations
@@ -108,13 +117,16 @@ def scan(db, ids=None):
             new += 1
         else:
             old = db.scalar(select(NewsMatch).where(NewsMatch.left_id == left, NewsMatch.right_id == right))
-            if old.status == "pending" and old.signals != signals:
-                old.relation, old.score, old.signals = relation, score, signals
+            if old.status == "pending":
+                if hold := old.signals.get("editorial_hold"):
+                    signals = dict(signals, editorial_hold=hold)
+                if old.signals != signals:
+                    old.relation, old.score, old.signals = relation, score, signals
     scanned_ids = [article.news.id for article in articles]
     retired = 0
     for match in db.scalars(select(NewsMatch).where(NewsMatch.status == "pending",
                            NewsMatch.left_id.in_(scanned_ids), NewsMatch.right_id.in_(scanned_ids))):
-        if (match.left_id, match.right_id) not in active and not match.signals.get("no_longer_matches"):
+        if (match.left_id, match.right_id) not in active and not (match.signals.get("no_longer_matches") or match.signals.get("editorial_hold")):
             match.signals = dict(match.signals, no_longer_matches=True)
             retired += 1
     db.commit()
@@ -123,21 +135,23 @@ def scan(db, ids=None):
 
 
 def match_out(match):
+    signals = dict(heading_terms=[], summary_terms=[], publication_gap_days=None, explicit_citation=False)
+    signals.update(match.signals)
     return dict(id=str(match.id), relation=match.relation, score=match.score, status=match.status,
                 review_note=match.review_note, reviewed_at=match.reviewed_at,
-                dossier_id=match.dossier_id, **match.signals,
+                dossier_id=match.dossier_id, **signals,
                 left_id=str(match.left_id), right_id=str(match.right_id))
 
 
 def article_view(db, news_id):
-    dossiers = db.scalars(select(EventDossier).join(DossierArticle).where(DossierArticle.news_id == news_id)
+    dossiers = db.scalars(select(EventDossier).join(DossierArticle).where(DossierArticle.news_id == news_id, visible_member())
                           .order_by(EventDossier.created_at, EventDossier.id)).all()
     matches = db.scalars(select(NewsMatch).where(or_(NewsMatch.left_id == news_id, NewsMatch.right_id == news_id),
                          NewsMatch.signals["no_longer_matches"].as_boolean().is_not(True))
                          .order_by((NewsMatch.status == "pending").desc(), NewsMatch.score.desc(), NewsMatch.id).limit(30)).all()
     ids = {id for match in matches for id in (match.left_id, match.right_id)}
     memberships = db.execute(select(DossierArticle.news_id, EventDossier).join(EventDossier)
-                             .where(DossierArticle.news_id.in_(ids))).all() if ids else []
+                             .where(DossierArticle.news_id.in_(ids), visible_member())).all() if ids else []
     return dict(dossiers=[dict(id=d.id, title=d.title, summary_zh=d.summary_zh, category=d.category,
                                existed=d.existing_event_id is not None) for d in dossiers],
                 candidates=[dict(match_out(m), targets=[dict(id=a.id, title=a.title) for a in
@@ -159,8 +173,11 @@ def detail(db, dossier_id):
     dossier = db.get(EventDossier, dossier_id)
     if dossier is None:
         raise AppError("DOSSIER_NOT_FOUND", "未找到事件档案。", 404)
-    articles = db.scalars(select(DossierArticle).where(DossierArticle.dossier_id == dossier_id)
-                          .order_by(DossierArticle.added_at, DossierArticle.news_id)).all()
+    articles = visible_members(db, dossier_id)
+    if not articles:
+        raise AppError("DOSSIER_NOT_FOUND", "档案已撤回。", 404)
+    actions = list(db.scalars(actions_for(dossier_id)))
+    brief = latest_brief(actions)
     history = db.scalars(select(NewsMatch).where(NewsMatch.dossier_id == dossier.id)
                          .order_by(NewsMatch.reviewed_at, NewsMatch.id)).all()
     parents = {UUID(m.signals["reprint_replica_id"]): UUID(m.signals["reprint_original_id"]) for m in history
@@ -184,9 +201,12 @@ def detail(db, dossier_id):
         datetime.fromisoformat(row.snapshot["published_at"] or row.snapshot["fetched_at"]), str(row.news_id),
     ))]
     anchor_source = next((row for row in articles if row.news_id == dossier.anchor_news_id), None)
-    return dict(id=dossier.id, title=dossier.title, summary_zh=dossier.summary_zh, category=dossier.category,
+    return dict(id=dossier.id, title=brief.get("title_zh") or dossier.title,
+                summary_zh=brief.get("summary_zh") or dossier.summary_zh, category=dossier.category,
+                editorial_brief=brief or None, audit=[action_out(a) for a in actions],
                 original_title=anchor_source.snapshot["title"] if anchor_source else None,
-                occurred_at=occurrence, first_seen_at=dossier.first_seen_at, entities=dossier.entities or extracted_entities,
+                occurred_at=date_only(brief.get("occurred_on")) or occurrence, first_seen_at=dossier.first_seen_at,
+                entities=brief.get("entities") or dossier.entities or extracted_entities,
                 existing_event_id=dossier.existing_event_id, sources=supports, **observations,
                 historical_evidence=[dict(id=e.id, quote=e.quote, url=e.url, status=e.verification_status,
                                           kind=e.kind) for e in historical],
@@ -195,15 +215,23 @@ def detail(db, dossier_id):
                 history=[dict(at=m.reviewed_at, note=m.review_note, left_id=m.left_id, right_id=m.right_id) for m in history])
 
 
-def review(db, match_id, decision, note, dossier_id=None, verified_media=()):
+def review(db, match_id, decision, note, dossier_id=None, verified_media=(), editorial_relation=None):
     db.execute(CONTENTION_LOCK)
     match = db.get(NewsMatch, match_id)
     if match is None:
         raise AppError("NEWS_MATCH_NOT_FOUND", "未找到关联候选。", 404)
-    if match.signals.get("no_longer_matches"):
+    if match.signals.get("no_longer_matches") and editorial_relation is None:
         raise AppError("NEWS_MATCH_STALE", "候选已失效，请核对最新扫描结果。", 409)
     if match.status != "pending":
         raise AppError("NEWS_MATCH_REVIEWED", "该候选已审核。", 409)
+    previous = dict(status=match.status, relation=match.relation, signals=match.signals)
+    previous_members = []
+    if editorial_relation:
+        if editorial_relation == "same_event" and match.signals.get("verified_reprint_signal"):
+            raise AppError("NEWS_MATCH_REPRINT_LINEAGE", "已追溯到相同原始出处，不能将转载审核成独立报道。", 409)
+        match.signals = dict(match.signals, machine_relation=match.signals.get("machine_relation",
+                             match.relation), editorial_relation=editorial_relation, no_longer_matches=False)
+        match.relation = editorial_relation
     if decision == "reject":
         match.status = "rejected"
     else:
@@ -213,9 +241,13 @@ def review(db, match_id, decision, note, dossier_id=None, verified_media=()):
         if (left.snapshot != match.signals["left"] or right.snapshot != match.signals["right"]):
             raise AppError("NEWS_MATCH_STALE", "来源资料已更新，请重新扫描并核对候选。", 409)
         articles = {a.news.id: a for a in (left, right)}
-        anchors = db.scalars(select(EventDossier).where(EventDossier.anchor_news_id.in_(articles))).all()
+        anchors = db.scalars(select(EventDossier).join(DossierArticle).where(
+            EventDossier.anchor_news_id.in_(articles), EventDossier.anchor_news_id == DossierArticle.news_id,
+            visible_member(),
+        )).all()
         dossier = db.get(EventDossier, dossier_id) if dossier_id else (anchors[0] if len(anchors) == 1 else None)
-        if dossier_id and (not dossier or not any(db.get(DossierArticle, (dossier.id, id)) for id in articles)):
+        current_members = {member.news_id for member in visible_members(db, dossier.id)} if dossier else set()
+        if dossier_id and (not dossier or not current_members & articles.keys()):
             raise AppError("NEWS_MATCH_ANCHOR_REQUIRED", "候选必须包含一条已在目标档案中的资讯。", 409)
         if not dossier and len(anchors) > 1:
             raise AppError("NEWS_MATCH_AMBIGUOUS", "两条资讯各有档案，请明确选择目标档案。", 409)
@@ -255,12 +287,20 @@ def review(db, match_id, decision, note, dossier_id=None, verified_media=()):
             match.signals = dict(match.signals, reprint_original_id=str(original.news.id), reprint_replica_id=str(replica.news.id))
         for id, article in articles.items():
             member = db.get(DossierArticle, (dossier.id, id))
+            previous_members.append(dict(news_id=str(id), active=id in current_members,
+                                         role=member.role if member else None, origin=member.origin if member else None))
             if not member:
                 db.add(article_row(dossier, article, match, roles[id]))
             elif match.relation == "reprint" and id == replica.news.id:
                 member.role, member.origin = roles[id]
+            if member and id not in current_members:
+                member.role, member.origin = roles[id]
+                set_visibility(db, dossier.id, id, True)
             dossier.first_seen_at = min(dossier.first_seen_at, article.news.fetched_at)
         match.dossier_id, match.status = dossier.id, "confirmed"
     match.review_note, match.reviewed_at = note, utcnow()
+    action = make_action(db, "review" if decision == "reject" else "merge", note,
+                         dossier_id=match.dossier_id, candidate_id=match.id,
+                         payload=dict(previous_match=previous, previous_members=previous_members, decision=decision))
     db.commit()
-    return match_out(match)
+    return dict(match_out(match), action_id=action.id)

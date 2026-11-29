@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.sources import GDELT_DOC_URL, GOVUK_SEARCH_URL
 from app.database import session_scope
-from app.global_sources import GLOBAL_SOURCES
+from app.global_sources import ALL_CATALOG_SOURCES
 from app.models import Event, NewsItem, Source
 from app.release_catalog import GOOGLE_GENAI, TRANSFORMERS
 from app.schemas import AnalysisOutput
@@ -93,7 +93,7 @@ SOURCE_DEFINITIONS = [
 
 
 def seed_sources(db: Session):
-    for values in [*SOURCE_DEFINITIONS, *(entry.definition() for entry in GLOBAL_SOURCES)]:
+    for values in [*SOURCE_DEFINITIONS, *(entry.definition() for entry in ALL_CATALOG_SOURCES)]:
         db.execute(insert(Source).values(**values).on_conflict_do_nothing(index_elements=[Source.name]))
     db.commit()
 

@@ -15,7 +15,8 @@ from app.adapters.sources import (
     source_datetime,
 )
 from app.errors import AppError
-from app.global_sources import GOVUK_GLOBAL, RSS_ENDPOINTS, catalog_article_url
+from app.global_sources import GOVUK_GLOBAL, INDUSTRY_SOURCES, RSS_ENDPOINTS, catalog_article_url
+from app.services.provenance import canonical_url
 
 
 def digest(value: str) -> str:
@@ -51,7 +52,7 @@ class GlobalRSS(RSSAdapter):
                 continue
             summary = metadata_text(item.get("summary"), 2000) if self.entry.summary else ""
             # arXiv versions are observations of the same work; preserve the actual entry URL.
-            key = item.get("id") or url
+            key = (canonical_url(url) or url) if self.entry in INDUSTRY_SOURCES else (item.get("id") or url)
             if self.entry.kind == "research":
                 key = re.sub(r"v[0-9]+$", "", urlsplit(url).path)
             row = SourceArticle(

@@ -1,0 +1,447 @@
+{
+  "references": {
+    "hyd": {
+      "source": "Google AI · 官方博客",
+      "title": "Introducing Gemini 4 Hydrogen for agentic workflows",
+      "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/",
+      "published": "2026-11-12",
+      "checked_on": "2026-11-29"
+    },
+    "ars": {
+      "source": "Ars Technica · 科技媒体",
+      "title": "Google rolls out Gemini 4 Hydrogen, finally replacing 3.8 Flash",
+      "url": "https://arstechnica.com/google/2026/11/google-rolls-out-gemini-4-hydrogen-finally-replacing-3-8-flash/",
+      "published": "2026-11-12",
+      "checked_on": "2026-11-29"
+    },
+    "mac": {
+      "source": "Google AI · 官方博客",
+      "title": "Automate Mac tasks with Gemini computer use",
+      "url": "https://blog.google/innovation-and-ai/products/gemini-app/computer-use-mac/",
+      "published": "2026-11-19",
+      "checked_on": "2026-11-29"
+    },
+    "tcMac": {
+      "source": "TechCrunch · 科技媒体",
+      "title": "Google gives Gemini the ability to use your Mac for you",
+      "url": "https://techcrunch.com/2026/11/19/google-gives-gemini-the-ability-to-use-your-mac-for-you/",
+      "published": "2026-11-19T10:09:00-08:00",
+      "checked_on": "2026-11-29"
+    },
+    "genie": {
+      "source": "Google AI · 官方博客",
+      "title": "Genie 4: A new generation of world simulation",
+      "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/introducing-genie-4/",
+      "published": "2026-10-27",
+      "checked_on": "2026-11-29"
+    },
+    "tcGenie": {
+      "source": "TechCrunch · 科技媒体",
+      "title": "Google’s Genie 4 world model adds audio, more realistic worlds, and real-time steering",
+      "url": "https://techcrunch.com/2026/10/27/googles-genie-4-world-model-adds-audio-more-realistic-worlds-and-real-time-steering/",
+      "published": "2026-10-27T09:30:00-07:00",
+      "checked_on": "2026-11-29"
+    },
+    "koGenie": {
+      "source": "Google AI · 官方博客",
+      "title": "지니 4(Genie 4): 월드 시뮬레이션의 새로운 세대",
+      "url": "https://blog.google/intl/ko-kr/company-news/technology/genie-4-a-new-generation-of-world-simulation-kr/",
+      "published": "2026-10-28",
+      "checked_on": "2026-11-29"
+    },
+    "fable": {
+      "source": "Anthropic · 官方公告",
+      "title": "Introducing Claude Fable 5.2 and Claude Mythos 5.2",
+      "url": "https://www.anthropic.com/claude-fable-and-mythos-5-2",
+      "published": "2026-11-09",
+      "checked_on": "2026-11-29"
+    },
+    "tcFable": {
+      "source": "TechCrunch · 科技媒体",
+      "title": "Anthropic releases new Mythos and Fable models amid RSI concerns",
+      "url": "https://techcrunch.com/2026/11/09/anthropic-releases-new-mythos-and-fable-models-amid-rsi-concerns/",
+      "published": "2026-11-09T11:24:00-08:00",
+      "checked_on": "2026-11-29"
+    },
+    "decFable": {
+      "source": "The Decoder · 编辑参考",
+      "title": "Claude Fable 5.2 and Mythos 5.2 cement Anthropic's AI lead just before its IPO",
+      "url": "https://the-decoder.com/claude-fable-5-2-and-mythos-5-2-cement-anthropics-ai-lead-just-before-its-ipo/",
+      "published": "2026-11-09",
+      "checked_on": "2026-11-29"
+    },
+    "sol": {
+      "source": "OpenAI News",
+      "title": "Introducing GPT-6 Sol and Luna",
+      "url": "https://openai.com/index/introducing-gpt-6-sol-and-luna/",
+      "published": "2026-09-22",
+      "checked_on": "2026-11-29"
+    },
+    "tcSol": {
+      "source": "TechCrunch · 科技媒体",
+      "title": "OpenAI launches GPT-6 Sol and Luna, boasting lower cost and fewer mistakes",
+      "url": "https://techcrunch.com/2026/09/22/openai-launches-gpt-6-sol-and-luna/",
+      "published": "2026-09-22T11:00:00-07:00",
+      "checked_on": "2026-11-29"
+    },
+    "search": {
+      "source": "Google AI · 官方博客",
+      "title": "Google Search upgrade: Gemini 4 Hydrogen features",
+      "url": "https://blog.google/products-and-platforms/products/search/gemini-4-hydrogen-search-upgrade/",
+      "published": "2026-11-12",
+      "checked_on": "2026-11-29"
+    },
+    "tcSearch": {
+      "source": "TechCrunch · 科技媒体",
+      "title": "Google's latest Search upgrade promises better answers to your most complicated questions",
+      "url": "https://techcrunch.com/2026/11/12/googles-latest-search-upgrade-promises-better-answers-to-your-most-complicated-questions/",
+      "published": "2026-11-12T11:27:00-08:00",
+      "checked_on": "2026-11-29"
+    },
+    "neon": {
+      "source": "Google AI · 官方博客",
+      "title": "Introducing Gemini 4 Neon",
+      "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/",
+      "published": "2026-11-23",
+      "checked_on": "2026-11-29"
+    },
+    "project": {
+      "source": "Google AI · 官方博客",
+      "title": "Genie 4 is now available in Project Genie",
+      "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/genie-4-now-available-project-genie/",
+      "published": "2026-11-18",
+      "checked_on": "2026-11-29"
+    },
+    "genieApi": {
+      "source": "Google AI · 官方博客",
+      "title": "Genie 4 is now available through the Gemini API",
+      "url": "https://blog.google/innovation-and-ai/technology/developers-tools/genie-4-in-gemini-api/",
+      "published": "2026-11-19",
+      "checked_on": "2026-11-29"
+    },
+    "astra": {
+      "source": "OpenAI News",
+      "title": "Introducing GPT-6.2 Astra and Sol",
+      "url": "https://openai.com/index/introducing-gpt-6-2-astra-sol/",
+      "published": "2026-11-18",
+      "checked_on": "2026-11-29"
+    }
+  },
+  "groups": {
+    "hyd": {
+      "title_zh": "Google 发布 Gemini 4 Hydrogen",
+      "summary_zh": "Google 于 2026 年 11 月 12 日公布 Gemini 4 Hydrogen。Ars Technica 同日报道了这一型号及其与 Flash 产品线的关系。",
+      "occurred_on": "2026-11-12",
+      "entities": [
+        "Google",
+        "Gemini 4 Hydrogen"
+      ],
+      "evidence": [
+        "hyd",
+        "ars"
+      ],
+      "common_fact": "Google 当天公开推出 Gemini 4 Hydrogen。",
+      "differences": "官方强调工作流和型号定位，Ars Technica 补充旧型号替换与上线范围的背景。"
+    },
+    "mac": {
+      "title_zh": "Google 在 Mac 端推出 Gemini 电脑操作功能",
+      "summary_zh": "Google 于 2026 年 11 月 19 日介绍 Mac 上的 Gemini 电脑操作能力。TechCrunch 同日报道了这项发布及同类桌面产品背景。",
+      "occurred_on": "2026-11-19",
+      "entities": [
+        "Google",
+        "Gemini",
+        "macOS"
+      ],
+      "evidence": [
+        "mac",
+        "tcMac"
+      ],
+      "common_fact": "Google 在 Mac 版 Gemini 推出电脑操作功能。",
+      "differences": "官方从用户任务切入，TechCrunch 另作竞品比较。报道未独立验证所有示例的执行效果。"
+    },
+    "genie": {
+      "title_zh": "Google 公布 Genie 4 世界模型研究",
+      "summary_zh": "Google 于 2026 年 10 月 27 日公布 Genie 4 世界模型研究。TechCrunch 同日单独报道了实时操控与音频。",
+      "occurred_on": "2026-10-27",
+      "entities": [
+        "Google DeepMind",
+        "Genie 4"
+      ],
+      "evidence": [
+        "genie",
+        "tcGenie"
+      ],
+      "common_fact": "Google 首次公开介绍 Genie 4，并披露原生音频及实时交互能力。",
+      "differences": "官方页面是技术公告。TechCrunch 补充预期接入安排。后续 Project Genie 和 Gemini API 开放分别记录。"
+    },
+    "fable": {
+      "title_zh": "Anthropic 发布 Claude Fable 5.2 与 Mythos 5.2",
+      "summary_zh": "Anthropic 于 2026 年 11 月 9 日宣布两个名称的产品版本，TechCrunch 和 The Decoder 分别发布报道。",
+      "occurred_on": "2026-11-09",
+      "entities": [
+        "Anthropic",
+        "Claude Fable 5.2",
+        "Claude Mythos 5.2"
+      ],
+      "evidence": [
+        "fable",
+        "tcFable",
+        "decFable"
+      ],
+      "common_fact": "三个发布渠道均记载 Anthropic 当天推出 Fable 5.2 和 Mythos 5.2。",
+      "differences": "两家媒体的关注点不同。文中引用的厂商评分仍属厂商结果，不单独认定性能已独立验证。"
+    },
+    "sol": {
+      "title_zh": "OpenAI 发布 GPT-6 Sol 与 Luna",
+      "summary_zh": "OpenAI 于 2026 年 9 月 22 日发布 GPT-6 Sol 和 Luna。TechCrunch 同日报道两个型号及其竞争环境。",
+      "occurred_on": "2026-09-22",
+      "entities": [
+        "OpenAI",
+        "GPT-6 Sol",
+        "GPT-6 Luna"
+      ],
+      "evidence": [
+        "sol",
+        "tcSol"
+      ],
+      "common_fact": "OpenAI 当天宣布 GPT-6 Sol 和 Luna 两个型号。",
+      "differences": "官方性能与价格说明来自厂商，TechCrunch 另外报道了同期竞争动态。"
+    },
+    "search": {
+      "title_zh": "Google Search 接入 Gemini 4 Hydrogen",
+      "summary_zh": "Google 于 2026 年 11 月 12 日宣布在搜索场景引入 Gemini 4 Hydrogen。TechCrunch 同日关注具体搜索体验。",
+      "occurred_on": "2026-11-12",
+      "entities": [
+        "Google Search",
+        "Gemini 4 Hydrogen"
+      ],
+      "evidence": [
+        "search",
+        "tcSearch"
+      ],
+      "common_fact": "Google Search 当天公布由 Gemini 4 Hydrogen 支撑的搜索功能更新。",
+      "differences": "单独收录搜索产品部署。与同日通用模型公告有关，产品发布范围不同。"
+    }
+  },
+  "pairs": [
+    {
+      "left": "hyd",
+      "right": "ars",
+      "label": "same_event",
+      "group": "hyd",
+      "note": "Ars 作者报道原版型号发布，补充 Flash 替换及渐进上线背景；引述 Google，不是整篇转载。"
+    },
+    {
+      "left": "mac",
+      "right": "tcMac",
+      "label": "same_event",
+      "group": "mac",
+      "note": "同日 Mac 电脑操作功能首发。TechCrunch 有具名记者及其他桌面助手的比较。"
+    },
+    {
+      "left": "genie",
+      "right": "tcGenie",
+      "label": "same_event",
+      "group": "genie",
+      "note": "同日 Genie 4 研究公告，TechCrunch 另写使用方式与后续提供计划。"
+    },
+    {
+      "left": "genie",
+      "right": "koGenie",
+      "label": "reprint",
+      "group": "genie",
+      "note": "Google 站内韩语本地化，仍是同一出版方和同一研究公告，不能多计一组。"
+    },
+    {
+      "left": "fable",
+      "right": "tcFable",
+      "label": "same_event",
+      "group": "fable",
+      "note": "同日 Fable/Mythos 5.2 版本公告，具名媒体另述监管、上市背景。"
+    },
+    {
+      "left": "fable",
+      "right": "decFable",
+      "label": "same_event",
+      "group": "fable",
+      "note": "同日同型号，The Decoder 具名并另行整理发布背景，厂商评分仍归因厂商。"
+    },
+    {
+      "left": "tcFable",
+      "right": "decFable",
+      "label": "same_event",
+      "group": "fable",
+      "note": "两位媒体记者各自署名、叙事重点不同。都引用厂商，厂商测试并非独立复现。"
+    },
+    {
+      "left": "sol",
+      "right": "tcSol",
+      "label": "same_event",
+      "group": "sol",
+      "note": "日期和两个型号一致，具名记者另补同期竞品发布。"
+    },
+    {
+      "left": "search",
+      "right": "tcSearch",
+      "label": "same_event",
+      "group": "search",
+      "note": "同日搜索产品部署，TechCrunch 报道搜索体验并链接官方；不是通用模型首发标题。"
+    },
+    {
+      "left": "hyd",
+      "right": "neon",
+      "label": "different",
+      "note": "同一 Gemini 4 家族的 Hydrogen 和 Neon 两个型号，发布日期不同。"
+    },
+    {
+      "left": "ars",
+      "right": "neon",
+      "label": "different",
+      "note": "Ars 写 Hydrogen 首发；Google 的 Neon 是另一型号。"
+    },
+    {
+      "left": "hyd",
+      "right": "mac",
+      "label": "different",
+      "note": "通用模型发布与 Mac 端电脑操作上线是两个动作。"
+    },
+    {
+      "left": "ars",
+      "right": "tcMac",
+      "label": "different",
+      "note": "一个是 Hydrogen 模型，一个是 Gemini 的 Mac 功能。"
+    },
+    {
+      "left": "hyd",
+      "right": "tcGenie",
+      "label": "different",
+      "note": "Gemini 语言模型版本与 Genie 世界模型研究不同。"
+    },
+    {
+      "left": "mac",
+      "right": "genieApi",
+      "label": "different",
+      "note": "同日 Google 发布，分别面向 Mac 操作和开发者世界模型 API。"
+    },
+    {
+      "left": "tcMac",
+      "right": "genieApi",
+      "label": "different",
+      "note": "TechCrunch 的 Mac 使用场景与 Genie API 可用性不同。"
+    },
+    {
+      "left": "mac",
+      "right": "project",
+      "label": "different",
+      "note": "Mac 操作功能与前一日 Project Genie 开放是不同产品。"
+    },
+    {
+      "left": "genie",
+      "right": "project",
+      "label": "different",
+      "note": "同一 Genie 4，研究公布与 Project Genie 开放相隔数周。"
+    },
+    {
+      "left": "genie",
+      "right": "genieApi",
+      "label": "different",
+      "note": "同一 Genie 4，研究公布与 API 对开发者开放是不同里程碑。"
+    },
+    {
+      "left": "tcGenie",
+      "right": "project",
+      "label": "different",
+      "note": "世界模型研究报道与后续 Project Genie 上线。"
+    },
+    {
+      "left": "tcGenie",
+      "right": "genieApi",
+      "label": "different",
+      "note": "十月研究报道与十一月开发者 API 开放。"
+    },
+    {
+      "left": "project",
+      "right": "genieApi",
+      "label": "different",
+      "note": "Project Genie 面向终端产品和 API 面向开发者是不同发布。"
+    },
+    {
+      "left": "koGenie",
+      "right": "project",
+      "label": "different",
+      "note": "韩文是十月研究公告的分发，后者是十一月产品放量。"
+    },
+    {
+      "left": "sol",
+      "right": "astra",
+      "label": "different",
+      "note": "GPT-6 与 GPT-6.2 不同版本，Sol 命名重复。"
+    },
+    {
+      "left": "tcSol",
+      "right": "astra",
+      "label": "different",
+      "note": "GPT-6 Sol/Luna 旧发布与 GPT-6.2 Astra/Sol 不同。"
+    },
+    {
+      "left": "fable",
+      "right": "sol",
+      "label": "different",
+      "note": "不同公司及型号的发布。"
+    },
+    {
+      "left": "tcFable",
+      "right": "astra",
+      "label": "different",
+      "note": "同为前沿模型报道，厂商和版本不同。"
+    },
+    {
+      "left": "decFable",
+      "right": "tcSol",
+      "label": "different",
+      "note": "报道的是 Anthropic 5.2 与 OpenAI GPT-6，各自日期不同。"
+    },
+    {
+      "left": "fable",
+      "right": "neon",
+      "label": "different",
+      "note": "Anthropic 5.2 与 Google Neon 是不同厂商事件。"
+    },
+    {
+      "left": "search",
+      "right": "mac",
+      "label": "different",
+      "note": "搜索产品部署与原生 Mac 客户端电脑操作不同。"
+    },
+    {
+      "left": "tcSearch",
+      "right": "ars",
+      "label": "different",
+      "note": "同日同系列但标题分别指向 Google Search 功能部署和通用型号发布，按本审核集拆为不同里程碑。"
+    },
+    {
+      "left": "ars",
+      "right": "genieApi",
+      "label": "different",
+      "note": "同一技术公司但 Gemini Hydrogen 和 Genie API 两件事项。"
+    },
+    {
+      "left": "hyd",
+      "right": "project",
+      "label": "different",
+      "note": "Gemini 4 Hydrogen 模型发布与 Genie 4 消费者产品上线不同。"
+    },
+    {
+      "left": "tcMac",
+      "right": "tcGenie",
+      "label": "different",
+      "note": "同一媒体与同一厂商的不同产品报道。"
+    },
+    {
+      "left": "hyd",
+      "right": "search",
+      "label": "uncertain",
+      "note": "同日通用模型与 Search 部署边界存在上下位关系，本例留待进一步核验粒度。"
+    }
+  ]
+}

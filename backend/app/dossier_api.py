@@ -1,32 +1,62 @@
+from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.services.dossiers import detail, review, scan
+from app.dossier_models import NewsMatch
+from app.errors import AppError
+from app.services.dossier_audit import m1_preview, make_action, split_member, store_brief, undo_action
+from app.services.dossiers import CONTENTION_LOCK, detail, match_out, review, scan
+from app.services.news_matching import links_evidence, load_articles
 
 router = APIRouter()
 DB = Annotated[Session, Depends(get_db)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=1000)]
 
 
-class Review(BaseModel):
+class DecisionNote(BaseModel):
+    note: Note
+
+
+class Review(DecisionNote):
     decision: Literal["confirm", "reject"]
-    note: str = Field(min_length=4, max_length=1000)
     dossier_id: UUID | None = None
     verified_media: list[UUID] = Field(default_factory=list, max_length=2)
 
-    @field_validator("note", mode="before")
-    @classmethod
-    def clean_note(cls, string):
-        return string.strip() if isinstance(string, str) else string
+
+class EditorialReview(DecisionNote):
+    left_id: UUID
+    right_id: UUID
+    relation: Literal["same_event", "reprint", "different", "uncertain"]
+    dossier_id: UUID | None = None
+    verified_media: list[UUID] = Field(default_factory=list, max_length=2)
+
+
+class Brief(DecisionNote):
+    title_zh: str = Field(min_length=2, max_length=200)
+    summary_zh: str = Field(min_length=8, max_length=700)
+    occurred_on: date | None = None
+    entities: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]] = Field(
+        min_length=1, max_length=8,
+    )
+    source_ids: list[UUID] = Field(min_length=2, max_length=8)
+    common_fact: str = Field(min_length=6, max_length=400)
+    differences: str = Field(default="", max_length=700)
 
 
 @router.get("/dossiers/{dossier_id}")
 def dossier_detail(dossier_id: UUID, db: DB):
     return detail(db, dossier_id)
+
+
+@router.get("/dossiers/{dossier_id}/m1-evidence")
+def dossier_m1_evidence(dossier_id: UUID, db: DB):
+    return m1_preview(db, dossier_id)
 
 
 @router.post("/dossiers/scan")
@@ -37,3 +67,54 @@ def scan_dossiers(db: DB):
 @router.post("/dossiers/candidates/{candidate_id}/review")
 def review_news(candidate_id: UUID, body: Review, db: DB):
     return review(db, candidate_id, body.decision, body.note, body.dossier_id, body.verified_media)
+
+
+@router.post("/dossiers/editorial/review")
+def review_editorial(body: EditorialReview, db: DB):
+    db.execute(CONTENTION_LOCK)
+    left_id, right_id = sorted((body.left_id, body.right_id))
+    articles = load_articles(db, [left_id, right_id])
+    if len(articles) != 2:
+        raise AppError("EDITORIAL_PAIR", "请选择两篇不同的真实资讯。", 422)
+    left, right = articles
+    pending = db.scalar(select(NewsMatch).where(NewsMatch.left_id == left_id, NewsMatch.right_id == right_id))
+    if pending and pending.status != "pending":
+        raise AppError("NEWS_MATCH_REVIEWED", "该候选已审核。", 409)
+    strong_reprint, _ = links_evidence(left, right, set())
+    # A manual nomination never overwrites the machine label in the audit.
+    if pending is None:
+        pending = NewsMatch(left_id=left_id, right_id=right_id, relation="related_event", score=0,
+                            signals=dict(left=left.snapshot, right=right.snapshot, machine_relation=None,
+                                         verified_reprint_signal=strong_reprint))
+        db.add(pending)
+        db.flush()
+    elif pending.signals.get("left") != left.snapshot or pending.signals.get("right") != right.snapshot:
+        raise AppError("NEWS_MATCH_STALE", "已有配对依赖早期版本，请先重新扫描。", 409)
+    if body.relation == "uncertain":
+        # A hold is intentionally not a confirmation and leaves the item reviewable.
+        if pending.signals.get("editorial_hold") == body.note:
+            return match_out(pending)
+        prior = dict(status=pending.status, relation=pending.relation, signals=pending.signals)
+        pending.signals = dict(pending.signals, editorial_hold=body.note)
+        action = make_action(db, "review", body.note, candidate_id=pending.id,
+                             payload=dict(previous_match=prior, decision="hold"))
+        db.commit()
+        return dict(match_out(pending), action_id=action.id)
+    if body.relation == "different":
+        return review(db, pending.id, "reject", body.note)
+    return review(db, pending.id, "confirm", body.note, body.dossier_id, body.verified_media, body.relation)
+
+
+@router.post("/dossiers/{dossier_id}/brief")
+def dossier_brief(dossier_id: UUID, body: Brief, db: DB):
+    return store_brief(db, dossier_id, body)
+
+
+@router.post("/dossiers/{dossier_id}/sources/{news_id}/split")
+def dossier_split(dossier_id: UUID, news_id: UUID, body: DecisionNote, db: DB):
+    return split_member(db, dossier_id, news_id, body.note)
+
+
+@router.post("/dossiers/actions/{action_id}/undo")
+def dossier_undo(action_id: UUID, body: DecisionNote, db: DB):
+    return undo_action(db, action_id, body.note)

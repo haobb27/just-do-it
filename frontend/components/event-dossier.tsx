@@ -15,6 +15,7 @@ interface Article {
   source: string;
   kind: string;
   published_at: string | null;
+  publication_precision?: "day" | "timestamp";
   fetched_at: string;
 }
 
@@ -170,6 +171,8 @@ interface Dossier extends DossierLink {
   confidence: string;
   sources: (Article & { news_id: string; role: string; added_at: string; reprint_of_id: string | null })[];
   observations: Observation[];
+  editorial_brief?: { source_ids: string[]; common_fact: string; differences: string; note: string } | null;
+  audit?: { id: string; kind: string; at: string; note: string; other_dossier_id: string | null }[];
   historical_evidence: { id: string; quote: string; url: string; status: string; kind: string }[];
   common: Comparison[];
   conflicts: Comparison[];
@@ -184,12 +187,25 @@ function Observations({ items }: { items: Observation[] }) {
   </li>)}</ul>;
 }
 
+const actions: Record<string, string> = { merge: "归档", split: "拆分", review: "审核", undo: "撤销", brief: "编辑简报" };
+
+function publication(source: Article) {
+  return source.publication_precision === "day" && source.published_at
+    ? source.published_at.slice(0, 10) + "（仅公布日期）" : formatTime(source.published_at);
+}
+
 export default function EventDossier({ id }: { id: string }) {
   const path = `/dossiers/${encodeURIComponent(id)}`;
   const data = useResource(path, signal => request<Dossier>(path, { signal }));
   if (data.loading) return <Loading text="读取事件档案…" />;
   if (!data.data) return <ErrorNotice error={data.error} retry={data.reload} />;
   const d = data.data;
+  const groups = [
+    { title: "官方公告", matches: (role: string) => role === "official_original" },
+    { title: "独立报道与研究", matches: (role: string) => ["independent_media", "independent_research"].includes(role) },
+    { title: "转载与其他参考", matches: (role: string) => !["official_original", "independent_media", "independent_research"].includes(role) },
+  ];
+  const brief = d.editorial_brief;
   return <main className="page-stack reader break-anywhere" id="event-dossier">
     <nav className="breadcrumb"><Link href="/">资讯工作台</Link><span>/</span><Link href="/world">世界事件</Link></nav>
     <header className="event-heading">
@@ -199,25 +215,35 @@ export default function EventDossier({ id }: { id: string }) {
       <p className="body-copy">{d.summary_zh ? `中文简介 · ${d.summary_zh}` : "暂无可用中文简介，可查阅下方来源原文。"}</p>
       <p>发生日期 {d.occurred_at?.slice(0, 10) || "尚未核实"} · 首次发现 {formatTime(d.first_seen_at)}</p>
       {d.entities.length > 0 && <p>{d.existing_event_id ? "既有分析列出的主体" : "原文提及的主体"} {d.entities.join("、")}</p>}
+      <div className="actions"><a className="text-link" href={`/api/v1/dossiers/${d.id}/m1-evidence`}>M1 证据清单 →</a></div>
       {d.existing_event_id && <Link className="text-link" href={`/events/${d.existing_event_id}`}>打开既有事件与影响分析 →</Link>}
     </header>
     <section className="card"><h2>来源与时间线</h2>
       <p>收录 {d.sources.length} 篇 · 可区分的来源 {d.independent_origins} 组
         · {d.confidence === "disputed" ? "有待核对的口径分歧" : d.confidence === "multiple_origins" ? "已有多组来源" : "交叉验证依据有限"}</p>
-      <ul className="clean-list">{d.sources.map(row => <li key={row.news_id}>
+      {groups.map(group => {
+        const members = d.sources.filter(row => group.matches(row.role));
+        return members.length > 0 && <div key={group.title}><h3>{group.title}</h3>
+          <ul className="clean-list">{members.map(row => <li key={row.news_id}>
         <Link className="text-link" href={`/news/${row.news_id}`}>{row.title}</Link>
         <p>{roles[row.role] ?? row.role} · <OriginalLink url={row.url}>{row.source}</OriginalLink></p>
         {row.reprint_of_id && <Link className="text-link" href={`/news/${row.reprint_of_id}`}>转载自这条资料 →</Link>}
-        <p className="small muted">发布 {formatTime(row.published_at)} · 入档 {formatTime(row.added_at)}</p>
-      </li>)}</ul>
+        <p className="small muted">发布 {publication(row)} · 入档 {formatTime(row.added_at)}</p>
+          </li>)}</ul></div>;
+      })}
     </section>
     <section className="card"><h2>多来源一致的事实表述</h2>
-      {d.common.length ? d.common.map((item, index) => <Observations key={index} items={item.observations} />) : <p>暂无满足独立来源与同口径条件的共同表述。</p>}
+      {brief && <article><p>{brief.common_fact}</p><ul className="clean-list">
+        {d.sources.filter(row => brief.source_ids.includes(row.news_id)).map(row =>
+          <li key={row.news_id}><OriginalLink url={row.url}>{row.source}</OriginalLink></li>)}
+      </ul></article>}
+      {d.common.length ? d.common.map((item, index) => <Observations key={index} items={item.observations} />)           : !brief && <p>暂无满足独立来源与同口径条件的共同表述。</p>}
     </section>
     <section className="card"><h2>分歧与待核实事项</h2>
+      {brief?.differences && <p>{brief.differences}</p>}
       {d.conflicts.length ? d.conflicts.map((item, index) => <article key={index}>
         <p><strong>未核实</strong> · {item.explanation}</p><Observations items={item.observations} />
-      </article>) : <p>已提取的资料中暂无可自动比较的分歧。</p>}
+      </article>)         : !brief?.differences && <p>已提取的资料中暂无可自动比较的分歧。</p>}
     </section>
     <section className="card"><h2>原文证据</h2>
       {d.observations.length ? <Observations items={d.observations} /> : <p>尚无可从当前资料提取的结构化表述。</p>}
@@ -225,7 +251,10 @@ export default function EventDossier({ id }: { id: string }) {
         <li key={e.id}><blockquote>{e.quote}</blockquote><OriginalLink url={e.url}>证据原文</OriginalLink></li>
       )}</ul></>}
     </section>
-    {d.history.length > 0 && <section className="card"><h2>审核记录</h2><ul className="clean-list">
+    {!!d.audit?.length && <section className="card"><h2>事件历史变化</h2><ul className="clean-list">
+      {d.audit.map(entry => <li key={entry.id}>{formatTime(entry.at)} · {actions[entry.kind]} · {entry.note}</li>)}
+    </ul></section>}
+    {!d.audit?.length && d.history.length > 0 && <section className="card"><h2>审核记录</h2><ul className="clean-list">
       {d.history.map(entry => <li key={`${entry.left_id}:${entry.right_id}`}>{formatTime(entry.at)} · {entry.note}</li>)}
     </ul></section>}
   </main>;

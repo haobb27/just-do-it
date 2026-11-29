@@ -2,6 +2,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app import (  # noqa: F401
+    dossier_audit_models,
     dossier_models,
     event_candidate_models,
     event_link_models,

@@ -145,7 +145,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.5 C · 多来源事件档案",
+        phase="V2.5 D · 跨来源事件验证",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -266,7 +266,8 @@ def reading(news_id: UUID, db: DB):
     settings = get_settings()
     total = db.scalar(select(func.count()).select_from(ModelCall))
     material_ok = has_material(news.summary, passage.get("page_excerpt", ""))
-    metadata_only = catalog_source(news.source) is not None
+    policy = catalog_source(news.source)
+    metadata_only = policy is not None
     if news.event:
         state = "completed"
     elif latest and latest.status == "running":
@@ -286,7 +287,7 @@ def reading(news_id: UUID, db: DB):
         "event_dossiers": article_view(db, news.id),
         "provider": settings.llm_provider, "model": settings.llm_model,
         "configured": settings.llm_configured, "limit_reached": total >= settings.llm_max_calls,
-        "translation_enabled": bool(settings.local_translation_dir),
+        "translation_enabled": bool(settings.local_translation_dir and (not policy or policy.translate)),
         "editorial": (news.event.analysis_json.get("significance") or news.event.analysis_json.get("cross_domain") or news.event.analysis_json.get("impacts") or [])[:2]
             if news.event else [],
         "entities": [entity.name for entity in news.event.entities] if news.event else [],

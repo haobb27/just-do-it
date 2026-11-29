@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { NewsDossiers, type ArticleDossiers } from "@/components/event-dossier";
+import EventDossier, { NewsDossiers, type ArticleDossiers } from "@/components/event-dossier";
 import * as api from "@/lib/api";
 
 test("reviews a candidate with a note and leaves original sources linked", async () => {
@@ -24,4 +24,30 @@ test("reviews a candidate with a note and leaves original sources linked", async
   await waitFor(() => expect(reload).toHaveBeenCalledOnce());
   expect(request).toHaveBeenCalledWith("/dossiers/candidates/pair/review", expect.objectContaining({ method: "POST" }));
   request.mockRestore();
+});
+
+test("shows reviewed common facts and separates independent reporting from an official reference", async () => {
+  const request = vi.spyOn(api, "request").mockResolvedValue({
+    id: "dossier-1", title: "示例发布", summary_zh: "官方和媒体分别报道示例发布。", category: "ai",
+    occurred_at: "2026-07-01T00:00:00Z", first_seen_at: "2026-07-01T00:00:00Z", entities: [],
+    independent_origins: 2, confidence: "multiple_origins", existing_event_id: null,
+    sources: [
+      { title: "Official release", news_id: "a", role: "official_original", source: "Original vendor",
+        published_at: "2026-07-01T00:00:00Z", publication_precision: "day", url: "https://vendor.invalid/a" },
+      { title: "News coverage", news_id: "b", role: "independent_media", source: "Independent desk",
+        published_at: "2026-07-01T17:00:00Z", publication_precision: "timestamp", url: "https://desk.invalid/b" },
+    ],
+    editorial_brief: { source_ids: ["a", "b"], common_fact: "同日宣布发布。", differences: "报道补充背景。" },
+    common: [], conflicts: [], observations: [], historical_evidence: [], history: [],
+  });
+  try {
+    render(<EventDossier id="dossier-1" />);
+    expect(await screen.findByRole("heading", { name: "官方公告" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "独立报道与研究" })).toBeVisible();
+    expect(screen.getByText(/仅公布日期/)).toBeVisible();
+    expect(screen.getByText("同日宣布发布。")).toBeVisible();
+    expect(screen.getByRole("link", { name: /M1 证据清单/ })).toHaveAttribute("href", "/api/v1/dossiers/dossier-1/m1-evidence");
+  } finally {
+    request.mockRestore();
+  }
 });

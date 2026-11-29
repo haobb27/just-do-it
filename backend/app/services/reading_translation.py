@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.local_translation import LocalTranslator, TranslationError
 from app.errors import AppError
+from app.global_sources import catalog_source
 from app.models import NewsItem
 from app.services.reading import page_passage
 from app.services.translations import Task, cache_rows, news_tasks
@@ -18,6 +19,9 @@ def translator(directory: Path):
 
 
 def translate_reading(db: Session, news: NewsItem, directory: Path | None) -> None:
+    policy = catalog_source(news.source)
+    if policy and not policy.translate:
+        raise AppError("SOURCE_TRANSLATION_RESTRICTED", "该来源只登记原始资料与链接。", 403)
     if not directory or not directory.is_dir():
         raise AppError("TRANSLATOR_UNAVAILABLE", "本机尚未配置离线翻译文件。", 503)
     # A single worker protects CPU capacity and serializes concurrent manual requests.

@@ -14,6 +14,11 @@ from app.services.provenance import canonical_url
 
 RELEASE_TAG = re.compile(r"\b(?:v\d+\.\d+(?:\.\d+)*|\d+\.\d+(?:\.\d+)+)(?:-[a-z0-9]+)*\b", re.I)
 DATASET_ID = re.compile(r"^[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+(?=\s*-)")
+VERSIONED_MODELS = (
+    re.compile(r"\bgpt[- ]\d+(?:\.\d+)?\s+(?:astra|sol|luna)\b", re.I),
+    re.compile(r"\bgemini\s+\d+(?:\.\d+)?\s+(?:hydrogen|neon|argon|carbon)\b", re.I),
+    re.compile(r"\bgenie\s+\d+(?:\.\d+)?\b", re.I),
+)
 STOP = set("""
 and are its the there they them than then very you your been both does have each much our out too who yes
 about after also announce announces announcement another april august before between blog board
@@ -104,6 +109,8 @@ def load_articles(db, ids=None) -> list[Article]:
             source_host=host(website), direct=direct, parent=canonical_url(parent or ""),
             material_id=str(version.id) if version else None,
         )
+        if version and (editorial := version.payload.get("editorial_reference")):
+            snapshot["publication_precision"] = editorial["publication_precision"]
         output.append(Article(
             news, snapshot, terms(title), terms(summary),
             {name for name, pattern in ACTIONS.items() if pattern.search(title)},
@@ -127,6 +134,43 @@ def links_evidence(left: Article, right: Article, reasons: set[str]) -> tuple[bo
     return same_origin or explicit or identical_copy, cites
 
 
+def title_identity(title):
+    tokens = title.casefold()
+    if "gemini" in tokens and "mac" in tokens and re.search(r"computer use|use your mac|automate mac|control your mac", tokens):
+        return "desktop_control", {"gemini mac computer use"}
+    if re.search(r"\bgoogle(?:'s)?\b.*\bsearch upgrade\b", tokens):
+        return "search_deployment", {"google search upgrade"}
+    scope = "api_deployment" if re.search(r"\b(?:api|sdk)\b", tokens) else (
+        "product_deployment" if "project genie" in tokens else "model_release"
+    )
+    names = {re.sub(r"[-\s]+", " ", match[0].casefold()) for pattern in VERSIONED_MODELS for match in pattern.finditer(title)}
+    if re.search(r"\bfable\b", tokens) and re.search(r"\bmythos\b", tokens):
+        edition = re.findall(r"\b(?:fable|mythos)\s+(\d+(?:\.\d+)?)", tokens)
+        names.add("claude fable and mythos")
+        names.update(f"claude edition {part}" for part in edition)
+    return scope, names
+
+
+def metadata_signal(left: Article, right: Article, gap, different_origin):
+    if gap is None or gap > 1.5 or (left.body and right.body):
+        return None
+    scope_a, names_a = title_identity(left.snapshot["title"])
+    scope_b, names_b = title_identity(right.snapshot["title"])
+    common = names_a & names_b
+    editions_a = {name for name in names_a if name.startswith("claude edition ")}
+    editions_b = {name for name in names_b if name.startswith("claude edition ")}
+    if scope_a != scope_b or not common or (editions_a and editions_b and editions_a.isdisjoint(editions_b)):
+        return None
+    kinds = {left.snapshot["kind"], right.snapshot["kind"]}
+    if different_origin and kinds <= {"official", "media", "publisher"} and kinds & {"media", "publisher"}:
+        return "same_event", sorted(common), scope_a
+    locations = [urlsplit(article.snapshot["url"]).path.startswith("/intl/") for article in (left, right)]
+    if not different_origin and kinds == {"official"} and sum(locations) == 1 and left.url != right.url:
+        # Localization is a reviewable lineage hint, not independent evidence.
+        return "reprint", sorted(common), scope_a
+    return None
+
+
 def classify(left: Article, right: Article, common: set[str], reasons: set[str]) -> tuple[str, int, dict] | None:
     repost, cites = links_evidence(left, right, reasons)
     title = left.heading & right.heading & common
@@ -145,8 +189,11 @@ def classify(left: Article, right: Article, common: set[str], reasons: set[str])
     distinct_dataset = all(catalog_ids) and catalog_ids[0].group() != catalog_ids[1].group()
     different_origin = (left.news.source_id != right.news.source_id
                         and left.snapshot["source_host"] != right.snapshot["source_host"])
+    metadata = None if distinct_version or distinct_dataset else metadata_signal(left, right, gap, different_origin)
     if repost:
         relation, score = "reprint", 100
+    elif metadata:
+        relation, score = metadata[0], 78
     elif different_origin and not (distinct_version or distinct_dataset or different_action) and (close or cites) and (
         len(title) >= 3 and lexical >= .55 and (len(body) >= 2 or actions or cites)
         or cites and len(shared) >= 3 and len(title) >= 2
@@ -159,7 +206,8 @@ def classify(left: Article, right: Article, common: set[str], reasons: set[str])
     else:
         return None
     return relation, score, dict(
-        algorithm="lexical-v3", distinct_version=distinct_version, distinct_dataset=distinct_dataset,
+        algorithm="lexical-v4", distinct_version=distinct_version, distinct_dataset=distinct_dataset,
+        metadata_identity=metadata[1] if metadata else [], metadata_scope=metadata[2] if metadata else None,
         common_claims=[dict(metric=metric, unit=unit, value=value, periods=list(periods))
                        for metric, unit, value, periods in sorted(left.claim_keys & right.claim_keys)[:10]], heading_terms=sorted(title)[:20], summary_terms=sorted(body)[:20],
         shared_actions=sorted(actions), different_action=different_action, publication_gap_days=round(gap, 2) if gap is not None else None,
@@ -178,6 +226,9 @@ def discover_pairs(db, articles):
             buckets["term", term].add(article.news.id)
         for url in {article.url, article.parent, *article.references} - {None}:
             buckets["url", url].add(article.news.id)
+        scope, titles = title_identity(article.snapshot["title"])
+        for title in titles:
+            buckets[scope, title].add(article.news.id)
     pairs = {pair for bucket in buckets.values() for pair in combinations(sorted(bucket), 2)}
     duplicates = defaultdict(set)
     for entry in db.scalars(select(NewsDuplicate).where(or_(

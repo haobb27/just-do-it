@@ -184,3 +184,80 @@ def test_matching_value_with_different_headlines_remains_a_partial_fact(db_sessi
     match = candidate(db_session, a, b)
     assert match.relation == "shared_fact"
     assert match.signals["common_claims"][0]["value"] == "10000000000"
+
+
+def test_editorial_references_and_m1_preview_keep_metadata_only(db_session, client):
+    from app.services.editorial_references import Reference, reference, seed_industry
+    from app.services.translations import news_tasks
+
+    seed_industry(db_session)
+    official = Reference(source="Google AI · 官方博客", title="Orchid Aurora event",
+                         url="https://blog.google/test/aurora/", published="2026-07-01", checked_on="2026-07-03")
+    media = Reference(source="TechCrunch · 科技媒体", title="News team independently covers the Orchid Aurora event",
+                      url="https://techcrunch.com/test/aurora/", published="2026-07-01T14:30:00+00:00", checked_on="2026-07-03")
+    a, created = reference(db_session, official)
+    assert created and not reference(db_session, official)[1]
+    alternate = official.model_copy(update={"url": official.url.rstrip("/")})
+    assert reference(db_session, alternate) == (a, False)
+    b, _ = reference(db_session, media)
+    assert not news_tasks(a) and not news_tasks(b) and not b.summary
+    db_session.commit()
+    decision = client.post("/api/v1/dossiers/editorial/review", json={
+        "left_id": str(a.id), "right_id": str(b.id), "relation": "same_event",
+        "note": "Reviewer determined both publishers covered the same launch", "verified_media": [str(b.id)],
+    })
+    entry = dossier(client, decision)
+    reading = client.get(f"/api/v1/news/{a.id}/reading").json()["event_dossiers"]
+    shown, = reading["candidates"]
+    assert shown["heading_terms"] == shown["summary_terms"] == [] and shown["publication_gap_days"] is None
+    base = "/api/v1/dossiers/" + entry["id"]
+    brief = dict(title_zh="示例事件发布", summary_zh="两个来源分别刊发了同一示例事件。", occurred_on="2026-07-01",
+                 entities=["Orchid"], source_ids=[str(a.id), str(b.id)], common_fact="发布方当天公开了示例事件。",
+                 note="Reviewed source text dates and attribution")
+    assert client.post(base + "/brief", json=brief).status_code == 200
+    preview = client.get(base + "/m1-evidence").json()
+    assert preview["ready_for_evidence"] and preview["existing_event_id"] is None
+    assert {item["publication_precision"] for item in preview["references"]} == {"day", "timestamp"}
+    assert all(item["material_id"] and item["evidence_kind"] == "title_reference" for item in preview["references"])
+    blocked = client.post(base + f"/sources/{b.id}/split", json={"note": "Remove reference from the dossier"})
+    assert blocked.json()["error"]["code"] == "DOSSIER_SPLIT_DEPENDENCY"
+    assert client.post(f"/api/v1/news/{b.id}/reading/translate").json()["error"]["code"] == "SOURCE_TRANSLATION_RESTRICTED"
+
+
+def test_split_and_undo_preserve_both_dossiers_and_prior_review(db_session, client):
+    official = item(db_session, "company", "official", "Example Aurora launch", "The Aurora launch press release.")
+    media = item(db_session, "wire", "media", "News desk reviews Aurora launch", "Independent coverage of the launch.")
+    db_session.commit()
+    result = client.post("/api/v1/dossiers/editorial/review", json={
+        "left_id": str(official.id), "right_id": str(media.id), "relation": "same_event",
+        "note": "Context verified by the editor", "verified_media": [str(media.id)],
+    })
+    entry = dossier(client, result)
+    path = "/api/v1/dossiers/" + entry["id"]
+    split = client.post(path + f"/sources/{media.id}/split", json={"note": "Split the reporting into a provisional dossier"}).json()
+    destination = client.get("/api/v1/dossiers/" + split["other_dossier_id"])
+    assert len(destination.json()["sources"]) == 1 and len(client.get(path).json()["sources"]) == 1
+    undo = client.post(f"/api/v1/dossiers/actions/{split['id']}/undo", json={"note": "Restore the original classification"})
+    assert undo.status_code == 200 and client.get("/api/v1/dossiers/" + split["other_dossier_id"]).status_code == 404
+    assert len(client.get(path).json()["sources"]) == 2
+    assert [row["kind"] for row in client.get(path).json()["audit"]] == ["undo", "split", "merge"]
+    undo_merge = client.post(f"/api/v1/dossiers/actions/{result.json()['action_id']}/undo",
+                             json={"note": "Withdraw the original merge; preserve decision history"})
+    assert undo_merge.status_code == 200 and client.get(path).status_code == 404
+
+
+def test_title_only_match_requires_same_model_scope_and_close_publication(db_session):
+    official = item(db_session, "modelvendor", "official", "Introducing Gemini 4 Neon for everyday work", "")
+    media = item(db_session, "technologydesk", "media", "Google launches Gemini 4 Neon for developers", "")
+    api = item(db_session, "technologydesk", "media", "Gemini 4 Neon added to the API", "")
+    other = item(db_session, "technologydesk", "media", "Gemini 4 Argon now supports automation", "")
+    later = item(db_session, "technologydesk", "media", "Gemini 4 Neon: six weeks with the new model", "")
+    later.published_at = datetime(2026, 11, 23, tzinfo=timezone.utc)
+    db_session.commit()
+    scan(db_session, [official.id, media.id, api.id, other.id, later.id])
+    correct = candidate(db_session, official, media)
+    assert correct.status == "pending" and correct.relation == "same_event"
+    assert correct.signals["metadata_identity"] == ["gemini 4 neon"]
+    for separate in [api, other, later]:
+        match = candidate(db_session, official, separate)
+        assert not match or match.relation != "same_event"
