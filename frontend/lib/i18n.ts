@@ -49,7 +49,8 @@ export interface TextTranslations {
 export function newsDisplay(news: NewsOut) {
   return {
     title: news.translation?.title_zh ?? news.title,
-    summary: news.translation?.summary_zh ?? news.summary,
+    summary: news.translation?.summary_zh ??
+      (news.translation?.summary_status && news.translation.summary_status !== "original_zh" ? "" : news.summary),
     label: news.translation?.method === "synthetic-fixture" ? "测试译文" : news.translation && translationLabels[news.translation.status],
   };
 }

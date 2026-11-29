@@ -31,6 +31,7 @@ export function sourceKindLabel(kind: string): string {
   if (kind === "index") return "第三方索引";
   if (kind === "repost") return "转载来源";
   if (kind === "publisher") return "发布平台 / 社区作者";
+  if (kind === "research") return "研究来源 / 预印本";
   if (kind === "community") return "社区来源";
   if (!kind || kind === "unknown") return "来源性质未标注";
   return `来源类型：${kind}`;

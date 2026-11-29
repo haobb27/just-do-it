@@ -10,7 +10,7 @@ import type { NewsOut } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 import { domainName } from "@/lib/world";
 import { NewsProvenance } from "./source-provenance";
-import { ErrorNotice, Loading, OriginalLink } from "./ui";
+import { ErrorNotice, Loading, OriginalLink, SourceLabel } from "./ui";
 
 interface Reading {
   entities: string[]; editorial: { description: string }[]; translation_enabled: boolean;
@@ -18,6 +18,7 @@ interface Reading {
   started_at?: string | null;
   configured: boolean; limit_reached: boolean; can_analyze: boolean; provider: string; model: string;
   validation_failure?: string | null; error_code: string | null; failure_stage: string | null;
+  metadata_only?: boolean;
   excerpts: { original: string; zh: string | null }[]; page_version: number | null; page_observed_at: string | null;
 }
 
@@ -72,14 +73,14 @@ export default function NewsReader({ id }: { id: string }) {
   const event = news.event_id && `/events/${news.event_id}`;
   const errorCode = error instanceof ApiError ? error.code : data.error_code;
   const label = pending || data.state === "running" ? "正在分析" : event ? "分析完成"
-    : data.state === "insufficient" ? "资料不足" : errorCode || data.state === "failed" ? (data.validation_failure?.includes("evidence") ? "证据校验失败" : failureLabel(errorCode))
+    : data.metadata_only ? "来源仅供阅读" : data.state === "insufficient" ? "资料不足" : errorCode || data.state === "failed" ? (data.validation_failure?.includes("evidence") ? "证据校验失败" : failureLabel(errorCode))
     : !data.configured ? "模型服务未连接" : "尚未分析";
   async function translate() {
     setTranslating(true);
     setTranslationError(null);
     try {
       const result = await request<Reading>(path + "/translate", { method: "POST" });
-      if (result.news.translation?.status === "failed" || result.excerpts.some((x) => !x.zh && /[A-Za-z]/.test(x.original))) {
+      if (result.news.translation?.status === "failed" || result.news.translation?.summary_status === "failed" || result.excerpts.some((x) => !x.zh && /[A-Za-z]/.test(x.original))) {
         setTranslationError(new ApiError("TRANSLATION_INCOMPLETE", "部分原文的译文未通过本地质量检查，已保留原文。"));
       }
       reading.reload();
@@ -108,20 +109,21 @@ export default function NewsReader({ id }: { id: string }) {
   return <main className="page-stack reader break-anywhere">
     <nav className="breadcrumb"><Link href="/">资讯仪表盘</Link><span>/</span><Link href="/world">世界事件</Link></nav>
     <header className="event-heading">
-      <div className="item-meta"><span>{domainName(news.domain)}</span><span>{news.source_name}</span><time>{formatTime(news.published_at)}</time></div>
+      <div className="item-meta"><span>{domainName(news.domain)}</span><span>{news.source_name}</span><SourceLabel kind={news.source_kind} /><time>{formatTime(news.published_at)}</time></div>
       <h1>{display.title}</h1>{display.title !== news.title && <p lang="en" className="muted">{news.title}</p>}
       <p className="small muted">{news.is_demo ? "自编演示" : display.label}</p>
     </header>
-    <section className="card"><h2>核心简报</h2><p className="body-copy">{display.summary || "目前仅有标题，等待补充原始资料。"}</p>
+    <section className="card"><h2>核心简报</h2><p className="body-copy">{display.summary || (news.summary ? "暂无可用中文摘要。请展开原始资料查看来源摘要。" : "源端未提供可用摘要，或本渠道只保存题录。")}</p>
       {data.excerpts.length > 0 && <><h3>发布方网页摘录</h3>
         {data.excerpts.map((item) => <div key={item.original}><p>{item.zh || item.original}</p>
           {item.zh && <details><summary>核对这段英文原文</summary><blockquote lang="en">{item.original}</blockquote></details>}</div>)}
         <p className="small muted">未命中译文缓存的摘录保留原文。网页版本 {data.page_version} · 观察于 {formatTime(data.page_observed_at)} · 中文摘录使用本地译文</p></>}
       {data.translation_enabled && (news.translation?.status === "pending" || news.translation?.status === "failed" ||
+        news.translation?.summary_status === "pending" || news.translation?.summary_status === "failed" ||
         data.excerpts.some((item) => !item.zh && /[A-Za-z]/.test(item.original))) &&
         <button className="button" disabled={translating} onClick={() => void translate()}>{translating ? "正在本机翻译…" : "生成本地中文译文"}</button>}
       {!!translationError && <ErrorNotice error={translationError} />}
-      {!data.excerpts.length && <p className="small muted">当前可读内容来自来源标题和摘要。可在下方核对原始资料或补充许可范围内的网页摘录。</p>}
+      {!data.excerpts.length && <p className="small muted">{data.metadata_only ? "试点保留来源题录及许可范围内的摘要，可在下方核对原始资料。" : "可在下方核对原始资料或补充许可范围内的网页摘录。"}</p>}
     </section>
     <section className="card"><h2>关键事实与出处</h2><dl className="metadata">
       {data.entities.length > 0 && <div><dt>分析提及的主体</dt><dd>{data.entities.join("、")}</dd></div>}
@@ -138,7 +140,7 @@ export default function NewsReader({ id }: { id: string }) {
       })()}
       <details><summary>核对原始标题与摘要</summary><blockquote>{news.title}</blockquote><p>{news.summary || "未提供摘要"}</p></details>
       <div className="actions">{news.official_url && <OriginalLink url={news.official_url}>查看官方公告</OriginalLink>}
-        <OriginalLink url={news.url}>查看来源原文</OriginalLink></div>
+        <OriginalLink url={news.url}>查看来源原文</OriginalLink>{news.license_url && <OriginalLink url={news.license_url}>使用与署名条款</OriginalLink>}</div>
       <NewsProvenance newsId={id} onCapture={reading.reload} />
     </section>
     {!!data.editorial.length && <section className="card"><h2>为什么值得关注</h2><p className="small muted">已保存分析中的推断，仍待验证</p>
@@ -148,7 +150,7 @@ export default function NewsReader({ id }: { id: string }) {
       {event ? <div className="actions"><Link className="button button-primary" href={event + "/analysis"}>查看已保存的分析</Link>
         <Link className="button" href={event + "#impacts-heading"}>影响关系</Link><Link className="button" href={event + "/scenarios"}>假设推演</Link>
         <Link className="button" href={event + "/forecasts"}>预测命题</Link></div> : <>
-        <p>{news.is_demo ? "演示资讯仅供阅读。" : !data.configured ? "请先连接已获授权的运行时模型。"
+        <p>{news.is_demo ? "演示资讯仅供阅读。" : data.metadata_only ? "试点渠道的资讯可用于阅读和回查原文。" : !data.configured ? "请先连接已获授权的运行时模型。"
           : data.limit_reached ? "已达到本地累计调用上限，请核对调用审计。" : data.state === "insufficient" ? "可先补充官方网页摘录。"
           : `运行时模型 · ${data.model}。分析会核对引用，并区分发布方声明、推断和假设。`}</p>
         {!!error && <ErrorNotice error={error} />}

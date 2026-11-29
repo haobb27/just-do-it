@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -26,6 +26,8 @@ class TranslationCache(Base):
 
 class NewsTranslationOut(BaseModel):
     status: Literal["translated", "pending", "failed", "original_zh", "unsupported"]
+    title_status: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    summary_status: str | None = Field(default=None, exclude_if=lambda value: value is None)
     source_language: str
     source_hash: str
     title_zh: str | None = None

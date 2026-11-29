@@ -8,7 +8,7 @@ from app.adapters.local_translation import LocalTranslator, TranslationError
 from app.errors import AppError
 from app.models import NewsItem
 from app.services.reading import page_passage
-from app.services.translations import Task, cache_rows, news_task
+from app.services.translations import Task, cache_rows, news_tasks
 from app.translate import record_attempt, render
 
 
@@ -23,7 +23,7 @@ def translate_reading(db: Session, news: NewsItem, directory: Path | None) -> No
     # A single worker protects CPU capacity and serializes concurrent manual requests.
     if not db.scalar(text("SELECT pg_try_advisory_xact_lock(710020)")):
         raise AppError("TRANSLATOR_BUSY", "本机译文正在生成，请稍后刷新。", 409)
-    tasks = [news_task(news), *(Task({"text": line}) for line in
+    tasks = [*news_tasks(news), *(Task({"text": line}) for line in
              page_passage(db, news).get("page_excerpt", "").splitlines())]
     cached = cache_rows(db, tasks)
     for task in tasks:

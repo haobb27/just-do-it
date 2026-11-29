@@ -33,6 +33,8 @@ class SourceFetchAttempt(Identity, Base):
     inserted: Mapped[int]
     updated: Mapped[int]
     duplicates: Mapped[int]
+    returned: Mapped[int | None]
+    pages: Mapped[int | None]
     error_code: Mapped[str | None] = mapped_column(String(50))
     failure_reason: Mapped[str | None] = mapped_column(Text)
     retry_after: Mapped[str | None] = mapped_column(Text)

@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.adapters.sources import SourceArticle
+from app.global_sources import catalog_article_url, catalog_source
 from app.models import NewsItem, Source, utcnow
 from app.provenance_models import NewsDuplicate, NewsMaterialVersion, SourceFetchAttempt, SourceIdentity
 from app.provenance_schemas import (
@@ -78,7 +79,9 @@ def material_from_item(news: NewsItem, article: SourceArticle | None = None) -> 
     src = news.source
     kind = identity_kind(src)
     raw = article or news
+    policy = catalog_source(src)
     direct = kind in {"official", "publisher"} and (
+        (policy and catalog_article_url(policy, raw.url)) or
         urlsplit(raw.url).hostname == urlsplit(src.website_url).hostname
         or raw.official_url == raw.url and src.adapter_type in {"github_releases", "govuk_search", "curated_official"}
     )
@@ -89,7 +92,7 @@ def material_from_item(news: NewsItem, article: SourceArticle | None = None) -> 
         publisher=src.name if direct else None,
         publisher_url=raw.url if direct else raw.official_url if kind == "repost" else None,
         repost_url=raw.url if kind == "repost" else None,
-        index_source=src.name if kind in {"index", "aggregator"} or src.adapter_type == "govuk_search" else None,
+        index_source=src.name if kind in {"index", "aggregator"} or src.adapter_type in {"govuk_search", "govuk_global"} else None,
         official_link_status="declared" if kind == "official" and (direct or raw.official_url) else "unverified",
         status="feed_metadata" if article else "legacy_unverified",
         published_at=raw.published_at, updated_at=raw.source_updated_at,

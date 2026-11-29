@@ -13,6 +13,7 @@ from app.errors import AppError
 from app.event_candidate_schemas import CandidateOut, CandidateReview
 from app.event_link_schemas import EventLinkCreate, EventLinkOut
 from app.forecast_api import router as forecast_router
+from app.global_sources import catalog_source
 from app.models import Event, ModelCall, NewsItem, Scenario, Source, utcnow
 from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
 from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
@@ -37,7 +38,13 @@ from app.services.event_links import create_event_link, graph_with_links, list_e
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
 from app.services.page_capture import can_capture_url, capture_page
-from app.services.provenance import fetch_history, material_from_item, material_history, observe_material
+from app.services.provenance import (
+    canonical_url,
+    fetch_history,
+    material_from_item,
+    material_history,
+    observe_material,
+)
 from app.services.reading import has_material, page_passage
 from app.services.reading_translation import translate_reading
 from app.services.scenarios import (
@@ -73,6 +80,8 @@ def news_out(news: NewsItem, translation: NewsTranslationOut | None = None) -> N
         source_id=news.source_id,
         source_name=news.source.name,
         source_kind=news.source.source_kind,
+        canonical_url=canonical_url(news.official_url or news.url),
+        license_url=news.source.license_url,
         external_id=news.external_id,
         title=news.title,
         summary=news.summary,
@@ -133,7 +142,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.4 B++ · 资讯阅读与分析",
+        phase="V2.5 B · 全球资讯采集",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -177,8 +186,19 @@ def news_list(
     offset: int = Query(0, ge=0),
     source_id: UUID | None = None,
     data_mode: Literal["all", "live", "demo"] = "all",
+    scope: Literal["ai", "all"] = "ai",
+    source_kind: Literal["official", "publisher", "research", "community", "index"] | None = None,
+    order: Literal["recent", "published"] = "recent",
 ):
-    conditions = [NewsItem.domain == "ai"]
+    conditions = [NewsItem.domain == "ai"] if scope == "ai" else []
+    if source_kind == "index":
+        conditions.append(NewsItem.source.has(Source.source_kind.in_(("index", "aggregator"))))
+    elif source_kind == "publisher":
+        conditions.append(NewsItem.source.has(Source.source_kind.in_(("publisher", "media", "repost"))))
+    elif source_kind:
+        conditions.append(NewsItem.source.has(Source.source_kind == source_kind))
+    date_order = (NewsItem.published_at.desc().nulls_last() if order == "published"
+                  else func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc())
     if source_id:
         conditions.append(NewsItem.source_id == source_id)
     if data_mode != "all":
@@ -189,7 +209,7 @@ def news_list(
         .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
         .where(*conditions)
         .order_by(
-            func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(),
+            date_order,
             NewsItem.fetched_at.desc(),
             NewsItem.id,
         )
@@ -243,6 +263,7 @@ def reading(news_id: UUID, db: DB):
     settings = get_settings()
     total = db.scalar(select(func.count()).select_from(ModelCall))
     material_ok = has_material(news.summary, passage.get("page_excerpt", ""))
+    metadata_only = catalog_source(news.source) is not None
     if news.event:
         state = "completed"
     elif latest and latest.status == "running":
@@ -257,7 +278,8 @@ def reading(news_id: UUID, db: DB):
         "news": news_out(news, news_translations(db, [news])[news.id]),
         "started_at": latest.started_at if state == "running" and latest else None,
         "state": state, "can_analyze": bool(not news.is_demo and not news.event and material_ok
-            and settings.llm_configured and total < settings.llm_max_calls and state != "running"),
+            and not metadata_only and settings.llm_configured and total < settings.llm_max_calls and state != "running"),
+        "metadata_only": metadata_only,
         "provider": settings.llm_provider, "model": settings.llm_model,
         "configured": settings.llm_configured, "limit_reached": total >= settings.llm_max_calls,
         "translation_enabled": bool(settings.local_translation_dir),
@@ -288,13 +310,13 @@ def provenance_item(db: Session, news_id: UUID) -> NewsItem:
 @router.get("/news/{news_id}/provenance", response_model=MaterialHistoryOut)
 def news_provenance(news_id: UUID, db: DB, limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0)):
     news = provenance_item(db, news_id)
-    return material_history(db, news, not news.is_demo and can_capture_url(news.url), limit, offset)
+    return material_history(db, news, not news.is_demo and catalog_source(news.source) is None and can_capture_url(news.url), limit, offset)
 
 
 @router.post("/news/{news_id}/provenance/capture", response_model=MaterialHistoryOut)
 def capture_news_provenance(news_id: UUID, db: DB):
     news = provenance_item(db, news_id)
-    if news.is_demo or not can_capture_url(news.url):
+    if news.is_demo or catalog_source(news.source) or not can_capture_url(news.url):
         raise AppError("PAGE_CAPTURE_UNSUPPORTED", "这条资讯的链接暂不支持采集原始网页。", 422)
     settings = get_settings()
     db.execute(text("SELECT pg_advisory_xact_lock(710026, hashtext(:news))"), {"news": str(news_id)})
@@ -310,8 +332,11 @@ def capture_news_provenance(news_id: UUID, db: DB):
 @router.post("/news/{news_id}/analyze", response_model=EventOut)
 def analyze(news_id: UUID, request: Request, db: DB):
     settings = get_settings()
+    article = find_news(db, news_id)
+    if catalog_source(article.source) and not article.event:
+        raise AppError("SOURCE_ANALYSIS_NOT_ENABLED", "首批来源仅开启采集及获准的离线翻译，尚未开放生成式分析。", 409)
     event = analyze_news(
-        db, find_news(db, news_id), get_model_adapter(settings), settings, request_id=request.state.request_id
+        db, article, get_model_adapter(settings), settings, request_id=request.state.request_id
     )
     db.expire(event.news, ["event"])
     return event_out(event, news_translations(db, [event.news])[event.news_item_id])

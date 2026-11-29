@@ -15,6 +15,7 @@ from app.adapters.sources import (
 )
 from app.config import Settings
 from app.errors import AppError
+from app.global_sources import ARXIV_AI, BY_NAME, catalog_source
 from app.models import NewsItem, Source, utcnow
 from app.provenance_models import SourceFetchAttempt
 from app.schemas import IngestionResult, SourceOut
@@ -37,6 +38,7 @@ def source_health(source: Source, has_cached_news: bool) -> SourceOut:
     }.get(error_code, "unavailable" if source.last_status == "error" else "success" if source.last_status == "ok" else "pending")
     return SourceOut.model_validate(source).model_copy(update={
         "health": health, "last_error_code": error_code, "has_cached_news": has_cached_news,
+        "policy": catalog_source(source).policy() if catalog_source(source) else None,
     })
 
 
@@ -45,22 +47,26 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
     # A source's validators, cooldown and observations must advance in request order.
     source = db.scalars(select(Source).where(Source.id == source.id).with_for_update()
                         .execution_options(populate_existing=True)).one()
-    interval = CACHE_INTERVALS.get(source.adapter_type)
+    policy = catalog_source(source)
+    interval = timedelta(seconds=3) if policy and policy.endpoint == ARXIV_AI else CACHE_INTERVALS.get(source.adapter_type)
     failure_interval = HF_FAILURE_COOLDOWN if source.feed_url == HUGGING_FACE_BLOG_URL else interval
     adapter = None
 
     def finish(result, inserted=0, updated=0, duplicates=0, exc=None):
         headers = getattr(adapter, "response_headers", {})
+        returned = getattr(adapter, "returned", None)
+        pages = getattr(adapter, "pages", 0)
         db.add(SourceFetchAttempt(
             source_id=source.id, started_at=start, finished_at=utcnow(), duration_ms=int((monotonic() - timer) * 1000),
             http_status=getattr(adapter, "http_status", None), result=result, inserted=inserted, updated=updated,
-            duplicates=duplicates, error_code=exc.code if exc else None, failure_reason=exc.message if exc else None,
+            duplicates=duplicates, returned=returned, pages=pages, error_code=exc.code if exc else None, failure_reason=exc.message if exc else None,
             retry_after=headers.get("retry-after"), etag=headers.get("etag"), last_modified=headers.get("last-modified"),
         ))
         response = IngestionResult(
             source_id=source.id, source_name=source.name,
             status={"failed": "error", "cooldown": "cached"}.get(result, "ok"),
-            inserted=inserted, updated=updated, skipped=updated + duplicates,
+            inserted=inserted, updated=updated, skipped=updated + duplicates, returned=returned,
+            duplicates=duplicates, pages=pages,
             error=source.last_error if result in {"failed", "cooldown"} else None, next_fetch_at=source.next_fetch_at,
         )
         db.commit()
@@ -72,6 +78,8 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
     logger.info("Feed attempt source_id=%s adapter=%s", source.id, source.adapter_type)
     outcome = "success"
     try:
+        if not policy and (source.name in BY_NAME or source.adapter_type in {"govuk_global", "global_rss"}):
+            raise AppError("FEED_POLICY_MISMATCH", "来源配置与登记许可入口不一致。", 409)
         adapter = get_source_adapter(source.adapter_type, settings)
         prior = db.scalar(select(SourceFetchAttempt).where(
             SourceFetchAttempt.source_id == source.id, SourceFetchAttempt.result == "success",
@@ -91,7 +99,13 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
         headers = getattr(adapter, "response_headers", {})
         status = getattr(adapter, "http_status", None)
         retry = parse_retry_after(headers.get("retry-after"), utcnow())
-        if failure_interval is not None or isinstance(exc, FeedRateLimited) or status and status >= 500 or retry:
+        if policy:
+            source.rate_limit_streak = min(source.rate_limit_streak + 1, 6)
+            cooldown = timedelta(minutes=2 ** (source.rate_limit_streak - 1))
+            if status in (403, 429):
+                cooldown = max(cooldown, timedelta(minutes=30))
+            source.next_fetch_at = max(utcnow() + cooldown, retry) if retry else utcnow() + cooldown
+        elif failure_interval is not None or isinstance(exc, FeedRateLimited) or status and status >= 500 or retry:
             now = utcnow()
             source.next_fetch_at = now + (failure_interval or timedelta(minutes=5))
             if isinstance(exc, FeedRateLimited):
@@ -123,7 +137,7 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
                 official_url=article.official_url if source.source_kind == "official" else None,
                 source_updated_at=article.source_updated_at,
                 source_category=article.source_category,
-                domain="ai",
+                domain=policy.domain if policy else "ai",
                 is_demo=False,
             )
             .on_conflict_do_nothing(constraint="uq_news_source_external")

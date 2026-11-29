@@ -126,6 +126,7 @@ class SourceOut(BaseModel):
     last_error_code: str | None = None
     health: Literal["pending", "success", "rate_limited", "network_error", "upstream_error", "unavailable"] = "pending"
     has_cached_news: bool = False
+    policy: dict | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class NewsOut(BaseModel):
@@ -136,6 +137,8 @@ class NewsOut(BaseModel):
     source_name: str
     source_kind: str
     external_id: str
+    canonical_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    license_url: str | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str
     summary: str
     url: str
@@ -169,6 +172,9 @@ class IngestionResult(BaseModel):
     inserted: int
     updated: int = 0
     skipped: int
+    returned: int | None = None
+    duplicates: int = 0
+    pages: int = 0
     error: str | None = None
 
 

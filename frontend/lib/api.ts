@@ -67,6 +67,9 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 export interface NewsQuery {
   data_mode?: DataMode;
   source_id?: string;
+  source_kind?: string;
+  scope?: "all";
+  order?: "published";
   limit?: number;
   offset?: number;
 }
@@ -82,6 +85,9 @@ export const api = {
       limit: String(query.limit ?? 20),
       offset: String(query.offset ?? 0),
     });
+    if (query.scope) params.set("scope", query.scope);
+    if (query.order) params.set("order", query.order);
+    if (query.source_kind) params.set("source_kind", query.source_kind);
     if (query.source_id) params.set("source_id", query.source_id);
     return request<NewsPage>(`/news?${params}`, { signal });
   },

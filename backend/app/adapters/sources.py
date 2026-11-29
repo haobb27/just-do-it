@@ -90,10 +90,13 @@ class FeedTransport:
         self.client = client
         self.validators: dict[str, str] = {}
         self.http_status: int | None = None
+        self.pages = 0
+        self.returned: int | None = None
         self.response_headers: dict[str, str] = {}
 
     def check_response(self, response: httpx.Response, name: str):
         self.http_status = response.status_code
+        self.pages += 1
         self.response_headers = {
             key: value[:2048] for key in ("etag", "last-modified", "retry-after")
             if (value := response.headers.get(key)) and value.isascii()
@@ -116,6 +119,9 @@ def rss_time(timestamp) -> datetime | None:
 
 
 class RSSAdapter(FeedTransport):
+    validate_url = staticmethod(validate_feed_url)
+    accept = "application/rss+xml, application/atom+xml, application/xml, text/xml"
+
     def fetch(self, feed_url: str) -> list[SourceArticle]:
         if self.client is not None:
             return self._fetch(self.client, feed_url)
@@ -132,13 +138,13 @@ class RSSAdapter(FeedTransport):
     def _fetch(self, client: httpx.Client, feed_url: str) -> list[SourceArticle]:
         try:
             for hop in range(4):
-                validate_feed_url(feed_url)
+                self.validate_url(feed_url)
                 with client.stream(
                     "GET",
                     feed_url,
                     headers={
                         "User-Agent": "FutureLens/0.1 (RSS metadata reader)",
-                        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+                        "Accept": self.accept,
                         **(self.validators if hop == 0 else {}),
                     },
                 ) as response:
@@ -182,6 +188,7 @@ class RSSAdapter(FeedTransport):
         parsed = feedparser.parse(data)
         if not parsed.get("version") or (parsed.bozo and not parsed.entries):
             raise AppError("FEED_INVALID", "外部响应不是可解析的 RSS/Atom，未导入资料。", 502)
+        self.returned = len(parsed.entries)
         articles = []
         for entry in parsed.entries[: self.settings.feed_max_items]:
             title = plain_text(entry.get("title", ""), 500)
@@ -423,6 +430,10 @@ def source_datetime(value: object) -> datetime | None:
 
 
 def get_source_adapter(adapter_type: str, settings: Settings) -> SourceAdapter:
+    if adapter_type in {"global_rss", "govuk_global"}:
+        from app.adapters.global_feeds import GlobalRSS, GovernmentAnnouncements
+
+        return GlobalRSS(settings) if adapter_type == "global_rss" else GovernmentAnnouncements(settings)
     if adapter_type == "rss":
         return RSSAdapter(settings)
     if adapter_type == "govuk_search":

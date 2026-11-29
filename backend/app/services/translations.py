@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.event_candidate_models import EventLinkCandidate
+from app.global_sources import catalog_source
 from app.models import (
     Event,
     Forecast,
@@ -77,6 +78,13 @@ def news_task(news: NewsItem) -> Task:
     return Task({"title_zh": news.title, "summary_zh": news.summary}, news.id, news.source_category == "software_release")
 
 
+def news_tasks(news: NewsItem) -> list[Task]:
+    task = news_task(news)
+    if not catalog_source(news.source):
+        return [task]
+    return [Task({key: value}, news.id) for key, value in task.values.items() if value.strip()]
+
+
 def collect(value, field: str = "") -> Iterator[str]:
     if isinstance(value, dict):
         for key, item in value.items():
@@ -132,10 +140,26 @@ def cache_rows(db: Session, tasks: Iterable[Task]) -> dict[str, TranslationCache
 
 
 def news_translations(db: Session, items: Iterable[NewsItem]) -> dict[UUID, NewsTranslationOut]:
-    tasks = [news_task(news) for news in items]
-    rows = cache_rows(db, tasks)
+    by_id = {news.id: (news_task(news), news_tasks(news)) for news in items}
+    rows = cache_rows(db, (task for base, parts in by_id.values() for task in (base, *parts)))
     result = {}
-    for task in tasks:
+    for base, parts in by_id.values():
+        if parts != [base]:
+            statuses, values, translated = {}, {}, []
+            for part in parts:
+                field = next(iter(part.values))
+                row = rows.get(part.key)
+                statuses[field] = row.status if row else {"zh": "original_zh", "und": "unsupported"}.get(part.language, "pending")
+                if row and row.status == "translated":
+                    values[field] = row.content[field]
+                    translated.append(row)
+            state = statuses.get("title_zh", "unsupported")
+            latest = max(translated, key=lambda row: row.updated_at) if translated else None
+            result[base.news_id] = NewsTranslationOut(source_language=base.language, source_hash=base.source_hash,
+                status=state, title_status=state, summary_status=statuses.get("summary_zh", "missing"),
+                method=latest.method if latest else None, updated_at=latest.updated_at if latest else None, **values)
+            continue
+        task = base
         row = rows.get(task.key)
         source = task.language
         status = row.status if row else {"zh": "original_zh", "und": "unsupported"}.get(source, "pending")

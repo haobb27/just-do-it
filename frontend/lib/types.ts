@@ -18,6 +18,8 @@ export interface SourceOut {
   source_kind: string;
   usage_notes: string;
   license_url?: string | null;
+  policy?: { frequency: string; translate: boolean; abstract_generation: boolean; model_analysis: boolean; public_display: string; commercial_use: string; attribution: string; fields: string[] };
+
   enabled: boolean;
   last_fetched_at: string | null;
   last_success_at?: string | null;
@@ -35,6 +37,8 @@ export interface NewsOut {
     status: "translated" | "pending" | "failed" | "original_zh" | "unsupported";
     source_language: string;
     source_hash: string;
+    title_status?: string;
+    summary_status?: string;
     title_zh: string | null;
     summary_zh: string | null;
     method: string | null;
@@ -50,6 +54,7 @@ export interface NewsOut {
   url: string;
   published_at: string | null;
   official_url?: string | null;
+  license_url?: string | null;
   source_updated_at?: string | null;
   source_category?: string | null;
   verification_status?: "official_source" | "pending" | "demo";

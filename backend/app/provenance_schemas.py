@@ -23,6 +23,8 @@ class FetchAttemptOut(BaseModel):
     inserted: int
     updated: int
     duplicates: int
+    returned: int | None = None
+    pages: int | None = None
     error_code: str | None
     failure_reason: str | None
     retry_after: str | None

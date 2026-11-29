@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.adapters.local_translation import LocalTranslator, TranslationError
 from app.database import get_engine
+from app.global_sources import catalog_source
 from app.models import Event, ForecastDataset, NewsItem, utcnow
 from app.provenance_models import NewsMaterialVersion
 from app.services.reading import page_passage
-from app.services.translations import Task, cache_rows, dataset_texts, event_texts, language, news_task
+from app.services.translations import Task, cache_rows, dataset_texts, event_texts, language, news_tasks
 from app.translation_models import TranslationCache
 
 RELEASE_TITLE = re.compile(r"[\w][\w .+/_-]* v\d+(?:\.\d+)+(?:[-+][\w.-]+)?", re.ASCII)
@@ -33,8 +34,11 @@ def render(task: Task, translate: Callable[[str], str]) -> dict[str, str]:
     return result
 
 
-def pending_tasks(db: Session) -> tuple[list[Task], list[Task]]:
-    news = [news_task(item) for item in db.scalars(select(NewsItem).order_by(NewsItem.fetched_at.desc(), NewsItem.id))]
+def pending_tasks(db: Session, *, global_only: bool = False) -> tuple[list[Task], list[Task]]:
+    news = [task for item in db.scalars(select(NewsItem).order_by(NewsItem.fetched_at.desc(), NewsItem.id))
+            if not global_only or catalog_source(item.source) for task in news_tasks(item)]
+    if global_only:
+        return news, []
     texts = set()
     for item in db.scalars(select(NewsItem).where(NewsItem.id.in_(select(NewsMaterialVersion.news_id)
                                  .where(NewsMaterialVersion.capture_kind == "page")))):
@@ -69,8 +73,8 @@ def record_attempt(db: Session, task: Task, method: str, status: str, output: di
         ).on_conflict_do_nothing(index_elements=[TranslationCache.key]))
 
 
-def run_batch(db: Session, translate: Callable[[str], str], method: str, limit: int, *, retry_failed: bool = False):
-    news, analysis = pending_tasks(db)
+def run_batch(db: Session, translate: Callable[[str], str], method: str, limit: int, *, retry_failed: bool = False, global_only: bool = False):
+    news, analysis = pending_tasks(db, global_only=global_only)
     candidates = [task for task in (*news, *analysis) if task.language == "en"]
     existing = cache_rows(db, candidates)
     statuses = {key: row.status for key, row in existing.items()}
@@ -102,6 +106,7 @@ def main():
     parser.add_argument("--threads", type=int, choices=range(1, 9), default=4)
     parser.add_argument("--limit", type=int, choices=range(1, 1001), default=250, metavar="1..1000")
     parser.add_argument("--interval", type=int, default=0, help="Scan for newly saved or edited content each N seconds.")
+    parser.add_argument("--global-only", action="store_true", help="Only translate the reviewed global-source pilot.")
     parser.add_argument("--retry-failed", action="store_true", help="Retry failed entries in a single run.")
     args = parser.parse_args()
     if args.interval < 0 or (args.interval and (args.interval < 15 or args.retry_failed)):
@@ -115,7 +120,7 @@ def main():
         try:
             while True:
                 with Session(get_engine()) as db:
-                    print(json.dumps(run_batch(db, translator, translator.method, args.limit, retry_failed=args.retry_failed)), flush=True)
+                    print(json.dumps(run_batch(db, translator, translator.method, args.limit, retry_failed=args.retry_failed, global_only=args.global_only)), flush=True)
                 if not args.interval:
                     break
                 sleep(args.interval)
