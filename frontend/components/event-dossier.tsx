@@ -6,6 +6,7 @@ import { request } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
 import { domainName } from "@/lib/world";
+import { DossierAnalysis } from "./dossier-analysis";
 import { ErrorNotice, Loading, OriginalLink } from "./ui";
 
 interface Article {
@@ -218,6 +219,7 @@ export default function EventDossier({ id }: { id: string }) {
       <div className="actions"><a className="text-link" href={`/api/v1/dossiers/${d.id}/m1-evidence`}>M1 证据清单 →</a></div>
       {d.existing_event_id && <Link className="text-link" href={`/events/${d.existing_event_id}`}>打开既有事件与影响分析 →</Link>}
     </header>
+    <DossierAnalysis key={d.id} id={d.id} />
     <section className="card"><h2>来源与时间线</h2>
       <p>收录 {d.sources.length} 篇 · 可区分的来源 {d.independent_origins} 组
         · {d.confidence === "disputed" ? "有待核对的口径分歧" : d.confidence === "multiple_origins" ? "已有多组来源" : "交叉验证依据有限"}</p>

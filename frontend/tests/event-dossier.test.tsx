@@ -3,6 +3,8 @@ import { expect, test, vi } from "vitest";
 import EventDossier, { NewsDossiers, type ArticleDossiers } from "@/components/event-dossier";
 import * as api from "@/lib/api";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 test("reviews a candidate with a note and leaves original sources linked", async () => {
   const article = {
     source: "Publisher", title: "Reported original", kind: "media", summary: "", url: "https://example.invalid/report",
@@ -27,7 +29,8 @@ test("reviews a candidate with a note and leaves original sources linked", async
 });
 
 test("shows reviewed common facts and separates independent reporting from an official reference", async () => {
-  const request = vi.spyOn(api, "request").mockResolvedValue({
+  const request = vi.spyOn(api, "request").mockImplementation(async (path) => path.endsWith("/analysis")
+    ? { state: "insufficient_material", can_start: false, sources: [], excluded: [], versions: [] } : {
     id: "dossier-1", title: "示例发布", summary_zh: "官方和媒体分别报道示例发布。", category: "ai",
     occurred_at: "2026-07-01T00:00:00Z", first_seen_at: "2026-07-01T00:00:00Z", entities: [],
     independent_origins: 2, confidence: "multiple_origins", existing_event_id: null,

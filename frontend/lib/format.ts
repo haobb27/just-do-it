@@ -3,6 +3,7 @@ import type { KnowledgeKind } from "./types";
 export const kindLabels: Record<KnowledgeKind, string> = {
   fact: "事实",
   official_statement: "官方声明",
+  media_report: "媒体报道",
   inference: "推断",
   assumption: "假设",
 };

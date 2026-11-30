@@ -2,14 +2,17 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.dossier_models import NewsMatch
 from app.errors import AppError
+from app.services.dossier_analysis import run as run_analysis
+from app.services.dossier_analysis import status as analysis_status
 from app.services.dossier_audit import m1_preview, make_action, split_member, store_brief, undo_action
 from app.services.dossiers import CONTENTION_LOCK, detail, match_out, review, scan
 from app.services.news_matching import links_evidence, load_articles
@@ -49,9 +52,24 @@ class Brief(DecisionNote):
     differences: str = Field(default="", max_length=700)
 
 
+class DossierAnalysisResult(BaseModel):
+    event_id: UUID
+    reused: bool
+
+
 @router.get("/dossiers/{dossier_id}")
 def dossier_detail(dossier_id: UUID, db: DB):
     return detail(db, dossier_id)
+
+
+@router.get("/dossiers/{dossier_id}/analysis")
+def get_dossier_analysis(dossier_id: UUID, db: DB):
+    return analysis_status(db, dossier_id, get_settings())
+
+
+@router.post("/dossiers/{dossier_id}/analysis", response_model=DossierAnalysisResult)
+def analyze_dossier(dossier_id: UUID, db: DB, request: Request):
+    return run_analysis(db, dossier_id, get_settings(), request.state.request_id)
 
 
 @router.get("/dossiers/{dossier_id}/m1-evidence")

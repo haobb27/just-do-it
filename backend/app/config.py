@@ -1,11 +1,21 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
-from pydantic import Field, HttpUrl, SecretStr, model_validator
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class DossierEvidenceGrant(BaseModel):
+    terms_url: HttpUrl
+    basis: str = Field(min_length=10, max_length=1000)
+    local_model_analysis: Literal[True]
+    internal_excerpt_display: Literal[True]
+    chinese_derivation: Literal[True]
+    include_title: bool = False
 
 
 class Settings(BaseSettings):
@@ -16,6 +26,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://futurelens:futurelens@127.0.0.1:5432/futurelens"
     llm_provider: Literal["disabled", "openai-compatible", "qoder-sdk", "local-llama"] = "disabled"
     qoder_access_token: SecretStr = SecretStr("")
+    dossier_analysis_enabled: bool = False
+    dossier_evidence_grants: dict[UUID, DossierEvidenceGrant] = Field(default_factory=dict)
     llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = ""

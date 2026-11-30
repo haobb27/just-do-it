@@ -36,7 +36,9 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
   const zh = (value: string) => translateText(translations, value);
   return <TranslationProvider value={translations}><div className="page-stack">
     <nav className="breadcrumb" aria-label="面包屑"><Link href="/world">世界事件</Link><span aria-hidden="true">/</span><span>{showAnalysis ? "结构分析" : "事件详情"}</span></nav>
-    <header className="event-heading break-anywhere"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{(event.world?.domains ?? [event.domain]).map(domainName).join(" · ")}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title === event.news.title ? originalNews.title : zh(event.title)}</h1><p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p></header>
+    <header className="event-heading break-anywhere"><div className="item-meta"><span className={event.is_demo ? "demo-label" : "live-label"}>{event.is_demo ? "自编演示" : "真实资讯事件"}</span><span>{(event.world?.domains ?? [event.domain]).map(domainName).join(" · ")}</span><span>整理于 {formatTime(event.created_at)}</span></div><h1>{event.title === event.news.title ? originalNews.title : zh(event.title)}</h1>{event.dossier_id
+      ? <Link className="text-link" href={`/dossiers/${event.dossier_id}`}>查看多来源事件档案 →</Link>
+      : <p className="muted">关联来源：{event.news.source_name} · <SourceLabel kind={event.news.source_kind} /></p>}</header>
     {event.is_demo && <DemoNotice />}
     <TranslationNotice value={translations} />
     {event.world && <section className="card">
@@ -88,7 +90,9 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
   }, [response.event_id]);
   return <>
     {response.is_demo && <p className="notice notice-demo">以下分析为自编演示结构，非模型输出。</p>}
-    <div className="notice"><strong>先区分表述，再核对证据</strong><p>当前分析依据单一来源的资料，不具备独立核实条件，因此不会自动标为事实。官方声明仍未经独立核验。以下仅分析现有材料，不提供预测。</p></div>
+    <div className="notice"><strong>先区分表述，再核对证据</strong><p>{response.dossier_id
+      ? "本报告保留各独立来源的原文和时间。出处已经定位，来源的主张仍需核验。"
+      : "当前分析依据单一来源的资料，不具备独立核实条件，因此不会自动标为事实。官方声明仍未经独立核验。以下仅分析现有材料，不提供预测。"}</p></div>
     <KindLegend />
     <div className="workspace-grid">
       <div className="event-main page-stack">
@@ -96,6 +100,13 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
         {([["事件背景", analysis.background], ["为什么值得关注", analysis.significance], ["潜在跨领域影响", analysis.cross_domain]] as const).map(([title, claims]) =>
           !!claims?.length && <section className="card" key={title}><h2>{title}</h2>{claims.map((claim, i) =>
             <div key={i}><ClaimContent claim={claim} evidenceCount={analysis.evidence.length} /></div>)}</section>)}
+        {response.dossier_id && (["common", "conflicts"] as const).map(key => <section className="card" key={key}>
+          <h2>{key === "common" ? "可比较的共同表述" : "来源分歧与待核验事项"}</h2>
+          {response.dossier_comparison?.[key]?.length ? response.dossier_comparison[key].map((group, index) =>
+            <div key={index}>{group.explanation && <p>{group.explanation}</p>}<ul className="clean-list">
+              {group.observations.map((row, i) => <li key={i}><blockquote>{row.quote}</blockquote><OriginalLink url={row.url}>{row.source}</OriginalLink></li>)}
+            </ul></div>) : <p>获准使用的资料中，暂未提取到可直接比较的表述。</p>}
+        </section>)}
         {!analysis.cross_domain?.length && <section className="card"><h2>潜在跨领域影响</h2><p>此次分析没有提出有引文支持的跨领域影响。</p></section>}
         {!!analysis.verification_questions?.length && <section className="card"><h2>有待验证的问题</h2><ul>
           {analysis.verification_questions.map((question, i) => <li key={i}>{zh(question)}</li>)}</ul></section>}
@@ -104,9 +115,12 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
         <section className="card"><h2>材料中的影响关系</h2><p className="small muted">影响方向为本次分析的归类，不表示未来结果。</p>{analysis.impacts.length ? <ul className="claim-list">{analysis.impacts.map((impact, index) => <li key={index}><div className="section-heading"><h3>{zh(impact.target)}</h3><span className="small muted">方向：{directionLabels[impact.direction]}</span></div><ClaimContent claim={impact} evidenceCount={analysis.evidence.length} /></li>)}</ul> : <p className="empty-copy">当前材料未提供足够的影响关系。</p>}</section>
         <section className="card" aria-labelledby="evidence-heading"><h2 id="evidence-heading">引用片段与原文</h2><p className="small muted">引用来自原始材料；不将“被引用”视为“已验证”。</p><ol className="evidence-list">{analysis.evidence.map((evidence, index) => {
           const metadata = response.evidence[index];
+          const dossierCitation = response.dossier_citations?.find(item => item.position === index);
           return <li className="evidence-card" id={`evidence-${index + 1}`} key={index} tabIndex={-1}>
             <div className="item-meta"><strong>引用 [{index + 1}]</strong><KindBadge kind={evidence.kind} /><span className="verification-label">{response.is_demo || metadata?.verification_status === "demo" ? "自编演示 · 不适用核验" : "未经独立核验"}</span></div>
             {zh(evidence.quote) !== evidence.quote && <p className="small">机器译文（供阅读） · {zh(evidence.quote)}</p>}
+            {dossierCitation && <p className="small muted">{dossierCitation.source_name} · {formatTime(dossierCitation.published_at)} ·
+              资料第 {dossierCitation.material_version} 版 · 来源组 {dossierCitation.independence_group} · <OriginalLink url={dossierCitation.permission.terms_url}>许可依据</OriginalLink></p>}
             <blockquote>{evidence.quote}</blockquote><div className="item-footer"><SourceLabel kind={metadata?.source_kind ?? "unknown"} /><OriginalLink url={evidence.url}>查看引用原文</OriginalLink></div><p className="small muted break-anywhere">{evidence.url}</p>
           </li>;
         })}</ol></section>

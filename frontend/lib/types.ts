@@ -2,7 +2,7 @@
 import type { EventLink } from "./event-links";
 import type { WorldEventInfo, WorldRelationInfo } from "./world";
 
-export type KnowledgeKind = "fact" | "official_statement" | "inference" | "assumption";
+export type KnowledgeKind = "fact" | "official_statement" | "media_report" | "inference" | "assumption";
 export type DataMode = "all" | "live" | "demo";
 
 export interface ErrorEnvelope {
@@ -87,6 +87,7 @@ export interface IngestionResponse {
 }
 
 export interface EventOut {
+  dossier_id?: string;
   id: string;
   title: string;
   summary: string;
@@ -144,7 +145,25 @@ export interface AnalysisOutput {
   uncertainties: string[];
 }
 
+export interface DossierCitation {
+  position: number;
+  evidence_id: string;
+  source_name: string;
+  role: string;
+  published_at: string;
+  material_id: string;
+  material_version: number;
+  independence_group: string;
+  permission: { terms_url: string };
+}
+
 export interface AnalysisResponse {
+  dossier_id?: string | null;
+  dossier_citations?: DossierCitation[];
+  dossier_comparison?: Partial<Record<"common" | "conflicts", {
+    explanation?: string;
+    observations: { quote: string; source: string; url: string; material_id: string }[];
+  }[]>>;
   event_id: string;
   is_demo: boolean;
   generation_method: string;

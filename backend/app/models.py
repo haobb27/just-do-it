@@ -16,6 +16,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    and_,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -70,7 +72,10 @@ class NewsItem(Identity, Base):
     domain: Mapped[str] = mapped_column(String(40), default="ai")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[Source] = relationship()
-    event: Mapped["Event | None"] = relationship(back_populates="news", uselist=False)
+    event: Mapped["Event | None"] = relationship(
+        primaryjoin=lambda: and_(NewsItem.id == Event.news_item_id, Event.analysis_dossier_id.is_(None)),
+        uselist=False, viewonly=True,
+    )
 
 
 event_entities = Table(
@@ -91,7 +96,12 @@ class Entity(Identity, Base):
 
 class Event(Identity, Base):
     __tablename__ = "events"
-    news_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("news_items.id"), unique=True)
+    __table_args__ = (
+        Index("uq_events_single_news", "news_item_id", unique=True, postgresql_where=text("analysis_dossier_id IS NULL")),
+        UniqueConstraint("analysis_dossier_id", "analysis_key", name="uq_events_dossier_analysis"),
+        CheckConstraint("(analysis_dossier_id IS NULL) = (analysis_key IS NULL)", name="ck_events_dossier_analysis_pair"),
+    )
+    news_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("news_items.id"))
     title: Mapped[str] = mapped_column(String(500))
     summary: Mapped[str] = mapped_column(Text)
     domain: Mapped[str] = mapped_column(String(40), index=True)
@@ -104,7 +114,9 @@ class Event(Identity, Base):
     input_snapshot: Mapped[dict] = mapped_column(JSONB)
     analysis_json: Mapped[dict] = mapped_column(JSONB)
     world: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
-    news: Mapped[NewsItem] = relationship(back_populates="event")
+    news: Mapped[NewsItem] = relationship()
+    analysis_dossier_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("event_dossiers.id", name="fk_events_analysis_dossier", use_alter=True))
+    analysis_key: Mapped[str | None] = mapped_column(String(64))
     entities: Mapped[list[Entity]] = relationship(secondary=event_entities)
     evidence: Mapped[list["Evidence"]] = relationship(order_by="Evidence.position")
 

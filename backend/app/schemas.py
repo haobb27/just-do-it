@@ -17,6 +17,7 @@ class StrictModel(BaseModel):
 class KnowledgeKind(StrEnum):
     FACT = "fact"
     OFFICIAL_STATEMENT = "official_statement"
+    MEDIA_REPORT = "media_report"
     INFERENCE = "inference"
     ASSUMPTION = "assumption"
 
@@ -184,6 +185,7 @@ class IngestionResponse(BaseModel):
 
 
 class EventOut(BaseModel):
+    dossier_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     id: UUID
     title: str
     summary: str
@@ -204,7 +206,27 @@ class EvidenceOut(EvidenceInput):
     verification_status: Literal["unverified", "demo"]
 
 
+class DossierCitation(BaseModel):
+    position: int
+    evidence_id: str
+    field: str
+    news_item_id: UUID
+    source_name: str
+    source_kind: str
+    role: str
+    url: HttpUrl
+    published_at: datetime
+    material_id: UUID
+    material_version: int
+    material_hash: str
+    independence_group: str
+    permission: dict
+
+
 class AnalysisResponse(BaseModel):
+    dossier_id: UUID | None = None
+    dossier_citations: list[DossierCitation] = Field(default_factory=list)
+    dossier_comparison: dict = Field(default_factory=dict)
     event_id: UUID
     is_demo: bool
     generation_method: str

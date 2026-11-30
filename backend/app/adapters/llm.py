@@ -5,7 +5,13 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import ValidationError
 
-from app.adapters.local_analysis import LOCAL_PROMPT, evidence_labels, local_schema, resolve_local
+from app.adapters.local_analysis import (
+    DOSSIER_PROMPT,
+    LOCAL_PROMPT,
+    evidence_labels,
+    local_schema,
+    resolve_local,
+)
 from app.adapters.telemetry import CallTelemetry
 from app.config import Settings
 from app.errors import AppError
@@ -103,11 +109,16 @@ class OpenAICompatibleAdapter:
         response_format = {"type": "json_object"}
         is_local = self.settings.llm_provider == "local-llama"
         schema = local_schema(prepared_source["evidence_candidates"]) if is_local else ModelAnalysisOutput.model_json_schema()
+        is_dossier = "evidence_sources" in source
         if is_local:
             prepared_source = {"source": source["source_name"], "domain": source.get("domain"),
-                "candidates": {label: {"field": item["field"], "text": item["text"]}
+                "candidates": {label: {key: item[key] for key in (
+                    ("field", "text", "source_name", "role", "independence_group", "published_at")
+                    if is_dossier else ("field", "text")
+                )}
                                for label, item in evidence_labels(prepared_source["evidence_candidates"]).items()}}
             response_format = {"type": "json_schema", "json_schema": {"name": "event_analysis", "schema": schema}}
+        prompt = (DOSSIER_PROMPT if is_dossier else LOCAL_PROMPT) if is_local else SYSTEM_PROMPT + "\nJSON schema:\n" + json.dumps(schema, ensure_ascii=False)
         if self.settings.llm_api_key.get_secret_value():
             headers["Authorization"] = f"Bearer {self.settings.llm_api_key.get_secret_value()}"
         self.telemetry.stage = "http_request"
@@ -121,7 +132,7 @@ class OpenAICompatibleAdapter:
                     "messages": [
                         {
                             "role": "system",
-                            "content": LOCAL_PROMPT if is_local else SYSTEM_PROMPT + "\nJSON schema:\n" + json.dumps(schema, ensure_ascii=False),
+                            "content": prompt,
                         },
                         {"role": "user", "content": json.dumps(prepared_source, ensure_ascii=False)},
                     ],

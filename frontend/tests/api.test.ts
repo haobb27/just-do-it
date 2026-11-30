@@ -107,7 +107,7 @@ describe("safe display helpers", () => {
     expect(safeUrl("http://example.com/path")).toBe("http://example.com/path");
   });
   it("uses Chinese labels and deterministic timezone formatting", () => {
-    expect(kindLabels).toEqual({ fact: "事实", official_statement: "官方声明", inference: "推断", assumption: "假设" });
+    expect(kindLabels).toEqual({ fact: "事实", official_statement: "官方声明", media_report: "媒体报道", inference: "推断", assumption: "假设" });
     expect(formatTime(null)).toBe("时间未提供");
     expect(formatTime("invalid")).toBe("时间无效");
     expect(formatTime("2026-11-20T08:00:00Z")).toContain("16:00");

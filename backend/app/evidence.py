@@ -63,6 +63,13 @@ def validation_failure(source, path, failure_type, rule, *, evidence_id=None,
 
 
 def evidence_candidates(source: dict) -> list[dict]:
+    if "evidence_sources" in source:
+        candidates = {}
+        for row in source["evidence_sources"]:
+            metadata = {key: value for key, value in row.items() if key not in {"title", "summary", "page_excerpt"}}
+            for item in evidence_candidates(row):
+                candidates.setdefault((item["url"], item["text"]), dict(item, **metadata))
+        return list(candidates.values())
     try:
         url = HttpUrl(source["url"])
     except (ValidationError, KeyError):
@@ -86,13 +93,46 @@ def evidence_candidates(source: dict) -> list[dict]:
             right = stop - (len(raw) - len(raw.rstrip()))
             if left < right:
                 quote = text[left:right]
-                identity = ["evidence-v1", source.get("news_item_id"), source.get("source_id"), field, left, right, quote, source["url"]]
+                identity = ["evidence-v1", source.get("news_item_id"), source.get("source_id"), field, left, right, quote, source["url"], *([source["material_id"]] if source.get("material_id") else [])]
                 evidence_id = "ev-" + hashlib.sha256(json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
                 candidates.append({"evidence_id": evidence_id, "text": quote, "url": source["url"], "field": field, "start": left, "end": right, "is_fragment": len(text) > 500 or field == "page_excerpt"})
             start = stop
     if not candidates:
         raise validation_failure(source, "source", "missing_evidence", "nonempty_source_excerpt")
     return candidates
+
+
+def citation_kind(candidate: dict, source: dict) -> KnowledgeKind:
+    kind = candidate.get("source_kind", source["source_kind"])
+    if kind == "official" and not candidate["is_fragment"]:
+        return KnowledgeKind.OFFICIAL_STATEMENT
+    if "evidence_sources" in source and candidate["role"] == "independent_media":
+        return KnowledgeKind.MEDIA_REPORT
+    return KnowledgeKind.INFERENCE
+
+
+def dossier_citations(output: AnalysisOutput, source: dict) -> list[dict]:
+    candidates = {(row["url"], row["text"]): row for row in evidence_candidates(source)}
+    citations = []
+    for index, evidence in enumerate(output.evidence):
+        item = candidates.get((str(evidence.url), evidence.quote))
+        if item is None or citation_kind(item, source) != evidence.kind:
+            raise validation_failure(source, f"evidence[{index}]", "citation_mismatch", "exact_source_and_kind")
+        citations.append(item)
+    if len({item["independence_group"] for item in citations}) < 2:
+        raise validation_failure(source, "evidence", "insufficient_origins", "two_independent_origins_required")
+    claims = [(output.summary_kind, output.summary_evidence_indices)]
+    claims += [(claim.kind, claim.evidence_indices) for claim in [*output.changes, *output.background]]
+    for kind, refs in claims:
+        if kind == KnowledgeKind.OFFICIAL_STATEMENT and not all(
+            output.evidence[index].kind == KnowledgeKind.OFFICIAL_STATEMENT for index in refs
+        ):
+            raise validation_failure(source, "claims", "nonofficial_source", "official_source_required", code="ANALYSIS_FALSE_OFFICIAL")
+        if kind == KnowledgeKind.MEDIA_REPORT and (not refs or not all(
+            output.evidence[index].kind == KnowledgeKind.MEDIA_REPORT for index in refs
+        )):
+            raise validation_failure(source, "claims", "nonmedia_source", "media_source_required")
+    return citations
 
 
 def model_source(source: dict) -> dict:
@@ -150,7 +190,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
             raise validation_failure(source, f"evidence[{index}].evidence_id", "unknown_evidence_id", "candidate_id_membership", evidence_id=ref.evidence_id)
         evidence.append({
             "quote": candidate["text"], "url": candidate["url"],
-            "kind": "official_statement" if source["source_kind"] == "official" and not candidate["is_fragment"] else "inference",
+            "kind": citation_kind(candidate, source),
         })
     kinds = [("summary_kind", model.summary_kind)]
     for collection in ("changes", "impacts", "background", "cross_domain", "significance"):
@@ -165,7 +205,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
     for path, kind in kinds:
         if kind == KnowledgeKind.FACT:
             raise validation_failure(source, path, "unverified_fact", "single_source_not_verified", code="ANALYSIS_UNVERIFIED_FACT")
-        if kind == KnowledgeKind.OFFICIAL_STATEMENT and source["source_kind"] != "official":
+        if kind == KnowledgeKind.OFFICIAL_STATEMENT and source["source_kind"] not in {"official", "multiple"}:
             raise validation_failure(source, path, "nonofficial_source", "official_source_required", code="ANALYSIS_FALSE_OFFICIAL")
         if path.startswith(("impacts[", "cross_domain[", "significance[")) and kind not in {KnowledgeKind.INFERENCE, KnowledgeKind.ASSUMPTION}:
             raise validation_failure(source, path, "confirmed_impact", "impact_must_be_uncertain", code="ANALYSIS_CONFIRMED_IMPACT")
@@ -175,5 +215,7 @@ def resolve_model_output(content: str, source: dict) -> AnalysisOutput:
         output = AnalysisOutput.model_validate(payload)
     except ValidationError as exc:
         raise _schema_diagnostic(exc, source) from None
+    if "evidence_sources" in source:
+        dossier_citations(output, source)
     validate_official_support(output, source, list(candidates.values()))
     return output

@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
+from app.evidence import citation_kind, evidence_candidates
 from app.models import (
     Entity,
     Event,
@@ -29,6 +30,11 @@ def normalize(text: str) -> str:
 
 def evidence_url_map(event: Event) -> dict:
     snapshot = event.input_snapshot
+    if event.analysis_dossier_id:
+        candidates = {(row["news_item_id"], row["url"], row["text"]): citation_kind(row, snapshot)
+                      for row in evidence_candidates(snapshot)}
+        return {item.position: item for item in event.evidence
+                if candidates.get((str(item.news_item_id), item.url, item.quote)) == item.kind}
     return {
         item.position: item for item in event.evidence
         if item.news_item_id == event.news_item_id and item.url == snapshot.get("url") and item.quote

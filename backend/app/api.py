@@ -104,6 +104,7 @@ def news_out(news: NewsItem, translation: NewsTranslationOut | None = None) -> N
 def event_out(event: Event, translation: NewsTranslationOut | None = None) -> EventOut:
     return EventOut(
         id=event.id,
+        dossier_id=event.analysis_dossier_id,
         title=event.title,
         summary=event.summary,
         domain=event.domain,
@@ -145,7 +146,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.5 D · 跨来源事件验证",
+        phase="V2.6 B1 · 多来源事件分析",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -261,7 +262,10 @@ def reading(news_id: UUID, db: DB):
     passage = page_passage(db, news)
     excerpts = passage.get("page_excerpt", "").splitlines()
     translations = text_translations(db, excerpts)
-    latest = db.scalar(select(ModelCall).where(ModelCall.news_item_id == news.id)
+    latest = db.scalar(select(ModelCall).where(
+        ModelCall.news_item_id == news.id,
+        ~func.coalesce(ModelCall.diagnostic["purpose"].as_string(), "").startswith("dossier_analysis:"),
+    )
                        .order_by(ModelCall.started_at.desc()).limit(1))
     settings = get_settings()
     total = db.scalar(select(func.count()).select_from(ModelCall))
@@ -495,6 +499,9 @@ def analysis_detail(event_id: UUID, db: DB):
         input_hash=event.input_hash,
         created_at=event.created_at,
         analysis=AnalysisOutput.model_validate(event.analysis_json),
+        dossier_id=event.analysis_dossier_id,
+        dossier_citations=event.input_snapshot.get("citation_metadata", []),
+        dossier_comparison=event.input_snapshot.get("comparison", {}),
         evidence=[
             EvidenceOut(
                 quote=item.quote,
@@ -506,6 +513,7 @@ def analysis_detail(event_id: UUID, db: DB):
             for item in event.evidence
         ],
         limitations=[
+            "使用审核通过且具有明确许可的多来源历史材料版本。已确认来源身份与原文，主张仍需独立核验。" if event.analysis_dossier_id else
             "人工录入的官方原文摘录已定位，关系是有边界的推断。" if event.world else ("分析使用了保存的发布方网页摘录。" if event.input_snapshot.get("page_version") else "仅分析标题与有限摘要，未核实原文全文。"),
             "官方声明不等于独立核实的事实；引用匹配仅验证出处，不验证主张真伪。",
             "潜在影响不是预测结果，不构成投资建议。",

@@ -4,6 +4,7 @@ import logging
 import time
 from contextlib import contextmanager
 from typing import Literal
+from uuid import UUID
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.adapters.llm import PROMPT_VERSION, ModelAdapter
 from app.config import Settings
 from app.errors import AppError
-from app.evidence import evidence_candidates, validate_official_support, validation_failure
+from app.evidence import dossier_citations, evidence_candidates, validate_official_support, validation_failure
 from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, ModelCall, NewsItem, utcnow
 from app.schemas import AnalysisOutput, KnowledgeKind
 from app.services.event_candidates import discover_candidates
@@ -48,10 +49,10 @@ def validate_grounding(output: AnalysisOutput, source: dict) -> None:
         if kind == KnowledgeKind.FACT:
             raise validation_failure(source, path, "unverified_fact", "single_source_not_verified", code="ANALYSIS_UNVERIFIED_FACT")
     for path, kind in kinds:
-        if source["source_kind"] != "official" and kind == KnowledgeKind.OFFICIAL_STATEMENT:
+        if source["source_kind"] not in {"official", "multiple"} and kind == KnowledgeKind.OFFICIAL_STATEMENT:
             raise validation_failure(source, path, "nonofficial_source", "official_source_required", code="ANALYSIS_FALSE_OFFICIAL")
     candidates = evidence_candidates(source)
-    for index, evidence in enumerate(output.evidence):
+    for index, evidence in (enumerate(output.evidence) if "evidence_sources" not in source else ()):
         evidence_id = next((item["evidence_id"] for item in candidates if item["text"] == evidence.quote), None)
         if str(evidence.url) != source["url"]:
             raise validation_failure(source, f"evidence[{index}].url", "url_mismatch", "exact_source_url", evidence_id=evidence_id)
@@ -74,23 +75,33 @@ def persist_event(
     generation_method: Literal["curated_official"] | None = None,
     world: WorldEventInfo | None = None,
     snapshot: dict | None = None,
+    dossier_id: UUID | None = None,
+    analysis_key: str | None = None,
 ) -> Event:
     snapshot = snapshot if snapshot is not None else source_snapshot(news)
     validate_grounding(output, snapshot)
+    citations = dossier_citations(output, snapshot) if dossier_id else []
+    evidence_metadata = [
+        dict(position=index, **{key: value for key, value in citation.items()
+                               if key not in {"text", "is_fragment", "start", "end"}})
+        for index, citation in enumerate(citations)
+    ]
     event = Event(
         news_item_id=news.id,
-        title=news.title,
+        analysis_dossier_id=dossier_id,
+        analysis_key=analysis_key,
+        title=output.summary[:200] if dossier_id else news.title,
         summary=output.summary,
         domain=news.domain,
         is_demo=demo,
         generation_method=generation_method or ("demo_fixture" if demo else "model"),
         provider=provider,
         model_name=model_name,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=snapshot.get("analysis_version", PROMPT_VERSION),
         input_hash=hashlib.sha256(
             json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()
         ).hexdigest(),
-        input_snapshot=snapshot,
+        input_snapshot=dict(snapshot, citation_metadata=evidence_metadata) if dossier_id else snapshot,
         analysis_json=output.model_dump(mode="json"),
         world=world.model_dump(mode="json") if world else None,
     )
@@ -116,10 +127,10 @@ def persist_event(
         db.add(
             Evidence(
                 event_id=event.id,
-                news_item_id=news.id,
+                news_item_id=UUID(citations[position]["news_item_id"]) if dossier_id else news.id,
                 position=position,
                 **evidence.model_dump(mode="json"),
-                source_kind=snapshot["source_kind"],
+                source_kind=citations[position]["source_kind"] if dossier_id else snapshot["source_kind"],
                 verification_status="demo" if demo else "unverified",
             )
         )
@@ -154,6 +165,12 @@ def log_call(call: ModelCall):
     }))
 
 
+def lock_analysis(db, news_id):
+    lock_id = int.from_bytes(hashlib.sha256(str(news_id).encode()).digest()[:8], signed=True)
+    if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": lock_id}):
+        raise AppError("ANALYSIS_IN_PROGRESS", "已有分析正在运行，请稍后查看。", 409)
+
+
 @contextmanager
 def audited_model_call(
     db: Session, news: NewsItem, adapter: ModelAdapter, settings: Settings,
@@ -163,9 +180,7 @@ def audited_model_call(
         raise AppError(
             "DEMO_ANALYSIS_FORBIDDEN", "演示资料只能查看明确标记的自编示例，不会发送给模型生成真实分析。", 409
         )
-    lock_id = int.from_bytes(hashlib.sha256(str(news.id).encode()).digest()[:8], signed=True)
-    if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": lock_id}):
-        raise AppError("ANALYSIS_IN_PROGRESS", "这条资讯正在分析，请稍后查看。", 409)
+    lock_analysis(db, news.id)
     running = db.scalar(select(ModelCall.id).where(
         ModelCall.news_item_id == news.id, ModelCall.status == "running"
     ))
@@ -230,7 +245,7 @@ def analyze_news(
     lock_id = int.from_bytes(hashlib.sha256(str(news.id).encode()).digest()[:8], signed=True)
     if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": lock_id}):
         raise AppError("ANALYSIS_IN_PROGRESS", "这条资讯正在分析，请稍后查看。", 409)
-    existing = db.scalar(select(Event).where(Event.news_item_id == news.id))
+    existing = db.scalar(select(Event).where(Event.news_item_id == news.id, Event.analysis_dossier_id.is_(None)))
     if existing:
         return existing
     snapshot = {**source_snapshot(news), **page_passage(db, news)}

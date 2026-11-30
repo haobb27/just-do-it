@@ -42,6 +42,7 @@ export function KindLegend() {
   return <div className="legend" aria-label="信息类别说明">
     <span><KindBadge kind="fact" />预留类别，本阶段不自动判定</span>
     <span><KindBadge kind="official_statement" />发布方的声明</span>
+    <span><KindBadge kind="media_report" />媒体提供的信息</span>
     <span><KindBadge kind="inference" />基于材料的推断</span>
     <span><KindBadge kind="assumption" />尚未证实的前提</span>
   </div>;
