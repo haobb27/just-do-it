@@ -51,8 +51,8 @@ export default function ScenarioWorkspace({ eventId, initialChange, branchId }: 
         </li>)}</ul> : <p className="muted">当前事件还没有已保存的分支。</p>}
       </section>
       {branchId ? (selected.loading ? <Loading text="正在读取假设分支…" /> : branch ? <>
-        <ScenarioForm key={`${branch.id}:${branch.revision}`} graph={branch.baseline.graph} branch={branch}
-          onSave={refresh} onRemove={() => { base.reload(); router.replace(scenariosPath); }} />
+        {branch.condition && <ScenarioForm key={`${branch.id}:${branch.revision}`} graph={branch.baseline.graph} branch={branch}
+          onSave={refresh} onRemove={() => { base.reload(); router.replace(scenariosPath); }} />}
         <Link className="button" href={`${eventPath}/forecasts?scenario=${branch.id}`}>基于此假设创建预测</Link>
         <ScenarioComparison branch={branch} eventPath={eventPath} />
       </> : <ErrorNotice error={selected.error} title="无法打开假设分支" retry={selected.reload} />) : (
@@ -72,8 +72,8 @@ function ScenarioForm({ graph, initialChange, branch, onSave, onRemove }: {
   const zh = useZh();
   const [name, setName] = useState(branch?.name ?? "");
   const [changeId, setChangeId] = useState(branch?.change_id ?? graph.changes.find((item) => item.id === initialChange)?.id ?? graph.changes[0]?.id ?? "");
-  const [mode, setMode] = useState(branch?.condition.kind === "timing" ? "date" : branch?.condition.occurs ? "present" : "absent");
-  const [date, setDate] = useState(branch?.condition.kind === "timing" ? branch.condition.effective_on : "");
+  const [mode, setMode] = useState(branch?.condition?.kind === "timing" ? "date" : branch?.condition?.occurs ? "present" : "absent");
+  const [date, setDate] = useState(branch?.condition?.kind === "timing" ? branch.condition.effective_on : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const active = useRef<AbortController | null>(null);
@@ -136,8 +136,9 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
   const relations = new Map(graph.impacts.map((item) => [item.id, item]));
   const zh = useZh();
   const sources = new Map(graph.evidence.map((item) => [item.id, item]));
-  const assumption = branch.condition.kind === "timing" ? `假设发生日期 ${branch.condition.effective_on}` :
-    branch.condition.occurs ? "假设该变化仍发生" : "假设该变化未发生";
+  function describe(c: ScenarioCondition) {
+    return c.kind === "timing" ? `假设发生日期 ${c.effective_on}` : c.occurs ? "假设该变化仍发生" : "假设该变化未发生";
+  }
 
   function citations(ids: string[]) {
     return <div className="citation-links">{ids.map((id) => {
@@ -152,14 +153,15 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
   return <section className="card" aria-label="基线和假设差异">
     <div className="section-heading"><h2>基线和假设差异</h2><span className="small muted">{branch.result.status === "computed" ? "规则计算完成" : "部分结果依据不足"}</span></div>
     <dl className="metadata">
-      <div><dt>现实基线</dt><dd>{zh(chosen?.description ?? "")}{chosen && <KindBadge kind={chosen.kind} />}</dd></div>
-      <div><dt>原始条件</dt><dd>{branch.original_condition.kind === "timing" ? "分析未记录变化发生日期" : "原分析纳入此变化"}</dd></div>
-      <div><dt>假设条件</dt><dd>{assumption}</dd></div>
+      <div><dt>现实基线</dt><dd>{zh(chosen?.description ?? graph.event_title)}{chosen && <KindBadge kind={chosen.kind} />}</dd></div>
+      {branch.original_condition && <div><dt>原始条件</dt><dd>{branch.original_condition.kind === "timing" ? "分析未记录变化发生日期" : "原分析纳入此变化"}</dd></div>}
+      <div><dt>假设条件</dt><dd>{branch.condition ? describe(branch.condition) : <ul>{branch.conditions?.map(c =>
+        <li key={c.condition_id}>{zh(graph.changes.find(item => item.id === c.change_id)?.description ?? c.change_id)} · {describe(c.condition)}</li>)}</ul>}</dd></div>
       <div><dt>原资讯发布时间</dt><dd>{formatTime(branch.baseline.event_published_at)}</dd></div>
       <div><dt>基线保存时间</dt><dd>{formatTime(branch.baseline.captured_at)}</dd></div>
       <div><dt>分支更新</dt><dd>{formatTime(branch.updated_at)} · 版本 {branch.revision}</dd></div>
     </dl>
-    {citations(branch.original_condition.evidence_ids)}
+    {branch.original_condition && citations(branch.original_condition.evidence_ids)}
     <p className="small muted">规则计算的是已保存路径在分支中的状态。原始引文与认知类别保留。</p>
     {!!branch.result.event_links?.length && <div>
       <h3>跨事件关联在此假设下</h3>

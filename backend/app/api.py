@@ -15,9 +15,10 @@ from app.event_candidate_schemas import CandidateOut, CandidateReview
 from app.event_link_schemas import EventLinkCreate, EventLinkOut
 from app.forecast_api import router as forecast_router
 from app.global_sources import catalog_source
-from app.models import Event, ModelCall, NewsItem, Scenario, Source, utcnow
+from app.models import Event, ModelCall, NewsItem, Source, utcnow
 from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
 from app.scenario_schemas import (
+    ScenarioComparison,
     ScenarioCreate,
     ScenarioOut,
     ScenarioSummary,
@@ -58,14 +59,14 @@ from app.services.reading import has_material, page_passage
 from app.services.reading_translation import translate_reading
 from app.services.scenarios import (
     archive_scenario,
+    compare_versions,
     create_scenario,
     find_scenario,
     get_version,
+    list_scenarios,
     list_versions,
     present,
-    summary,
     update_scenario,
-    visible_scenarios,
 )
 from app.services.translations import event_texts, news_translations, text_translations
 from app.services.world_workbench import (
@@ -462,8 +463,12 @@ def build_event_impacts(event_id: UUID, db: DB):
 @router.get("/events/{event_id}/scenarios", response_model=list[ScenarioSummary])
 def list_event_scenarios(event_id: UUID, db: DB):
     event = find_event(db, event_id)
-    query = visible_scenarios(event.id).order_by(Scenario.created_at.desc(), Scenario.id)
-    return [summary(branch, variable) for branch, variable in db.execute(query)]
+    return list_scenarios(db, event.id)
+
+
+@router.get("/events/{event_id}/scenarios/compare", response_model=ScenarioComparison)
+def compare_event_scenarios(event_id: UUID, left_id: UUID, left_revision: int, right_id: UUID, right_revision: int, db: DB):
+    return compare_versions(db, event_id, left_id, left_revision, right_id, right_revision)
 
 
 @router.get("/scenarios/{scenario_id}/versions", response_model=list[ScenarioVersionSummary])

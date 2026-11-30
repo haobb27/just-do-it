@@ -5,10 +5,10 @@ from sqlalchemy import func, select
 
 from app.errors import AppError
 from app.models import ModelCall, Scenario
-from app.scenario_schemas import OccurrenceCondition
+from app.scenario_schemas import ConditionInput, OccurrenceCondition
 from app.schemas import AnalysisOutput, ImpactGraphOut
 from app.services.analysis import persist_event
-from app.services.scenario_rules import evaluate_scenario
+from app.services.scenario_rules import evaluate_conditions, evaluate_scenario
 
 
 @pytest.fixture
@@ -118,6 +118,90 @@ def test_m3_invalid_condition_and_foreign_change_rejected(client, db_session, ex
     assert db_session.scalar(select(func.count()).select_from(Scenario)) == before
 
 
+def test_joint_branches_versions_and_convergence(client, example_event):
+    api = f"/api/v1/events/{example_event.id}"
+    path = api + "/scenarios"
+    graph = client.get(api + "/impacts").json()
+    root, docs, feedback = [next(c["id"] for c in graph["changes"] if token in c["description"])
+                            for token in ("宣布", "社区文档", "反馈渠道")]
+    off = {"kind": "occurrence", "occurs": False}
+    date = {"kind": "timing", "effective_on": "2027-02-01"}
+    pair = [{"change_id": uid, "condition": off} for uid in (root, docs)]
+    triple = [*pair, {"change_id": feedback, "condition": date}]
+
+    def create(combination):
+        response = client.post(path, json={"name": "测试组合", "conditions": combination})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    a, b, c = create(pair), create(pair[::-1]), create(triple)
+    assert a["result"] == b["result"] and a["baseline_hash"] == c["baseline_hash"]
+    assert a["result"]["counts"]["removed"] == 5 and a["result"]["counts"]["unchanged"] == 1
+    assert c["result"]["counts"]["unresolved"] == 1
+    assert len(client.get(path).json()) == 3
+    convergence = next(i for i in graph["impacts"] if len(i["parent_ids"]) == 2)
+    joined, = [v for v in a["result"]["changes"] if v["impact_id"] == convergence["id"]]
+    assert set(joined["affected_change_ids"]) == {root, docs} and joined["evidence_ids"] == convergence["evidence_ids"]
+    assert sum(c["result"]["counts"].values()) == len({v["impact_id"] for v in c["result"]["changes"]}) == 6
+    detail = f"{path}/{a['id']}"
+    history = f"/api/v1/scenarios/{a['id']}/versions"
+    old = client.get(history + "/1").json()
+    assert len(old["conditions_snapshot"]) == 2 and old["result_snapshot"] == a["result"]
+    assert client.patch(detail, json={"name": "旧编辑器", "condition": off, "revision": 1}).status_code == 422
+    foreign = [{**pair[0], "condition_id": b["conditions"][0]["condition_id"]}, pair[1]]
+    rejected = client.patch(detail, json={"name": "外部分支编号", "expected_revision": 1, "conditions": foreign})
+    assert rejected.json()["error"]["code"] == "SCENARIO_CONDITION_ID_INVALID"
+    kept = next(v for v in a["conditions"] if v["change_id"] == root)
+    updated = [{"condition_id": kept["condition_id"], "change_id": root, "condition": date}, triple[-1]]
+    request = {"expected_revision": 1, "name": "两项改期", "conditions": updated}
+    saved = client.patch(detail, json=request).json()
+    assert saved["revision"] == 2 and client.get(detail).json() == saved
+    assert {(v["change_id"], v["condition"]["kind"]) for v in saved["conditions"]} == {(root, "timing"), (feedback, "timing")}
+    assert next(v for v in saved["conditions"] if v["change_id"] == root)["condition_id"] == kept["condition_id"]
+    assert set(v["condition_id"] for v in saved["conditions"]) == {v["condition_id"] for v in client.get(history + "/2").json()["conditions_snapshot"]}
+    assert client.patch(detail, json=request).status_code == 409
+    for untouched in (b, c):
+        assert client.get(path + "/" + untouched["id"]).json() == untouched
+    assert client.get(history + "/1").json() == old and client.get(api + "/impacts").json() == graph
+    comparison = client.get(path + "/compare", params=dict(left_id=a["id"], left_revision=2, right_id=b["id"], right_revision=1)).json()
+    assert comparison["comparable"] and len(comparison["paths"]) == 6
+    assert any(v["left"]["disposition"] != v["right"]["disposition"] for v in comparison["paths"])
+    assert client.get(path + "/compare", params=dict(left_id=a["id"], left_revision=2, right_id=b["id"], right_revision=2)).status_code == 404
+
+
+def test_joint_forecast_keeps_all_conditions_and_existing_admission_gate(client, example_event):
+    api = f"/api/v1/events/{example_event.id}"
+    graph = client.get(api + "/impacts").json()
+    changes = [row["id"] for row in graph["changes"][:2]]
+    conditions = [{"change_id": uid, "condition": {"kind": "occurrence", "occurs": True}} for uid in changes]
+    branch = client.post(api + "/scenarios", json={"name": "测试组合", "conditions": conditions}).json()
+    payload = dict(impact_id=graph["impacts"][0]["id"], scenario_id=branch["id"],
+                   source_id=client.get(api).json()["news"]["source_id"],
+                   rule={"metric": "验收次数", "unit": "次", "threshold": "1", "window_days": 2})
+    assert client.post(api + "/forecasts", json=payload).json()["error"]["code"] == "insufficient_evidence"
+    draft = client.post(api + "/forecasts", json={**payload, "intent": "draft"}).json()
+    assert draft["definition"]["scenario"]["conditions"] == branch["conditions"]
+    assert draft["probability"] is None and not draft["versions"]
+
+
+@pytest.mark.parametrize(("extra", "code"), [
+    ({"kind": "occurrence", "occurs": False}, "SCENARIO_DUPLICATE_CONDITION"),
+    ({"kind": "occurrence", "occurs": True}, "SCENARIO_CONDITION_CONFLICT"),
+    ({"kind": "timing", "effective_on": "2027-02-01"}, "SCENARIO_CONDITION_CONFLICT"),
+    ({"kind": "timing", "effective_on": "2027-02-29"}, "SCENARIO_INVALID_CONDITION"),
+    ({"kind": "timing", "effective_on": 0}, "SCENARIO_INVALID_CONDITION"),
+    ({"kind": "timing"}, "SCENARIO_INVALID_CONDITION"),
+    ({"kind": "unsupported"}, "SCENARIO_INVALID_CONDITION"),
+])
+def test_joint_invalid_sets_are_atomic(client, example_event, extra, code):
+    api = f"/api/v1/events/{example_event.id}"
+    uid = client.get(api + "/impacts").json()["changes"][0]["id"]
+    conditions = [{"change_id": uid, "condition": value} for value in ({"kind": "occurrence", "occurs": False}, extra)]
+    result = client.post(api + "/scenarios", json={"name": "无效组合", "conditions": conditions})
+    assert result.status_code == 422 and result.json()["error"]["code"] == code
+    assert client.get(api + "/scenarios").json() == []
+
+
 @pytest.mark.parametrize("fault", ["cycle", "duplicate", "missing_parent"])
 def test_m3_rejects_invalid_dependency_graph(client, example_event, fault):
     graph = ImpactGraphOut.model_validate(client.get(f"/api/v1/events/{example_event.id}/impacts").json())
@@ -130,6 +214,17 @@ def test_m3_rejects_invalid_dependency_graph(client, example_event, fault):
     with pytest.raises(AppError) as error:
         evaluate_scenario(graph, graph.changes[0].id, OccurrenceCondition(kind="occurrence", occurs=False))
     assert error.value.code == "SCENARIO_INVALID_GRAPH"
+
+
+def test_joint_dangling_citation_never_qualifies_and_uncertainty_propagates(client, example_event):
+    graph = ImpactGraphOut.model_validate(client.get(f"/api/v1/events/{example_event.id}/impacts").json())
+    shared = next(node for node in graph.impacts if len(node.parent_ids) == 2)
+    parent = next(node for node in graph.impacts if node.id == shared.parent_ids[0])
+    parent.evidence_ids = [uuid4()]
+    result = evaluate_conditions(graph, [ConditionInput(change_id=uid, condition=OccurrenceCondition(
+        kind="occurrence", occurs=False)) for uid in shared.change_ids])
+    by_id = {node.impact_id: node for node in result.changes}
+    assert by_id[parent.id].disposition == by_id[shared.id].disposition == "unresolved"
 
 
 def test_m3_shared_evidence_and_missing_roots_stay_unresolved(client, example_event):

@@ -177,8 +177,11 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
         unavailable_links = {item.link_id for item in branch.result.event_links if item.disposition in {"removed", "unresolved"}}
         scenario = {
             "scenario_id": str(branch.id), "revision": branch.revision, "baseline_hash": branch.baseline_hash,
-            "change_id": str(branch.change_id), "condition": branch.condition.model_dump(mode="json"),
         }
+        if branch.condition is not None:
+            scenario.update(change_id=str(branch.change_id), condition=branch.condition.model_dump(mode="json"))
+        else:
+            scenario["conditions"] = [entry.model_dump(mode="json") for entry in branch.conditions]
     impact = next((item for item in graph.impacts if item.id == body.impact_id), None)
     if impact is None:
         raise AppError("FORECAST_IMPACT_NOT_FOUND", "请选择当前事件或分支基线中已保存的影响关系。", 422)

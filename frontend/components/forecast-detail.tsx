@@ -88,7 +88,8 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
         </li>)}
       </ul>}
       {scenario && <div><Link className="text-link" href={`${eventPath}/scenarios?branch=${scenario.scenario_id}`}>查看关联假设</Link>
-        <p>冻结版本 {scenario.revision} · {scenario.condition.kind === "timing" ? `假设日期 ${scenario.condition.effective_on}` : scenario.condition.occurs ? "假设仍发生" : "假设未发生"}</p></div>}
+        <p>冻结版本 {scenario.revision} · {"conditions" in scenario ? `${scenario.conditions.length} 项联合条件` :
+          scenario.condition.kind === "timing" ? `假设日期 ${scenario.condition.effective_on}` : scenario.condition.occurs ? "假设仍发生" : "假设未发生"}</p></div>}
     </section>
     <section className="card"><h2>历史版本</h2>
       <ol className="claim-list">{[...forecast.versions].reverse().map((item) => <li key={item.version}>

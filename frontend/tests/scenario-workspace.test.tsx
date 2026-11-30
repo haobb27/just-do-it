@@ -47,3 +47,17 @@ it("shows the saved condition, changed path and evidence anchor", () => {
   expect(screen.getByText("该路径的起点已关闭。")).toBeVisible();
   expect(screen.getAllByRole("link", { name: "引用 [1]" })[0]).toHaveAttribute("href", "/events/test-event/analysis#evidence-1");
 });
+
+it("reads all conditions without opening the single-condition editor", async () => {
+  const combined: Scenario = {...branch, condition:null, original_condition:null, change_id:null, conditions:[
+    {condition_id:"a",change_id:"change-one",condition:{kind:"occurrence",occurs:true}},
+    {condition_id:"b",change_id:"change-one",condition:{kind:"timing",effective_on:"2027-01-10"}},
+  ]};
+  vi.spyOn(api,"impacts").mockResolvedValue(graph);
+  vi.spyOn(api,"scenarios").mockResolvedValue([combined]);
+  vi.spyOn(api,"scenario").mockResolvedValue(combined);
+  render(<ScenarioWorkspace eventId={graph.event_id} branchId={branch.id}/>);
+  expect(await screen.findByText(/工具开放 · 假设发生日期 2027-01-10/)).toBeVisible();
+  expect(screen.getByText(/工具开放 · 假设该变化仍发生/)).toBeVisible();
+  expect(screen.queryByRole("button",{name:"保存修改"})).toBeNull();
+});

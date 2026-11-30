@@ -45,7 +45,10 @@ export interface ForecastDefinition {
   };
   event_id: string; impact_id: string; source_id: string; source_name: string; source_website: string; is_demo: boolean;
   rule: ForecastRule; question: string; horizon_start: string; deadline: string; evidence_ids: string[];
-  scenario: { scenario_id: string; revision: number; baseline_hash: string; change_id: string; condition: ScenarioCondition } | null;
+  scenario: ({ scenario_id: string; revision: number; baseline_hash: string } & (
+    { change_id: string; condition: ScenarioCondition } |
+    { conditions: { condition_id: string; change_id: string; condition: ScenarioCondition }[] }
+  )) | null;
 }
 
 export interface Estimate {

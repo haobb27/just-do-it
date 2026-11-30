@@ -112,7 +112,14 @@ async def app_error(request: Request, exc: AppError):
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
     if getattr(request.scope.get("route"), "name", "") in {"create_event_scenario", "edit_event_scenario"}:
-        if any("condition" in error["loc"] for error in exc.errors()):
+        for err in exc.errors():
+            if "conditions" not in err["loc"]:
+                continue
+            if err["type"] == "union_tag_invalid":
+                return error_response(request, 422, "SCENARIO_INVALID_CONDITION", "不支持的条件类型，仅支持 occurrence 或 timing。")
+            if "effective_on" in err["loc"]:
+                return error_response(request, 422, "SCENARIO_INVALID_CONDITION", "请输入有效的 YYYY-MM-DD 日历日期。")
+        if any("condition" in error["loc"] or "conditions" in error["loc"] for error in exc.errors()):
             return error_response(request, 422, "SCENARIO_INVALID_CONDITION", "请选择是否发生，或输入有效的假设日期（年-月-日）。")
         return error_response(request, 422, "SCENARIO_INVALID_INPUT", "请检查分支名称、关键变化编号或分支版本。")
     return error_response(

@@ -49,7 +49,8 @@ def history_api(isolated_engine, api_app, settings, monkeypatch):
         yield client, cfg
 
 
-def test_version_history_lifecycle_and_concurrent_saves(history_api, isolated_engine):
+@pytest.mark.parametrize("multiple", [False, True])
+def test_version_history_lifecycle_and_concurrent_saves(history_api, isolated_engine, multiple):
     client, cfg = history_api
     command.upgrade(cfg, "0019")
     command.downgrade(cfg, "0018")  # Empty history only.
@@ -93,8 +94,11 @@ def test_version_history_lifecycle_and_concurrent_saves(history_api, isolated_en
             barrier.wait()
 
     def edit(name):
-        return client.patch(branch, json={"expected_revision": 1, "name": name,
-                                          "condition": {"kind": "occurrence", "occurs": True}})
+        yes = {"kind": "occurrence", "occurs": True}
+        updates = {"conditions": [{"change_id": change, "condition": yes},
+                                  {"change_id": change, "condition": {"kind": "timing", "effective_on": "2030-01-01"}}]
+                   } if multiple else {"condition": yes}
+        return client.patch(branch, json={"expected_revision": 1, "name": name, **updates})
 
     event.listen(isolated_engine, "before_cursor_execute", meet_at_lock)
     try:
@@ -113,7 +117,8 @@ def test_version_history_lifecycle_and_concurrent_saves(history_api, isolated_en
     with isolated_engine.begin() as connection:
         connection.execute(text("ALTER TABLE scenario_versions ADD CHECK (snapshot_origin <> 'edited') NOT VALID"))
     before = client.get(branch).json()
-    failed = client.patch(branch, json={"name": "失败回滚", "expected_revision": 2, "condition": create["condition"]})
+    updates = {"conditions": [{"change_id": change, "condition": create["condition"]}]} if multiple else {"condition": create["condition"]}
+    failed = client.patch(branch, json={"name": "失败回滚", "expected_revision": 2, **updates})
     assert failed.status_code == 503
     assert client.get(branch).json() == before and client.get(history + "/3").status_code == 404
     assert client.get(history + "/1").json() == one and client.get(history + "/2").json() == two
@@ -151,7 +156,7 @@ def test_reads_use_frozen_json_even_if_evaluator_is_unavailable(client, db_sessi
     def unexpected(*args, **kwargs):
         raise AssertionError("Historical reads must not evaluate or present the current branch")
 
-    monkeypatch.setattr("app.services.scenarios.save_condition", unexpected)
+    monkeypatch.setattr("app.services.scenarios.evaluate_conditions", unexpected)
     assert client.get(url).json() == old
     assert client.get(f"/api/v1/scenarios/{uuid4()}/versions/1").status_code == 404
     assert client.get(f"/api/v1/scenarios/{uuid4()}/versions").status_code == 404
