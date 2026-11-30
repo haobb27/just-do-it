@@ -40,6 +40,8 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
   forecast: Forecast; graph: ImpactGraph; datasets: Dataset[]; eventPath: string; onChange: () => void;
 }) {
   const zh = useZh();
+  const workflow = useForecastAction();
+  const unpublished = forecast.status === "draft" || forecast.status === "pending_review";
   const definition = forecast.definition;
   const scenario = definition.scenario;
   const current = forecast.versions.at(-1);
@@ -52,7 +54,19 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
   return <>
     <section className="card" aria-label="预测详情">
       <h2>{zh(definition.question)}</h2>
-      <p>{scenario ? "条件性预测" : "基线预测"} · {review ? reviewNames[review.outcome] : forecast.status === "open" ? "观察中" : "待验证"}</p>
+      <p>{scenario ? "条件性预测 · 情景模拟" : "基线预测"} · {review ? reviewNames[review.outcome] :
+        forecast.status === "draft" ? "草稿" : forecast.status === "pending_review" ? "待审核" :
+        forecast.status === "simulation" ? "已保存模拟" : forecast.status === "open" ? "已发布 · 观察中" : "已到期 · 待验证"}</p>
+      {unpublished && <button className="button" disabled={workflow.busy} onClick={() => void workflow.run(async signal => {
+        await forecastApi.advance(definition.event_id, forecast.id, forecast.status === "draft" ? "submit" : "publish", signal);
+        onChange();
+      })}>{forecast.status === "draft" ? "提交待审核" : scenario ? "核验并保存情景模拟" : "核验并正式发布"}</button>}
+      {!!workflow.error && <ErrorNotice title="预测准入失败" error={workflow.error}/>}
+      {definition.admission ? <details><summary>发布时的路径审核与证据</summary>
+        {definition.admission.paths.map(path => <div key={path.impact_id}>
+          <p>人工裁决版本 {path.versions[path.impact_id]}</p>
+          {path.snapshot.evidence.map(e => <div key={e.id}><OriginalLink url={e.url}>{e.source}</OriginalLink><blockquote>{e.quote}</blockquote></div>)}
+        </div>)}</details> : <p>{unpublished ? "尚未生成发布审核快照。" : "历史版本未记录逐条人工准入裁决。"}</p>}
       <p><strong>{probabilityText(forecast.probability)}</strong></p>
       <p>{zh(current?.estimate.reason ?? "")}</p>
       <p className="small muted">{scenario ? "不确定因素：现有样本未覆盖该假设条件。" : "不确定因素：参考窗口数量和同口径样本的代表性。"}</p>
@@ -93,7 +107,7 @@ export default function ForecastDetail({ forecast, graph, datasets, eventPath, o
     </section>
     <section className="card"><h2>结果验证</h2>
       <p>覆盖完整观察窗口的资料中，{zh(definition.rule.metric)}达到 {definition.rule.threshold} {definition.rule.unit}即判达标。资料冲突或不足时保留待核验状态。</p>
-      {scenario ? <p>此分支需要能验证假设条件及结果的独立资料。</p> : forecast.status === "open" ?
+      {unpublished ? <p>发布前不能录入正式结果。</p> : scenario ? <p>此分支需要能验证假设条件及结果的独立资料。</p> : forecast.status === "open" ?
         <p>到达截止时间后可录入覆盖整个窗口的官方资料。</p> : <ReviewForm forecast={forecast} onChange={onChange} />}
       <ol className="claim-list">{[...forecast.reviews].reverse().map((item) => <li key={item.id}>
         <strong>{reviewNames[item.outcome]} · {item.reviewer}</strong> <span>{formatTime(item.reviewed_at)}</span>

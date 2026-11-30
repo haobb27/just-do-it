@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from review_helpers import approve_paths
 from sqlalchemy import func, select
 
 from app.models import ModelCall
@@ -72,8 +73,12 @@ def test_official_pilot_end_to_end(client, db_session, settings):
                         "unit": "项", "threshold": "1", "window_days": 90}}
     other_source = client.post(f"{path}/forecasts", json={**request, "source_id": str(macro.news.source_id)})
     assert other_source.status_code == 422 and other_source.json()["error"]["code"] == "WORLD_FORECAST_SOURCE_MISMATCH"
+    approve_paths(client, path)
     for scenario_id in (None, branch["id"]):
         response = client.post(f"{path}/forecasts", json={**request, "scenario_id": scenario_id})
+        if scenario_id:
+            assert response.status_code == 422 and response.json()["error"]["code"] == "insufficient_evidence"
+            continue
         assert response.status_code == 201, response.text
         forecast = response.json()
         assert forecast["probability"] is None and forecast["versions"][0]["estimate"]["status"] == "insufficient_evidence"
@@ -83,14 +88,9 @@ def test_official_pilot_end_to_end(client, db_session, settings):
         duration = datetime.fromisoformat(definition["deadline"]) - datetime.fromisoformat(definition["horizon_start"])
         assert duration.days == 90
         support = {item["id"] for item in graph["impacts"]}
-        if scenario_id:
-            support.remove(policy_channel["id"])
         assert set(definition["world"]["supporting_impact_ids"]) == support
         related = definition["world"]["related_events"][0]
         assert related["event_id"] == str(macro.id) and related["url"] == ECB_URL and related["evidence_ids"]
-        if scenario_id:
-            assert definition["scenario"]["baseline_hash"] == edited["baseline_hash"]
-            assert definition["scenario"]["condition"]["occurs"] is False
         detail = client.get(f"{path}/forecasts/{forecast['id']}").json()
         assert detail == forecast and detail["versions"][0]["definition"] == definition
     assert db_session.scalar(select(func.count()).select_from(ModelCall)) == audit_before
@@ -108,6 +108,7 @@ def test_macro_pilot_uses_shared_scenario_and_forecast_services(client, db_sessi
     })
     assert result.status_code == 201, result.text
     assert result.json()["result"]["counts"]["removed"] == 1
+    approve_paths(client, path)
     forecast = client.post(f"{path}/forecasts", json={
         "source_id": str(macro.news.source_id), "impact_id": graph["impacts"][0]["id"],
         "rule": {"metric": "欧洲央行官网公布的存款便利利率窗口终值", "unit": "%", "threshold": "2", "window_days": 30},

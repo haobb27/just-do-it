@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -28,6 +28,7 @@ from app.services.forecast_datasets import (
     run_backtest,
 )
 from app.services.forecasts import (
+    advance_forecast,
     create_forecast,
     find_forecast,
     forecast_summary,
@@ -35,12 +36,31 @@ from app.services.forecasts import (
     review_forecast,
     revise_forecast,
 )
+from app.services.impact_reviews import ReviewInput, append_review, review_detail, review_event, review_states
 from app.services.translations import dataset_texts, text_translations
 from app.translation_models import TextTranslationsOut
 from app.world_schemas import DOMAINS
 
 router = APIRouter(tags=["forecasts"])
 DB = Annotated[Session, Depends(get_db)]
+
+
+@router.get("/events/{event_id}/impact-reviews")
+def impact_reviews(event_id: UUID, db: DB):
+    return {str(uid): {k: state[k] for k in ("status", "version", "stale", "eligible")}
+            for uid, state in review_states(db, review_event(db, event_id)).items()}
+
+
+@router.get("/events/{event_id}/impacts/{impact_id}/reviews")
+def impact_history(event_id: UUID, impact_id: UUID, db: DB):
+    return review_detail(db, review_event(db, event_id), impact_id)
+
+
+@router.post("/events/{event_id}/impacts/{impact_id}/reviews", status_code=201)
+def decide_impact(event_id: UUID, impact_id: UUID, body: ReviewInput, db: DB):
+    result = append_review(db, event_id, impact_id, body)
+    db.commit()
+    return result
 
 
 def forecast_event(db: Session, event_id: UUID):
@@ -108,6 +128,13 @@ def post_forecast(event_id: UUID, body: ForecastCreate, db: DB):
 def get_forecast(event_id: UUID, forecast_id: UUID, db: DB):
     forecast_event(db, event_id)
     return read_forecast(db, find_forecast(db, event_id, forecast_id), utcnow())
+
+
+@router.post("/events/{event_id}/forecasts/{forecast_id}/workflow/{action}", response_model=ForecastOut)
+def transition_forecast(event_id: UUID, forecast_id: UUID, action: Literal["submit", "publish"], db: DB):
+    result = advance_forecast(db, find_forecast(db, event_id, forecast_id, lock=True), action)
+    db.commit()
+    return result
 
 
 @router.post("/events/{event_id}/forecasts/{forecast_id}/versions", response_model=ForecastOut, status_code=201)

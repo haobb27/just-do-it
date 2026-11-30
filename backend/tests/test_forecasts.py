@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
+from review_helpers import approve_paths
 from sqlalchemy import func, select
 
 from app.models import ForecastVersion, ModelCall
@@ -42,14 +43,15 @@ def example_setup(client):
             case("cutoff-excluded", "holdout", "2026-02-20", 0, "2026-03-02"),
         ],
     }
+    approve_paths(client, api)
     return api, graph, dataset
 
 
 def test_m4_lifecycle_and_walk_forward(client, db_session, monkeypatch):
     api, graph, dataset = example_setup(client)
     scenario = client.post(f"{api}/scenarios", json={
-        "name": "测试：假设工具不开源", "change_id": graph["changes"][0]["id"],
-        "condition": {"kind": "occurrence", "occurs": False},
+        "name": "测试：假设工具继续开源", "change_id": graph["changes"][0]["id"],
+        "condition": {"kind": "occurrence", "occurs": True},
     }).json()
     answer = client.post("/api/v1/forecast-datasets", json=dataset)
     assert answer.status_code == 201, answer.text
@@ -77,7 +79,10 @@ def test_m4_lifecycle_and_walk_forward(client, db_session, monkeypatch):
     assert client.post(f"{detail}/reviews", json=review).status_code == 409
     assert not client.get(detail).json()["reviews"]
 
-    conditional = client.post(f"{api}/forecasts", json={**data, "scenario_id": scenario["id"]}).json()
+    conditional_response = client.post(f"{api}/forecasts", json={**data, "scenario_id": scenario["id"]})
+    assert conditional_response.status_code == 201, conditional_response.text
+    conditional = conditional_response.json()
+    assert conditional["status"] == "simulation"
     assert conditional["id"] != original["id"] and conditional["probability"] is None
     assert conditional["versions"][0]["estimate"]["status"] == "insufficient_evidence"
     condition_ref = conditional["definition"]["scenario"]

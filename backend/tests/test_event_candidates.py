@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+from review_helpers import approve_paths
 from sqlalchemy import select
 from v22_pilot import import_candidate_pilot
 
@@ -31,6 +32,7 @@ def test_official_import_candidates_require_review_before_scenario_and_forecast(
     assert check(client.get(target + "/links")) == []
     options = {"impact_id": support["id"], "source_id": str(policy.news.source_id), "rule": {
         "metric": "公开支持项目数量", "threshold": "1", "unit": "项", "window_days": 90}}
+    approve_paths(client, source)
     original = check(client.post(source + "/forecasts", json=options), 201)
     error = check(client.post(source + "/forecasts", json={**options, "event_link_ids": [candidate["id"]]}), 422)
     assert error["error"]["code"] == "FORECAST_LINK_REFERENCE"

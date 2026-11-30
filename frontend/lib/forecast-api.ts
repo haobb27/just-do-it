@@ -5,7 +5,7 @@ import type { ScenarioCondition } from "./scenario-types";
 export interface ForecastRule { metric: string; unit: string; threshold: string; window_days: number }
 export type OfficialReport = { report_url: string; excerpt: string; period_start: string; period_end: string; available_at: string; value: string };
 export type HistoricalCase = OfficialReport & { case_id: string; role: "reference" | "holdout" };
-export type ForecastStatus = "open" | "awaiting_review" | "resolved" | "undeterminable";
+export type ForecastStatus = "draft" | "pending_review" | "simulation" | "open" | "awaiting_review" | "resolved" | "undeterminable";
 export type ReviewOutcome = "occurred" | "not_occurred" | "uncertain" | "undeterminable";
 
 export interface ArchiveProvenance {
@@ -36,6 +36,7 @@ export interface Dataset {
 export interface DatasetDetails extends Dataset { cases: HistoricalCase[]; archive_releases?: ArchiveRelease[] }
 
 export interface ForecastDefinition {
+  admission?: {kind: string; paths: {impact_id: string; versions: Record<string, number>; snapshot: {evidence: {id: string; source: string; url: string; quote: string}[]}}[]} | null;
   event_links?: EventLink[];
   world?: {
     domains: string[];
@@ -75,7 +76,7 @@ export interface Backtest {
   rows: { case_id: string; as_of: string; outcome_available_at: string; outcome: boolean; estimate: Estimate; brier_score: string | null }[];
 }
 
-export interface ForecastCreate { event_link_ids?: string[]; impact_id: string; scenario_id: string | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
+export interface ForecastCreate { intent?: "draft" | "pending_review" | "publish"; event_link_ids?: string[]; impact_id: string; scenario_id: string | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
 
 export function probabilityText(probability: string | null) {
   return probability === null ? "证据不足，暂无概率" : `${Number((100 * Number(probability)).toFixed(3))}%`;
@@ -90,6 +91,8 @@ function jsonPost(body: unknown, signal?: AbortSignal) {
 }
 
 export const forecastApi = {
+  advance: (event: string, id: string, action: "submit" | "publish", signal?: AbortSignal) =>
+    request<Forecast>(`${detail(event, id)}/workflow/${action}`, {method: "POST", signal}),
   list: (event: string, signal?: AbortSignal) => request<ForecastSummary[]>(path(event), { signal }),
   get: (event: string, id: string, signal?: AbortSignal) => request<Forecast>(detail(event, id), { signal }),
   create: (event: string, body: ForecastCreate, signal?: AbortSignal) => request<Forecast>(path(event), jsonPost(body, signal)),

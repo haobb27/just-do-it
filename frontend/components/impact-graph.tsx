@@ -5,6 +5,7 @@ import { domainNames, worldRelationNames } from "@/lib/world";
 import { useEffect, useRef, useState } from "react";
 import { directionLabels } from "@/lib/i18n";
 import EventLinkList from "./event-links";
+import ImpactReviews from "./impact-reviews";
 import { useZh } from "./translation-context";
 import { api } from "@/lib/api";
 import type { ImpactGraph } from "@/lib/types";
@@ -47,6 +48,7 @@ export default function ImpactGraphPanel({ eventId }: { eventId: string }) {
           {!!buildError && <ErrorNotice title="整理影响关系失败" error={buildError} retry={build} />}
         </div>}
         <ImpactGraphContent graph={graph.data} />
+        {!!graph.data.impacts.length && <ImpactReviews graph={graph.data} />}
         <EventLinkList links={graph.data.event_links} />
       </>}
   </section>;

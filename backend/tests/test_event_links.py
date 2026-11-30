@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from review_helpers import approve_paths
 from sqlalchemy import func, select
 from v21_pilot import AI_URL, JU_URL, import_link_pilot
 
@@ -82,6 +83,7 @@ def test_actual_official_cross_event_workflow(client, db_session, settings):
     assert response.status_code == 422 and response.json()["error"]["code"] == "FORECAST_LINK_UNAVAILABLE"
     response = client.post(f"{policy_path}/forecasts", json={**payload, "event_link_ids": [ids[0], ids[0]]})
     assert response.status_code == 422 and response.json()["error"]["code"] == "FORECAST_LINK_REFERENCE"
+    approve_paths(client, policy_path)
     response = client.post(f"{policy_path}/forecasts", json=payload)
     assert response.status_code == 201, response.text
     forecast = response.json()

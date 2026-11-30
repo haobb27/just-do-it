@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { translateText } from "@/lib/i18n";
 import { TranslationNotice, TranslationProvider, useTranslations, useZh } from "./translation-context";
 import { relationNames } from "@/lib/event-links";
+import { decisionNames, useReviewStates } from "./impact-reviews";
 import { api } from "@/lib/api";
 import { forecastApi, probabilityText, type Dataset, type Forecast, type ForecastCreate, type ForecastRule, type ForecastStatus } from "@/lib/forecast-api";
 import type { Scenario } from "@/lib/scenario-types";
@@ -15,7 +16,7 @@ import ForecastDetail, { BacktestPanel, useForecastAction } from "./forecast-det
 import { DemoNotice, ErrorNotice, Loading } from "./ui";
 
 const statusNames: Record<ForecastStatus, string> = {
-  open: "观察中", awaiting_review: "待验证", resolved: "已判定", undeterminable: "无法判定",
+  draft: "草稿", pending_review: "待审核", simulation: "情景模拟", open: "正式发布", awaiting_review: "已到期 · 待核验", resolved: "已核验", undeterminable: "核验无法判定",
 };
 
 export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: { eventId: string; forecastId?: string; scenarioId?: string }) {
@@ -72,6 +73,10 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
     : item.adapter_type !== "curated_official" && item.source_kind === (graph.is_demo ? "demo" : "official"));
   const [source, setSource] = useState(matchingSources[0]?.id ?? "");
   const [impact, setImpact] = useState(graph.impacts[0]?.id ?? "");
+  const states = useReviewStates(graph.event_id);
+  const [intent, setIntent] = useState<NonNullable<ForecastCreate["intent"]>>("draft");
+  const state = states.data?.[impact];
+  const blocked = !state?.eligible || !!scenario && scenario.result.changes.find(c => c.impact_id === impact)?.disposition !== "unchanged";
   const [dataset, setDataset] = useState("");
   const [selectedLinks, setSelectedLinks] = useState<string[]>([]);
   const linkStates = new Map(scenario?.result.event_links?.map((item) => [item.link_id, item.disposition]));
@@ -81,7 +86,7 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const input: ForecastCreate = { impact_id: impact, scenario_id: scenario?.id ?? null, source_id: source, rule,
-      dataset_id: selectedLinks.length ? null : dataset || null,
+      intent, dataset_id: selectedLinks.length ? null : dataset || null,
       ...(selectedLinks.length ? { event_link_ids: selectedLinks } : {}),
     };
     void action.run(async (signal) => {
@@ -126,7 +131,12 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
         if (picked) setRule(picked.rule);
       }}><option value="">暂无参考数据</option>{datasets.filter((item) => item.source_id === source).map((item) =>
         <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-      <button className="button button-primary" disabled={action.busy} type="submit">保存预测</button>
+      <label>保存方式<select value={intent} onChange={e => setIntent(e.target.value as typeof intent)}>
+        <option value="draft">草稿</option><option value="pending_review">提交待审核</option>
+        <option value="publish">{scenario ? "保存情景模拟" : "正式发布"}</option></select></label>
+      <p>路径准入 · {state ? decisionNames[state.status] : "审核状态待核对"}{blocked ? "。当前不能发布，可保存草稿。" : "。发布时将再次核验全部依据。"}</p>
+      {!!states.error && <ErrorNotice title="无法读取审核状态" error={states.error} retry={states.reload}/>}
+      <button className="button button-primary" disabled={action.busy || intent === "publish" && blocked} type="submit">保存预测</button>
       {!!action.error && <ErrorNotice title="保存预测失败" error={action.error} />}
     </form>}
   </section>;

@@ -174,6 +174,18 @@ class ImpactRelation(Identity, Base):
     evidence_indices: Mapped[list] = mapped_column(JSONB)
 
 
+class ImpactReview(Identity, Base):
+    __tablename__ = "impact_reviews"
+    __table_args__ = (UniqueConstraint("impact_id", "version", name="uq_impact_review_version"),)
+    impact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("impact_relations.id"))
+    version: Mapped[int]
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    decision: Mapped[str] = mapped_column(String(30))
+    reviewer: Mapped[str] = mapped_column(String(120))
+    reason: Mapped[str] = mapped_column(Text)
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+
+
 class ImpactDetail(Base):
     __tablename__ = "impact_details"
     impact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("impact_relations.id", ondelete="CASCADE"), primary_key=True)

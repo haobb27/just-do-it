@@ -1,5 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { forecastApi } from "@/lib/forecast-api";
+import { ApiError } from "@/lib/api";
 import ForecastDetail from "@/components/forecast-detail";
 import type { Forecast } from "@/lib/forecast-api";
 import type { ImpactGraph } from "@/lib/types";
@@ -20,6 +22,16 @@ const base: Forecast = {
   reviews: [{ id: "review", sequence: 1, reviewed_at: "2026-02-04T12:00:00Z", reviewer: "测试核验",
     rationale: "完整窗口已核对。", outcome: "occurred", reports: [], replaced_previous: false }],
 };
+
+it("keeps a pending question unpublished and shows the admission failure reason", async () => {
+  vi.spyOn(forecastApi,"advance").mockRejectedValueOnce(new ApiError("insufficient_evidence","当前路径尚无人工支持裁决",422));
+  render(<ForecastDetail forecast={{...base,status:"pending_review",reviews:[],versions:[],probability:null}}
+    graph={graph} datasets={[]} eventPath="/events/event" onChange={() => {}}/>);
+  expect(screen.getByText(base.definition.question)).toBeVisible();
+  fireEvent.click(screen.getByRole("button",{name:"核验并正式发布"}));
+  expect(await screen.findByText("预测准入失败")).toBeVisible();
+  expect(screen.getByText("当前路径尚无人工支持裁决")).toBeVisible();
+});
 
 it("renders version probability, score, and reviewed outcome", () => {
   render(<ForecastDetail forecast={base} graph={graph} datasets={[]} eventPath="/events/event" onChange={() => {}} />);

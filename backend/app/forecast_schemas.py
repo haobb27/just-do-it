@@ -87,6 +87,7 @@ class DatasetOut(DatasetSummary):
 
 
 class ForecastCreate(StrictModel):
+    intent: Literal["draft", "pending_review", "publish"] = "publish"
     event_link_ids: list[UUID] = Field(default_factory=list, max_length=12)
     impact_id: UUID
     scenario_id: UUID | None = None
@@ -126,6 +127,8 @@ class ForecastEstimate(BaseModel):
 
 
 class ForecastDefinition(BaseModel):
+    admission: dict | None = None
+    requested_dataset_id: UUID | None = None
     event_id: UUID
     impact_id: UUID
     source_id: UUID
@@ -150,7 +153,7 @@ class ForecastVersionOut(BaseModel):
     definition: ForecastDefinition
     estimate: ForecastEstimate
     note: str
-    state_at_publication: Literal["open"]
+    state_at_publication: Literal["open", "simulation"]
     brier_score: Decimal | None = None
 
     @computed_field
@@ -163,7 +166,7 @@ class ForecastSummary(BaseModel):
     id: UUID
     definition: ForecastDefinition
     probability: Decimal | None
-    status: Literal["open", "awaiting_review", "resolved", "undeterminable"]
+    status: Literal["draft", "pending_review", "simulation", "open", "awaiting_review", "resolved", "undeterminable"]
 
 
 class ForecastReviewOut(BaseModel):

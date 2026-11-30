@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from review_helpers import approve_paths
 from sqlalchemy import func, select
 from test_event_candidates import check
 from test_event_links import create_body
@@ -87,6 +88,7 @@ def test_corpus_link_review_reuse_and_m1_to_m4(client, db_session, settings):
     branch = check(client.post(path(ai) + "/scenarios", json={"name": "测试关停",
                    "change_id": impact["change_ids"][0], "condition": {"kind": "occurrence", "occurs": False}}), 201)
     assert next(row for row in branch["result"]["event_links"] if row["link_id"] == link["id"])["disposition"] == "removed"
+    approve_paths(client, path(ai))
     forecast = check(client.post(path(ai) + "/forecasts", json={
         "impact_id": impact["id"], "source_id": str(ai.news.source_id), "event_link_ids": [link["id"]],
         "rule": {"metric": "合成调峰配额记录数", "threshold": "1", "unit": "条", "window_days": 30},

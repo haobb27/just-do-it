@@ -3,6 +3,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from review_helpers import approve_paths
 from sqlalchemy import func, select
 from test_dossiers import candidate, dossier, item, review
 
@@ -120,12 +121,16 @@ def test_dossier_analysis_uses_distinct_sources_and_existing_m2_m3_m4(client, db
     branch = hypothetical.json()
     assert client.get(f"{event_api}/scenarios/{branch['id']}").json() == branch
     assert client.get(event_api + "/impacts").json() == graph
+    approve_paths(client, event_api)
     for index, extra in enumerate([{}, {"scenario_id": branch["id"]}], 1):
         forecast = client.post(event_api + "/forecasts", json={
             "impact_id": graph["impacts"][0]["id"], "source_id": str(case["official"].source_id),
             "rule": {"metric": f"测试窗口内实验室拨付公告数量 {index}", "unit": "次", "threshold": "1", "window_days": 2},
             **extra,
         })
+        if extra:
+            assert forecast.status_code == 422 and forecast.json()["error"]["code"] == "insufficient_evidence"
+            continue
         assert forecast.status_code == 201, forecast.text
         record = forecast.json()
         assert record["probability"] is None
