@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import ScenarioTitle from "./scenario-title";
 import ScenarioEditor from "./scenario-editor";
 import { conditionLabel } from "@/lib/scenario-types";
 import { translateText } from "@/lib/i18n";
@@ -42,7 +43,7 @@ export default function ScenarioWorkspace({ eventId, initialChange, branchId }: 
 
   return <TranslationProvider value={translations}><div className="page-stack scenario-workbench">
     <nav className="breadcrumb" aria-label="面包屑"><Link href={eventPath}>事件详情</Link><span aria-hidden="true">/</span><span>假设推演</span></nav>
-    <header className="page-heading"><div><h1>假设推演</h1>{graph && <p>{zh(graph.event_title)}</p>}</div></header>
+    <header className="page-heading"><div><h1>假设推演</h1>{graph && <ScenarioTitle title={graph.event_title}/>}</div></header>
     <TranslationNotice value={translations} />
     {receipt && <p role="status" className="notice">{receipt} · <a href="#scenario-results">查看推演结果</a></p>}
     {graph?.is_demo && <DemoNotice />}
@@ -92,7 +93,7 @@ export function ScenarioComparison({ branch, eventPath }: { branch: Scenario; ev
   return <section id="scenario-results" className="card scenario-workbench" aria-label="基线和假设差异">
     <div className="section-heading"><h2>基线和假设差异</h2><span className="small muted">{branch.result.status === "computed" ? "规则计算完成" : "部分结果依据不足"}</span></div>
     <dl className="metadata">
-      <div><dt>现实基线</dt><dd>{zh(chosen?.description ?? graph.event_title)}{chosen && <KindBadge kind={chosen.kind} />}</dd></div>
+      <div><dt>现实基线</dt><dd>{chosen ? zh(chosen.description) : <ScenarioTitle title={graph.event_title}/>}{chosen && <KindBadge kind={chosen.kind} />}</dd></div>
       {branch.original_condition && <div><dt>原始条件</dt><dd>{branch.original_condition.kind === "timing" ? "分析未记录变化发生日期" : "原分析纳入此变化"}</dd></div>}
       <div><dt>假设条件</dt><dd>{branch.condition ? conditionLabel(branch.condition) : <ul>{branch.conditions?.map(c =>
         <li key={c.condition_id}>{zh(graph.changes.find(item => item.id === c.change_id)?.description ?? c.change_id)} · {conditionLabel(c.condition)}</li>)}</ul>}</dd></div>

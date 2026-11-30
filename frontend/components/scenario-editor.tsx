@@ -6,6 +6,7 @@ import { formatTime } from "@/lib/format";
 import { conditionLabel, type ConditionInput, type Scenario, type ScenarioCondition } from "@/lib/scenario-types";
 import type { ImpactGraph } from "@/lib/types";
 import { useZh } from "./translation-context";
+import ScenarioTitle from "./scenario-title";
 import { ErrorNotice } from "./ui";
 
 type Row = ConditionInput & { key: string };
@@ -62,7 +63,7 @@ export default function ScenarioEditor({ graph, initialChange, branch, onSave, o
   function save(event: FormEvent) {
     event.preventDefault();
     if (warning || conflict || !name.trim()) return;
-    const input = { name: name.trim(), conditions: rows.map(({ key, change_id, condition_id, condition }) =>
+    const input = { name: name.trim(), conditions: rows.map(({ change_id, condition_id, condition }) =>
       ({ change_id, ...(condition_id ? { condition_id } : {}), condition })) };
     void run(async signal => {
       const saved = branch ? await api.updateScenario(graph.event_id, branch.id, { ...input, expected_revision: branch.revision }, signal)
@@ -79,7 +80,7 @@ export default function ScenarioEditor({ graph, initialChange, branch, onSave, o
   }
   return <section className="card scenario-editor"><div className="section-heading"><h2>{branch ? "编辑假设" : "创建假设"}</h2>
     {branch && <span>当前第 {branch.revision} 版</span>}</div>
-    <details><summary>现实基线 · {zh(graph.event_title)}</summary>
+    <details><summary>{branch ? "查看冻结现实基线" : "查看当前现实基线"}</summary><ScenarioTitle title={graph.event_title}/>
       <p>{branch ? "冻结时间 " + formatTime(branch.baseline.captured_at) : "首次保存时冻结以下现实基线。"}</p>
       <ul>{graph.changes.map(c => <li key={c.id}>{zh(c.description)}</li>)}</ul></details>
     {!graph.changes.length ? <p>此事件需要先保存关键变化。</p> : <form onSubmit={save}>
@@ -89,12 +90,13 @@ export default function ScenarioEditor({ graph, initialChange, branch, onSave, o
         {rows.map((r, i) => <fieldset className="scenario-row" key={r.key} data-row={i}>
           <legend>条件 {i + 1}</legend>
           <label className="select-field">关键变化<select value={r.change_id} onChange={e => update(r.key, { change_id: e.target.value })}>
-            {graph.changes.map(c => <option key={c.id} value={c.id}>{zh(c.description)}</option>)}</select></label>
+            {graph.changes.map((c,index) => <option key={c.id} value={c.id}>变化 {index+1} · {zh(c.description)}</option>)}</select></label>
           <label className="select-field">假设条件<select value={r.condition.kind === "timing" ? "date" : r.condition.occurs ? "present" : "absent"}
             onChange={e => update(r.key, { condition: e.target.value === "date" ? { kind: "timing", effective_on: "" } : { kind: "occurrence", occurs: e.target.value === "present" } })}>
             <option value="absent">未发生</option><option value="present">发生</option><option value="date">指定发生日期</option></select></label>
           {r.condition.kind === "timing" && <label className="select-field">假设日期<input type="date" required value={r.condition.effective_on}
             onChange={e => update(r.key, { condition: { kind: "timing", effective_on: e.target.value } })} /></label>}
+          <p className="scenario-change-text">{zh(graph.changes.find(c => c.id === r.change_id)?.description ?? "未选变化")}</p>
           <button className="button" type="button" onClick={() => setRows(items => items.filter(item => item.key !== r.key))}>删除条件 {i + 1}</button>
         </fieldset>)}
         <button id="add-condition" type="button" className="button" onClick={add}>添加条件</button>

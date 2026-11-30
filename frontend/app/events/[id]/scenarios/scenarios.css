@@ -22,3 +22,6 @@
   .scenario-row, .scenario-columns { grid-template-columns: minmax(0,1fr); }
   .scenario-workbench .metadata { display: grid; grid-template-columns: minmax(0,1fr); }
 }
+.scenario-workbench input { min-height: 40px; padding: 6px 10px; border: 1px solid #bbc8d8; border-radius: 4px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.scenario-change-text { grid-column: 1 / -1; font-size: 14px; }
+.scenario-row button { grid-column: 1 / -1; }

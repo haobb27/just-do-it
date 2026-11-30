@@ -7,6 +7,7 @@ import { formatTime } from "@/lib/format";
 import { conditionLabel, type ScenarioVersion, type ScenarioSummary, type VersionSummary } from "@/lib/scenario-types";
 import { useResource } from "@/lib/use-resource";
 import { ErrorNotice, Loading, OriginalLink } from "./ui";
+import ScenarioTitle from "./scenario-title";
 import { categories } from "./scenario-workspace";
 import { TranslationProvider, useTranslations, useZh } from "./translation-context";
 
@@ -100,7 +101,7 @@ function SnapshotPanel({ eventId, picks }: { eventId: string; picks: VersionSumm
     {pairs.length > 0 && !equivalent && <p role="alert" className="notice">基线、规则或可用快照存在差异。请逐版阅读，无法将结果差异归因于条件。</p>}
     <section className="card"><h2>{versions.length === 1 ? "冻结现实基线" : "现实基线对照"}</h2>
       {(pairs.every(p => p.same_baseline) ? [first] : versions).map(v => <div key={v.version_id}>
-        <strong>{zh(v.baseline_snapshot?.graph.event_title ?? "此版本缺少基线快照")}</strong>
+        {v.baseline_snapshot ? <ScenarioTitle title={v.baseline_snapshot.graph.event_title}/> : <p>此版本缺少基线快照</p>}
         <ul>{v.baseline_snapshot?.graph.changes.map(c => <li key={c.id}>{zh(c.description)}</li>)}</ul>
         <small>{v.scenario_name} · {formatTime(v.baseline_snapshot?.captured_at ?? null)}</small></div>)}</section>
     <section className="card"><h2>{versions.length > 1 ? "条件组合与差异" : "保存的条件组合"}</h2><div className="scenario-columns">
