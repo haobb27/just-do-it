@@ -3,7 +3,7 @@ import type {
   ImpactGraph, IngestionResponse, NewsPage, SourceOut, StatusResponse,
 } from "./types";
 
-import type { Scenario, ScenarioCondition, ScenarioSummary } from "./scenario-types";
+import type { Scenario, ScenarioCondition, ScenarioSummary, ConditionInput, VersionSummary, ScenarioVersion, VersionComparison } from "./scenario-types";
 
 const API_ROOT = "/api/v1";
 
@@ -101,8 +101,14 @@ export const api = {
   buildImpacts: (id: string, signal?: AbortSignal) => request<ImpactGraph>(`/events/${encodeURIComponent(id)}/impacts`, { method: "POST", signal }),
   scenarios: (id: string, signal?: AbortSignal) => request<ScenarioSummary[]>(`/events/${encodeURIComponent(id)}/scenarios`, { signal }),
   scenario: (id: string, branch: string, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}`, { signal }),
-  createScenario: (id: string, input: { name: string; change_id: string; condition: ScenarioCondition }, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios`, { method: "POST", body: JSON.stringify(input), signal }),
-  updateScenario: (id: string, branch: string, input: { name: string; condition: ScenarioCondition; revision: number }, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}`, { method: "PATCH", body: JSON.stringify(input), signal }),
+  createScenario: (id: string, input: { name: string; change_id: string; condition: ScenarioCondition } | { name: string; conditions: ConditionInput[] }, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios`, { method: "POST", body: JSON.stringify(input), signal }),
+  updateScenario: (id: string, branch: string, input: { name: string; condition: ScenarioCondition; revision: number } | { name: string; conditions: ConditionInput[]; expected_revision: number }, signal?: AbortSignal) => request<Scenario>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}`, { method: "PATCH", body: JSON.stringify(input), signal }),
+  scenarioVersions: (id: string, signal?: AbortSignal) => request<VersionSummary[]>(`/scenarios/${encodeURIComponent(id)}/versions`, { signal }),
+  scenarioVersion: (id: string, rev: number, signal?: AbortSignal) => request<ScenarioVersion>(`/scenarios/${encodeURIComponent(id)}/versions/${rev}`, { signal }),
+  compareScenarios: (eventId: string, left: VersionSummary, right: VersionSummary, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ left_id: left.scenario_id, left_revision: String(left.revision), right_id: right.scenario_id, right_revision: String(right.revision) });
+    return request<VersionComparison>(`/events/${encodeURIComponent(eventId)}/scenarios/compare?${params}`, { signal });
+  },
   archiveScenario: (id: string, branch: string, revision: number, signal?: AbortSignal) => request<{ archived: boolean }>(`/events/${encodeURIComponent(id)}/scenarios/${encodeURIComponent(branch)}?revision=${revision}`, { method: "DELETE", signal }),
   analysis: (id: string, signal?: AbortSignal) => request<AnalysisResponse>(`/events/${encodeURIComponent(id)}/analysis`, { signal }),
 };

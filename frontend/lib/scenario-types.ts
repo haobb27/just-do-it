@@ -33,3 +33,42 @@ export interface Scenario extends ScenarioSummary {
   conditions?: { condition_id: string; change_id: string; condition: ScenarioCondition }[];
   result: { engine_version: string; status: "computed" | "limited"; event_links?: { link_id: string; disposition: Disposition; basis: string }[]; changes: ScenarioDifference[]; counts: Record<Disposition, number> };
 }
+
+export interface ConditionInput {
+  condition_id?: string;
+  change_id: string;
+  condition: ScenarioCondition;
+}
+
+export interface VersionSummary {
+  version_id: string;
+  scenario_id: string;
+  revision: number;
+  scenario_name: string;
+  branch_status: string;
+  baseline_fingerprint: string | null;
+  rules_version: string | null;
+  snapshot_origin: string;
+  created_at: string;
+}
+
+export interface ScenarioVersion extends VersionSummary {
+  conditions_snapshot: { condition_id?: string; change_id: string; modified_value: ScenarioCondition }[];
+  baseline_snapshot: Scenario["baseline"] | null;
+  result_snapshot: Scenario["result"] | null;
+  evidence_snapshot: ImpactGraph["evidence"] | null;
+}
+
+export interface VersionComparison {
+  comparable: boolean;
+  same_baseline: boolean;
+  same_rules: boolean;
+  left_version_id: string;
+  right_version_id: string;
+  paths: { impact_id: string; left: ScenarioDifference | null; right: ScenarioDifference | null }[];
+}
+
+export function conditionLabel(condition: ScenarioCondition) {
+  if (condition.kind === "timing") return "假设发生日期 " + (condition.effective_on || "待指定");
+  return condition.occurs ? "假设该变化仍发生" : "假设该变化未发生";
+}
