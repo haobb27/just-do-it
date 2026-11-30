@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { request } from "@/lib/api";
 import { useResource } from "@/lib/use-resource";
 import type { ImpactGraph } from "@/lib/types";
@@ -14,8 +14,8 @@ export const decisionNames = {
 type Decision = keyof typeof decisionNames;
 type State = {status: Decision; version: number; stale: boolean; eligible: boolean};
 type Snapshot = {
-  event_title: string; changes: {description: string}[];
-  path: {target: string; description: string; reasoning: string}[];
+  event_title: string; changes: {id: string; description: string; evidence_ids: string[]}[];
+  path: {id: string; target: string; description: string; reasoning: string; evidence_ids: string[]; parent_ids: string[]; change_ids: string[]}[];
   evidence: {id: string; news_id: string; source: string; url: string; quote: string}[];
 };
 type Review = {status: Decision; reason: string; reviewer: string; reviewed_at: string; version: number; snapshot: Snapshot};
@@ -27,12 +27,38 @@ export function useReviewStates(event: string) {
 }
 
 function Evidence({snapshot}: {snapshot: Snapshot}) {
+  const anchor = useId();
+  const labels = new Map(snapshot.evidence.map((e, index) => [e.id, index + 1]));
+  const upstream = new Map<string, Set<string>>();
+  const changes = new Map(snapshot.changes.map(c => [c.id, c.evidence_ids]));
+  // The snapshot stores parents before children. Only follow this node's explicit dependencies.
+  const nodes = snapshot.path.map(node => {
+    const inherited = new Set<string>();
+    for (const id of node.change_ids) for (const ref of changes.get(id) ?? []) inherited.add(ref);
+    for (const id of node.parent_ids) for (const ref of upstream.get(id) ?? []) inherited.add(ref);
+    upstream.set(node.id, new Set([...inherited, ...node.evidence_ids]));
+    return {node, indirect: [...inherited].filter(id => !node.evidence_ids.includes(id))};
+  });
+  function refs(ids: string[]) {
+    return ids.length ? [...new Set(ids)].map(id => labels.has(id)
+      ? <a key={id} className="text-link" href={`#${anchor}-${id}`}> [引文 {labels.get(id)}] </a>
+      : <span key={id}> 引文缺失，当前快照无法定位。</span>) : "暂无对应引文";
+  }
   return <>
     <p>起始事件 · {snapshot.event_title}</p>
-    {snapshot.changes.map((c, i) => <p key={i}>变化 · {c.description}</p>)}
-    <ol>{snapshot.path.map((p, i) => <li key={i}>{p.target} · {p.description}<p>{p.reasoning}</p></li>)}</ol>
-    {snapshot.evidence.map(e => <div key={e.id}><OriginalLink url={e.url}>{e.source}</OriginalLink> ·
-      <a className="text-link" href={`/news/${e.news_id}`}>查看资料版本</a><blockquote>{e.quote}</blockquote></div>)}
+    {snapshot.changes.map(c => <p key={c.id}>变化 · {c.description} {refs(c.evidence_ids)}</p>)}
+    <ol>{nodes.map(({node, indirect}) => <li key={node.id}><details data-node-id={node.id}>
+      <summary>{node.target} · {node.description}</summary>
+      <p>{node.reasoning}</p>
+      <p>本节点直接引用：{refs(node.evidence_ids)}</p>
+      <p>上游间接证据：{refs(indirect)}</p>
+    </details></li>)}</ol>
+    {snapshot.evidence.map((e, i) => <article key={e.id} id={`${anchor}-${e.id}`} data-evidence-id={e.id} tabIndex={-1}>
+      <strong>引文 {i + 1} · {e.source || "来源名称缺失"}</strong>
+      {e.quote?.trim() ? <blockquote>{e.quote}</blockquote> : <p>该引文缺少原文片段。</p>}
+      <p style={{overflowWrap: "anywhere"}}>原始 URL · <OriginalLink url={e.url}>{e.url}</OriginalLink></p>
+      {e.news_id && <a className="text-link" href={`/news/${e.news_id}`}>查看资料版本</a>}
+    </article>)}
   </>;
 }
 

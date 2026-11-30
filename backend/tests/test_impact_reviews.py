@@ -5,7 +5,8 @@ from review_helpers import submit_decision
 from sqlalchemy import func, select
 from test_forecasts import RULE
 
-from app.models import Evidence, Forecast, ImpactReview
+from app.models import Evidence, Forecast, ImpactReview, NewsItem, utcnow
+from app.services.provenance import material_from_item, observe_material
 
 
 @pytest.fixture
@@ -44,6 +45,36 @@ def test_review_history_explicit_consent_and_invalidation(client, db_session, ca
         assert client.post(path + "/forecasts", json=payload).status_code == 422
     assert db_session.scalar(select(func.count()).select_from(ImpactReview)) == 5
     assert db_session.scalar(select(func.count()).select_from(Forecast)) == forecast_count
+
+
+def test_new_material_version_invalidates_without_rewriting_the_original(client, db_session, case):
+    path, endpoint, payload = case
+    quote = client.get(endpoint).json()["snapshot"]["evidence"][0]
+    news = db_session.get(NewsItem, UUID(quote["news_id"]))
+    original = material_from_item(news)
+    first, _ = observe_material(db_session, news, "feed", original, utcnow())
+    result = submit_decision(client, endpoint, "SUPPORTED").json()
+    publish = client.post(path + "/forecasts", json=payload)
+    assert publish.status_code == 201
+    historical = publish.json()
+    again, created = observe_material(db_session, news, "feed", original, utcnow())
+    assert again.id == first.id and not created
+    assert not client.get(endpoint).json()["stale"]
+    updated = original.model_copy(update={"summary": "新的测试资料版本。"})
+    second, created = observe_material(db_session, news, "feed", updated, utcnow())
+    assert created and second.sequence == first.sequence + 1
+    assert second.payload["changes"] == ["summary"] and second.version_hash != first.version_hash
+    db_session.refresh(first)
+    assert first.payload["material"] == original.model_dump(mode="json")
+    db_session.refresh(news)
+    assert material_from_item(news) == original
+    detail = client.get(endpoint).json()
+    assert detail["stale"] and detail["status"] == "PENDING_REVIEW"
+    assert detail["history"][0]["snapshot"] == result["snapshot"]
+    assert detail["fingerprint"] != result["fingerprint"]
+    assert client.get(path + "/forecasts/" + historical["id"]).json()["versions"] == historical["versions"]
+    assert quote["quote"] in [e["quote"] for e in historical["versions"][0]["definition"]["admission"]["paths"][0]["snapshot"]["evidence"]]
+    assert client.post(path + "/forecasts", json=payload).json()["error"]["code"] == "insufficient_evidence"
 
 
 def test_draft_publish_recheck_and_immutable_versions(client, case):
