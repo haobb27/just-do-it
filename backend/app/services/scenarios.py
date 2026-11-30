@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import Event, Scenario, ScenarioVariable, utcnow
+from app.models import Event, Scenario, ScenarioVariable, ScenarioVersion, utcnow
 from app.scenario_schemas import (
     BaselineCondition,
     ScenarioBaseline,
@@ -17,6 +17,7 @@ from app.scenario_schemas import (
     ScenarioOut,
     ScenarioSummary,
     ScenarioUpdate,
+    ScenarioVersionSummary,
 )
 from app.services.event_links import graph_with_links
 from app.services.scenario_rules import ScenarioEvaluator, evaluate_scenario
@@ -61,6 +62,37 @@ def check_revision(branch: Scenario, revision: int) -> None:
         raise AppError("SCENARIO_STALE_REVISION", "这个分支已有更新。请刷新后再编辑或删除。", 409)
 
 
+def append_version(db: Session, branch: Scenario, variable: ScenarioVariable, origin: str) -> None:
+    graph = (branch.baseline_snapshot or {}).get("graph") or {}
+    db.add(ScenarioVersion(
+        scenario_id=branch.id, revision=branch.revision, scenario_name=branch.name, branch_status=branch.status,
+        conditions_snapshot=[dict(change_id=str(variable.event_change_id), name=variable.name,
+                                  original_value=variable.original_value, modified_value=variable.modified_value,
+                                  unit=variable.unit)],
+        baseline_snapshot=branch.baseline_snapshot, baseline_fingerprint=branch.baseline_hash,
+        result_snapshot=branch.result, evidence_snapshot=graph.get("evidence"),
+        rules_version=(branch.result or {}).get("engine_version"), snapshot_origin=origin,
+    ))
+    db.flush()
+
+
+def list_versions(db: Session, scenario_id: UUID) -> list[ScenarioVersionSummary]:
+    if db.get(Scenario, scenario_id) is None:
+        raise AppError("SCENARIO_NOT_FOUND", "没有找到该分支。", 404)
+    columns = [getattr(ScenarioVersion, key) for key in ScenarioVersionSummary.model_fields]
+    rows = db.execute(select(*columns).where(ScenarioVersion.scenario_id == scenario_id)
+                      .order_by(ScenarioVersion.revision.desc()))
+    return [ScenarioVersionSummary.model_validate(row) for row in rows]
+
+
+def get_version(db: Session, scenario_id: UUID, revision: int) -> ScenarioVersion:
+    row = db.scalar(select(ScenarioVersion).where(
+        ScenarioVersion.scenario_id == scenario_id, ScenarioVersion.revision == revision))
+    if row is None:
+        raise AppError("SCENARIO_VERSION_NOT_FOUND", "该分支没有这个历史版本。", 404)
+    return row
+
+
 def save_condition(
     branch: Scenario, variable: ScenarioVariable, condition: ScenarioCondition, baseline: ScenarioBaseline,
     *, evaluate: ScenarioEvaluator = evaluate_scenario,
@@ -98,24 +130,25 @@ def create_scenario(db: Session, event: Event, inputs: ScenarioCreate) -> Scenar
     db.flush()
     variable.scenario_id = branch.id
     db.add(variable)
-    db.flush()
+    append_version(db, branch, variable, "created")
     return present(branch, variable)
 
 
 def update_scenario(db: Session, event_id: UUID, scenario_id: UUID, inputs: ScenarioUpdate) -> ScenarioOut:
     branch, variable = find_scenario(db, event_id, scenario_id, lock=True)
-    check_revision(branch, inputs.revision)
+    check_revision(branch, inputs.expected_revision)
     baseline = ScenarioBaseline.model_validate(branch.baseline_snapshot)
     branch.name = inputs.name
     branch.revision += 1
     save_condition(branch, variable, inputs.condition, baseline)
-    db.flush()
+    append_version(db, branch, variable, "edited")
     return present(branch, variable)
 
 
 def archive_scenario(db: Session, event_id: UUID, scenario_id: UUID, revision: int) -> None:
-    branch, _ = find_scenario(db, event_id, scenario_id, lock=True)
+    branch, variable = find_scenario(db, event_id, scenario_id, lock=True)
     check_revision(branch, revision)
     branch.status = "archived"
     branch.revision += 1
     branch.updated_at = utcnow()
+    append_version(db, branch, variable, "archived")

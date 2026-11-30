@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool
 
 from app.schemas import ImpactGraphOut, StrictModel
 
@@ -32,7 +32,27 @@ class ScenarioCreate(StrictModel):
 class ScenarioUpdate(StrictModel):
     name: ScenarioName
     condition: ScenarioCondition
-    revision: Revision
+    expected_revision: Revision = Field(validation_alias=AliasChoices("expected_revision", "revision"))
+
+
+class ScenarioVersionSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    version_id: UUID
+    scenario_id: UUID
+    revision: int
+    scenario_name: str
+    branch_status: str
+    baseline_fingerprint: str | None
+    rules_version: str | None
+    snapshot_origin: str
+    created_at: datetime
+
+
+class ScenarioVersionDetail(ScenarioVersionSummary):
+    conditions_snapshot: list[dict]
+    baseline_snapshot: dict | None
+    evidence_snapshot: list | None
+    result_snapshot: dict | None
 
 
 class ScenarioSummary(BaseModel):

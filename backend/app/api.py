@@ -17,7 +17,14 @@ from app.forecast_api import router as forecast_router
 from app.global_sources import catalog_source
 from app.models import Event, ModelCall, NewsItem, Scenario, Source, utcnow
 from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
-from app.scenario_schemas import ScenarioCreate, ScenarioOut, ScenarioSummary, ScenarioUpdate
+from app.scenario_schemas import (
+    ScenarioCreate,
+    ScenarioOut,
+    ScenarioSummary,
+    ScenarioUpdate,
+    ScenarioVersionDetail,
+    ScenarioVersionSummary,
+)
 from app.schemas import (
     AnalysisOutput,
     AnalysisResponse,
@@ -53,6 +60,8 @@ from app.services.scenarios import (
     archive_scenario,
     create_scenario,
     find_scenario,
+    get_version,
+    list_versions,
     present,
     summary,
     update_scenario,
@@ -455,6 +464,16 @@ def list_event_scenarios(event_id: UUID, db: DB):
     event = find_event(db, event_id)
     query = visible_scenarios(event.id).order_by(Scenario.created_at.desc(), Scenario.id)
     return [summary(branch, variable) for branch, variable in db.execute(query)]
+
+
+@router.get("/scenarios/{scenario_id}/versions", response_model=list[ScenarioVersionSummary])
+def scenario_version_history(scenario_id: UUID, db: DB):
+    return list_versions(db, scenario_id)
+
+
+@router.get("/scenarios/{scenario_id}/versions/{revision}", response_model=ScenarioVersionDetail)
+def scenario_version_detail(scenario_id: UUID, revision: int, db: DB):
+    return get_version(db, scenario_id, revision)
 
 
 @router.post("/events/{event_id}/scenarios", response_model=ScenarioOut, status_code=201)

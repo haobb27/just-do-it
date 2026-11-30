@@ -258,6 +258,24 @@ class ScenarioVariable(Identity, Base):
     unit: Mapped[str | None] = mapped_column(String(60))
 
 
+class ScenarioVersion(Base):
+    __tablename__ = "scenario_versions"
+    __table_args__ = (UniqueConstraint("scenario_id", "revision", name="uq_scenario_version_revision"),)
+    version_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    scenario_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scenarios.id"))
+    revision: Mapped[int]
+    scenario_name: Mapped[str] = mapped_column(String(200))
+    branch_status: Mapped[str] = mapped_column(String(40))
+    conditions_snapshot: Mapped[list] = mapped_column(JSONB)
+    baseline_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    baseline_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    result_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    evidence_snapshot: Mapped[list | None] = mapped_column(JSONB)
+    rules_version: Mapped[str | None] = mapped_column(Text)
+    snapshot_origin: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP"))
+
+
 class ForecastOutcome(Identity, Base):
     __tablename__ = "forecast_outcomes"
     forecast_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecasts.id"), unique=True)
