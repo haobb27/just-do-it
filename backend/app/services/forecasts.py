@@ -22,7 +22,8 @@ from app.schemas import ImpactGraphOut, ImpactRelationOut
 from app.services.event_links import graph_with_links
 from app.services.forecast_datasets import find_dataset, load_cases, source_for_forecast, validate_report
 from app.services.forecast_rules import ProbabilityEstimator, brier_score, reference_frequency
-from app.services.impact_reviews import insufficient, require_approved
+from app.services.impact_reviews import insufficient, require_approved, review_event
+from app.services.scenario_forecasts import frozen_reference, revision_context
 from app.services.scenarios import find_scenario, present
 
 
@@ -107,6 +108,13 @@ def qualify(db, definition, now):
         branch = present(*find_scenario(db, definition.event_id, UUID(scenario["scenario_id"]), lock=True))
         if branch.revision != scenario["revision"] or branch.baseline_hash != scenario["baseline_hash"]:
             insufficient("假设已修改，请重新选择分支。")
+        if scenario.get("version_id"):
+            # Recheck every selected supporting path under its event lock at publication.
+            frozen_hashes = scenario["baseline_snapshot"].get("review_fingerprints") or {}
+            for decision in decisions:
+                if decision["snapshot"]["event_id"] == str(definition.event_id):
+                    if frozen_hashes.get(decision["impact_id"]) != decision["fingerprint"]:
+                        insufficient("冻结资料版本未核实或已变化，请重新建立分支并核对路径。")
         # A branch evaluates frozen evidence. A later review of another text cannot qualify the old branch.
         frozen = branch.baseline.graph
         frozen_paths = {str(row.id): row.model_dump(mode="json", exclude={"created_at"}) for row in frozen.impacts}
@@ -171,17 +179,18 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
     inactive: set[UUID] = set()
     unavailable_links: set[UUID] = set()
     if body.scenario_id is not None:
-        branch = present(*find_scenario(db, event.id, body.scenario_id, lock=True))
-        graph = branch.baseline.graph
-        inactive = {item.impact_id for item in branch.result.changes if item.disposition == "removed"}
-        unavailable_links = {item.link_id for item in branch.result.event_links if item.disposition in {"removed", "unresolved"}}
-        scenario = {
-            "scenario_id": str(branch.id), "revision": branch.revision, "baseline_hash": branch.baseline_hash,
-        }
-        if branch.condition is not None:
-            scenario.update(change_id=str(branch.change_id), condition=branch.condition.model_dump(mode="json"))
-        else:
-            scenario["conditions"] = [entry.model_dump(mode="json") for entry in branch.conditions]
+        review_event(db, event.id, lock=True)
+        context = revision_context(db, event, body.scenario_id, body.scenario_revision, lock=True)
+        scenario = frozen_reference(context, body.impact_id)
+        if body.intent == "publish":
+            path = context["paths"][str(body.impact_id)]
+            if not path["eligible"]:
+                insufficient(" ".join(path["reasons"]))
+        graph = ImpactGraphOut.model_validate(scenario["baseline_snapshot"]["graph"])
+        result = context["version"].result_snapshot
+        inactive = {UUID(p["impact_id"]) for p in result["changes"] if p["disposition"] == "removed"}
+        unavailable_links = {UUID(p["link_id"]) for p in result.get("event_links", [])
+                             if p["disposition"] in {"removed", "unresolved"}}
     impact = next((item for item in graph.impacts if item.id == body.impact_id), None)
     if impact is None:
         raise AppError("FORECAST_IMPACT_NOT_FOUND", "请选择当前事件或分支基线中已保存的影响关系。", 422)

@@ -37,6 +37,7 @@ from app.services.forecasts import (
     revise_forecast,
 )
 from app.services.impact_reviews import ReviewInput, append_review, review_detail, review_event, review_states
+from app.services.scenario_forecasts import revision_context
 from app.services.translations import dataset_texts, text_translations
 from app.translation_models import TextTranslationsOut
 from app.world_schemas import DOMAINS
@@ -68,6 +69,11 @@ def forecast_event(db: Session, event_id: UUID):
     if event is None or event.domain not in DOMAINS:
         raise AppError("EVENT_NOT_FOUND", "没有找到这个事件。", 404)
     return event
+
+
+@router.get("/events/{event_id}/scenarios/{scenario_id}/forecast-context")
+def scenario_forecast_context(event_id: UUID, scenario_id: UUID, db: DB, revision: int | None = Query(None, ge=1)):
+    return revision_context(db, forecast_event(db, event_id), scenario_id, revision)
 
 
 @router.get("/forecast-datasets", response_model=list[DatasetSummary])

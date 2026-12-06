@@ -94,6 +94,7 @@ class ScenarioSummary(BaseModel):
 
 
 class ScenarioBaseline(BaseModel):
+    review_fingerprints: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
     graph: ImpactGraphOut
     event_input_hash: str
     event_published_at: datetime | None

@@ -1,4 +1,4 @@
-param([switch]$SkipFrontend, [switch]$SkipBackend)
+param([switch]$SkipFrontend, [switch]$SkipBackend, [string[]]$PytestArgs = @())
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -45,7 +45,11 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Ruff failed' }
 
             Write-Host '=== Backend: Pytest ==='
-            & $py -m pytest -q
+            if ($PytestArgs.Count -gt 0) {
+                & $py -m pytest -q @PytestArgs
+            } else {
+                & $py -m pytest -q
+            }
             if ($LASTEXITCODE -ne 0) { throw 'Pytest failed' }
         } finally {
             Pop-Location

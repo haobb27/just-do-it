@@ -25,6 +25,7 @@ from app.scenario_schemas import (
     ScenarioVersionSummary,
 )
 from app.services.event_links import graph_with_links
+from app.services.impact_reviews import review_states
 from app.services.scenario_rules import evaluate_conditions
 
 
@@ -183,6 +184,7 @@ def create_scenario(db: Session, event: Event, inputs: ScenarioCreate) -> Scenar
     if graph.can_build:
         raise AppError("SCENARIO_BASELINE_NOT_READY", "请先在事件详情整理影响关系，再创建假设。", 409)
     baseline = ScenarioBaseline(
+        review_fingerprints={str(uid): state["fingerprint"] for uid, state in review_states(db, event).items()},
         graph=graph, event_input_hash=event.input_hash,
         event_published_at=event.news.published_at, captured_at=utcnow(),
     )

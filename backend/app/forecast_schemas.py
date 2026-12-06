@@ -91,9 +91,17 @@ class ForecastCreate(StrictModel):
     event_link_ids: list[UUID] = Field(default_factory=list, max_length=12)
     impact_id: UUID
     scenario_id: UUID | None = None
+    scenario_revision: int | None = Field(default=None, ge=1, strict=True)
     source_id: UUID
     rule: ForecastRule
     dataset_id: UUID | None = None
+
+
+    @model_validator(mode="after")
+    def revision_requires_branch(self):
+        if self.scenario_revision is not None and self.scenario_id is None:
+            raise ValueError("指定假设修订时必须选择分支")
+        return self
 
 
 class ForecastVersionCreate(StrictModel):
