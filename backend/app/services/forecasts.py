@@ -178,14 +178,12 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
     scenario = None
     inactive: set[UUID] = set()
     unavailable_links: set[UUID] = set()
+    scenario_path_state = None
     if body.scenario_id is not None:
         review_event(db, event.id, lock=True)
         context = revision_context(db, event, body.scenario_id, body.scenario_revision, lock=True)
         scenario = frozen_reference(context, body.impact_id)
-        if body.intent == "publish":
-            path = context["paths"][str(body.impact_id)]
-            if not path["eligible"]:
-                insufficient(" ".join(path["reasons"]))
+        scenario_path_state = context["paths"][str(body.impact_id)]
         graph = ImpactGraphOut.model_validate(scenario["baseline_snapshot"]["graph"])
         result = context["version"].result_snapshot
         inactive = {UUID(p["impact_id"]) for p in result["changes"] if p["disposition"] == "removed"}
@@ -202,6 +200,8 @@ def create_forecast(db: Session, event: Event, body: ForecastCreate) -> Forecast
     links = [by_id[item] for item in body.event_link_ids]
     if any(side.published_on is None or side.published_on >= now.date() for link in links for side in (link.source, link.target)):
         raise AppError("FORECAST_LINK_TIME_UNVERIFIED", "关联两端的公布日期须已明确且早于本次预测的 UTC 日期。", 422)
+    if body.intent == "publish" and scenario_path_state is not None and not scenario_path_state["eligible"]:
+        insufficient(" ".join(scenario_path_state["reasons"]))
     rule = body.rule
     start = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     deadline = start + timedelta(days=rule.window_days)

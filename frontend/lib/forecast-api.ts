@@ -1,6 +1,6 @@
 import type { EventLink } from "./event-links";
 import { request } from "./api";
-import type { ScenarioCondition } from "./scenario-types";
+import type { ScenarioCondition, ScenarioVersion } from "./scenario-types";
 
 export interface ForecastRule { metric: string; unit: string; threshold: string; window_days: number }
 export type OfficialReport = { report_url: string; excerpt: string; period_start: string; period_end: string; available_at: string; value: string };
@@ -45,7 +45,7 @@ export interface ForecastDefinition {
   };
   event_id: string; impact_id: string; source_id: string; source_name: string; source_website: string; is_demo: boolean;
   rule: ForecastRule; question: string; horizon_start: string; deadline: string; evidence_ids: string[];
-  scenario: ({ scenario_id: string; revision: number; baseline_hash: string } & (
+  scenario: ({ scenario_id: string; revision: number; baseline_hash: string; version_id?: string; scenario_name?: string } & (
     { change_id: string; condition: ScenarioCondition } |
     { conditions: { condition_id: string; change_id: string; condition: ScenarioCondition }[] }
   )) | null;
@@ -79,7 +79,21 @@ export interface Backtest {
   rows: { case_id: string; as_of: string; outcome_available_at: string; outcome: boolean; estimate: Estimate; brier_score: string | null }[];
 }
 
-export interface ForecastCreate { intent?: "draft" | "pending_review" | "publish"; event_link_ids?: string[]; impact_id: string; scenario_id: string | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
+export interface ScenarioForecastPathState {
+  status: string;
+  review_version: number;
+  stale: boolean;
+  eligible: boolean;
+  reasons: string[];
+}
+
+export interface ScenarioForecastContext {
+  version: ScenarioVersion;
+  current_revision: number;
+  paths: Record<string, ScenarioForecastPathState>;
+}
+
+export interface ForecastCreate { intent?: "draft" | "pending_review" | "publish"; event_link_ids?: string[]; impact_id: string; scenario_id: string | null; scenario_revision?: number | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
 
 export function probabilityText(probability: string | null) {
   return probability === null ? "证据不足，暂无概率" : `${Number((100 * Number(probability)).toFixed(3))}%`;
@@ -94,6 +108,10 @@ function jsonPost(body: unknown, signal?: AbortSignal) {
 }
 
 export const forecastApi = {
+  scenarioContext: (event: string, scenarioId: string, revision?: number, signal?: AbortSignal) => {
+    const query = revision !== undefined ? `?revision=${revision}` : "";
+    return request<ScenarioForecastContext>(`/events/${encodeURIComponent(event)}/scenarios/${encodeURIComponent(scenarioId)}/forecast-context${query}`, { signal });
+  },
   advance: (event: string, id: string, action: "submit" | "publish", signal?: AbortSignal) =>
     request<Forecast>(`${detail(event, id)}/workflow/${action}`, {method: "POST", signal}),
   list: (event: string, signal?: AbortSignal) => request<ForecastSummary[]>(path(event), { signal }),

@@ -9,7 +9,7 @@ import { relationNames } from "@/lib/event-links";
 import { decisionNames, useReviewStates } from "./impact-reviews";
 import { api } from "@/lib/api";
 import { forecastApi, probabilityText, type Dataset, type Forecast, type ForecastCreate, type ForecastRule, type ForecastStatus } from "@/lib/forecast-api";
-import type { Scenario } from "@/lib/scenario-types";
+import { conditionLabel, type ScenarioSummary } from "@/lib/scenario-types";
 import type { ImpactGraph, SourceOut } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 import ForecastDetail, { BacktestPanel, useForecastAction } from "./forecast-detail";
@@ -19,19 +19,21 @@ const statusNames: Record<ForecastStatus, string> = {
   draft: "草稿", pending_review: "待审核", simulation: "情景模拟", open: "正式发布", awaiting_review: "已到期 · 待核验", resolved: "已核验", undeterminable: "核验无法判定",
 };
 
-export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: { eventId: string; forecastId?: string; scenarioId?: string }) {
+export default function ForecastWorkspace({ eventId, forecastId, scenarioId, scenarioRevision }: {
+  eventId: string; forecastId?: string; scenarioId?: string; scenarioRevision?: number;
+}) {
   const router = useRouter();
   const eventPath = `/events/${encodeURIComponent(eventId)}`;
   const translations = useTranslations(eventPath);
   const zh = (value: string) => translateText(translations, value);
   const forecastPath = `${eventPath}/forecasts`;
-  const base = useResource(`forecasts:${eventId}:${scenarioId ?? "baseline"}`, async (signal) => {
-    const [graph, list, sources, scenario] = await Promise.all([
+  const base = useResource(`forecasts:${eventId}`, async (signal) => {
+    const [graph, list, sources, scenarios] = await Promise.all([
       api.impacts(eventId, signal), forecastApi.list(eventId, signal), api.sources(signal),
-      scenarioId ? api.scenario(eventId, scenarioId, signal) : Promise.resolve(null),
+      api.scenarios(eventId, signal),
     ]);
     const datasets = await forecastApi.datasets(graph.is_demo, signal);
-    return { graph, list, sources, scenario, datasets };
+    return { graph, list, sources, scenarios, datasets };
   });
   const detail = useResource(`forecast:${forecastId ?? "new"}`, (signal) => forecastId ? forecastApi.get(eventId, forecastId, signal) : Promise.resolve(null));
   const data = base.data;
@@ -54,8 +56,9 @@ export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: {
           <ForecastDetail key={`${detail.data.id}:${detail.data.versions.length}:${detail.data.reviews.length}`} forecast={detail.data} graph={data.graph}
             datasets={data.datasets} eventPath={eventPath} onChange={() => { base.reload(); detail.reload(); }} /> :
           <ErrorNotice title="无法读取预测历史" error={detail.error} retry={detail.reload} />) :
-          <ForecastForm key={scenarioId ?? "baseline"} graph={data.scenario?.baseline.graph ?? data.graph} sources={data.sources}
-            scenario={data.scenario} datasets={data.datasets} onCreate={(forecast) => {
+          <ForecastForm key={`${scenarioId ?? "baseline"}:${scenarioRevision ?? "latest"}`} baseGraph={data.graph} sources={data.sources}
+            scenarios={data.scenarios} initialScenarioId={scenarioId ?? ""} initialRevision={scenarioRevision}
+            datasets={data.datasets} onCreate={(forecast) => {
               base.reload(); router.replace(`${forecastPath}?forecast=${forecast.id}`);
             }} />}
         <DatasetImport onImport={base.reload} />
@@ -64,40 +67,91 @@ export default function ForecastWorkspace({ eventId, forecastId, scenarioId }: {
   </div></TranslationProvider>;
 }
 
-function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
-  graph: ImpactGraph; sources: SourceOut[]; scenario: Scenario | null; datasets: Dataset[]; onCreate: (forecast: Forecast) => void;
+function ForecastForm({ baseGraph, sources, scenarios, initialScenarioId, initialRevision, datasets, onCreate }: {
+  baseGraph: ImpactGraph; sources: SourceOut[]; scenarios: ScenarioSummary[];
+  initialScenarioId: string; initialRevision?: number; datasets: Dataset[]; onCreate: (forecast: Forecast) => void;
 }) {
   const zh = useZh();
+  const [selectedBranch, setSelectedBranch] = useState(initialScenarioId);
+  const [selectedRevision, setSelectedRevision] = useState<number | undefined>(initialRevision);
+  const versions = useResource(
+    selectedBranch ? `scenario-versions:${selectedBranch}` : "scenario-versions:none",
+    (signal) => selectedBranch ? api.scenarioVersions(selectedBranch, signal) : Promise.resolve([]),
+  );
+  const scenarioCtx = useResource(
+    selectedBranch ? `scenario-forecast-ctx:${baseGraph.event_id}:${selectedBranch}:${selectedRevision ?? "latest"}` : "scenario-forecast-ctx:none",
+    (signal) => selectedBranch ? forecastApi.scenarioContext(baseGraph.event_id, selectedBranch, selectedRevision, signal) : Promise.resolve(null),
+  );
+  const ctx = scenarioCtx.data;
+  const graph = ctx?.version.baseline_snapshot?.graph ?? baseGraph;
+  const effectiveRevision = selectedRevision ?? ctx?.version.revision;
+
   const matchingSources = sources.filter((item) => graph.world
     ? item.id === graph.world.source_id
     : item.adapter_type !== "curated_official" && item.source_kind === (graph.is_demo ? "demo" : "official"));
   const [source, setSource] = useState(matchingSources[0]?.id ?? "");
   const [impact, setImpact] = useState(graph.impacts[0]?.id ?? "");
-  const states = useReviewStates(graph.event_id);
+  const states = useReviewStates(baseGraph.event_id);
   const [intent, setIntent] = useState<NonNullable<ForecastCreate["intent"]>>("draft");
-  const state = states.data?.[impact];
-  const blocked = !state?.eligible || !!scenario && scenario.result.changes.find(c => c.impact_id === impact)?.disposition !== "unchanged";
+
+  const branchPathState = selectedBranch ? ctx?.paths[impact] : undefined;
+  const baselineState = states.data?.[impact];
+  const blocked = selectedBranch ? !(branchPathState?.eligible) : !baselineState?.eligible;
+
   const [dataset, setDataset] = useState("");
   const [selectedLinks, setSelectedLinks] = useState<string[]>([]);
-  const linkStates = new Map(scenario?.result.event_links?.map((item) => [item.link_id, item.disposition]));
+  const linkStates = new Map(ctx?.version.result_snapshot?.event_links?.map((item) => [item.link_id, item.disposition]));
   const [rule, setRule] = useState<ForecastRule>({ metric: "", unit: "次", threshold: "1", window_days: 30 });
   const action = useForecastAction();
+  const changeById = new Map(graph.changes.map((c) => [c.id, c]));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const input: ForecastCreate = { impact_id: impact, scenario_id: scenario?.id ?? null, source_id: source, rule,
-      intent, dataset_id: selectedLinks.length ? null : dataset || null,
+    const input: ForecastCreate = {
+      impact_id: impact,
+      scenario_id: selectedBranch || null,
+      ...(selectedBranch && effectiveRevision ? { scenario_revision: effectiveRevision } : {}),
+      source_id: source,
+      rule,
+      intent,
+      dataset_id: selectedLinks.length ? null : dataset || null,
       ...(selectedLinks.length ? { event_link_ids: selectedLinks } : {}),
     };
     void action.run(async (signal) => {
-      const result = await forecastApi.create(graph.event_id, input, signal);
+      const result = await forecastApi.create(baseGraph.event_id, input, signal);
       if (!signal.aborted) onCreate(result);
     });
   }
 
   return <section className="card">
     <h2>创建预测</h2>
-    {scenario && <p>条件性预测 · {zh(scenario.name)} · 版本 {scenario.revision}</p>}
+    {scenarios.length > 0 && <div className="page-stack">
+      <label className="select-field">情景分支<select value={selectedBranch} onChange={(e) => {
+        setSelectedBranch(e.target.value);
+        setSelectedRevision(undefined);
+        setSelectedLinks([]);
+      }}>
+        <option value="">基线现实（不关联情景分支）</option>
+        {scenarios.map((item) => <option key={item.id} value={item.id}>{zh(item.name)}（当前版本 {item.revision}）</option>)}
+      </select></label>
+      {selectedBranch && versions.data && versions.data.length > 0 && <label className="select-field">冻结修订版本
+        <select value={effectiveRevision ?? ""} onChange={(e) => setSelectedRevision(Number(e.target.value))}>
+          {versions.data.map((v) => <option key={v.version_id} value={v.revision}>
+            版本 {v.revision}{ctx && v.revision === ctx.current_revision ? "（当前有效）" : "（历史修订 · 仅可存草稿）"}
+          </option>)}
+        </select>
+      </label>}
+    </div>}
+    {selectedBranch && scenarioCtx.loading && <Loading text="正在读取分支修订与准入状态…" />}
+    {selectedBranch && scenarioCtx.error ? <ErrorNotice title="无法读取分支修订" error={scenarioCtx.error} retry={scenarioCtx.reload} /> : null}
+    {selectedBranch && ctx && <div className="notice">
+      <p>条件性预测 · {zh(ctx.version.scenario_name)} · 修订 {ctx.version.revision}（当前版本 {ctx.current_revision}）</p>
+      {ctx.version.conditions_snapshot.length > 0 && <ul className="plain-list">
+        {ctx.version.conditions_snapshot.map((cond, idx) => <li key={cond.condition_id ?? idx}>
+          {zh(changeById.get(cond.change_id)?.description ?? cond.change_id)}：{conditionLabel(cond.modified_value)}
+        </li>)}
+      </ul>}
+    </div>}
     {!impact || !source ? <p>创建预测需要已保存的影响关系和适用的来源。</p> : <form className="page-stack" onSubmit={submit}>
       <label className="select-field">影响关系<select value={impact} onChange={(e) => setImpact(e.target.value)}>
         {graph.impacts.map((item) => <option value={item.id} key={item.id}>{zh(item.target)} · {zh(item.description)}</option>)}
@@ -125,7 +179,7 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
         })}
         {!!selectedLinks.length && <p className="small muted">关联会随预测保存。尚无适用的参考样本时，概率显示为证据不足。</p>}
       </fieldset>}
-      {!scenario && !graph.world && !selectedLinks.length && <label className="select-field">历史参考数据集<select value={dataset} onChange={(e) => {
+      {!selectedBranch && !graph.world && !selectedLinks.length && <label className="select-field">历史参考数据集<select value={dataset} onChange={(e) => {
         const picked = datasets.find((item) => item.id === e.target.value);
         setDataset(e.target.value);
         if (picked) setRule(picked.rule);
@@ -133,10 +187,16 @@ function ForecastForm({ graph, sources, scenario, datasets, onCreate }: {
         <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       <label>保存方式<select value={intent} onChange={e => setIntent(e.target.value as typeof intent)}>
         <option value="draft">草稿</option><option value="pending_review">提交待审核</option>
-        <option value="publish">{scenario ? "保存情景模拟" : "正式发布"}</option></select></label>
-      <p>路径准入 · {state ? decisionNames[state.status] : "审核状态待核对"}{blocked ? "。当前不能发布，可保存草稿。" : "。发布时将再次核验全部依据。"}</p>
-      {!!states.error && <ErrorNotice title="无法读取审核状态" error={states.error} retry={states.reload}/>}
-      <button className="button button-primary" disabled={action.busy || intent === "publish" && blocked} type="submit">保存预测</button>
+        <option value="publish">{selectedBranch ? "保存情景模拟" : "正式发布"}</option></select></label>
+      <p>路径准入 · {selectedBranch
+        ? (branchPathState ? decisionNames[branchPathState.status as keyof typeof decisionNames] ?? branchPathState.status : "分支审核状态待核对")
+        : (baselineState ? decisionNames[baselineState.status] : "审核状态待核对")}
+        {blocked ? "。当前不能发布，可保存草稿。" : "。发布时将再次核验全部依据。"}</p>
+      {selectedBranch && branchPathState && branchPathState.reasons.length > 0 && <ul className="plain-list small muted">
+        {branchPathState.reasons.map((reason, idx) => <li key={idx}>{reason}</li>)}
+      </ul>}
+      {!selectedBranch && !!states.error && <ErrorNotice title="无法读取审核状态" error={states.error} retry={states.reload} />}
+      <button className="button button-primary" disabled={action.busy || (intent === "publish" && blocked)} type="submit">保存预测</button>
       {!!action.error && <ErrorNotice title="保存预测失败" error={action.error} />}
     </form>}
   </section>;
