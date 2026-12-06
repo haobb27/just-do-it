@@ -27,6 +27,7 @@ from app.services.forecast_datasets import (
     find_dataset,
     run_backtest,
 )
+from app.services.forecast_overview import build_forecast_overview
 from app.services.forecasts import (
     advance_forecast,
     create_forecast,
@@ -37,6 +38,7 @@ from app.services.forecasts import (
     revise_forecast,
 )
 from app.services.impact_reviews import ReviewInput, append_review, review_detail, review_event, review_states
+from app.services.review_queue import build_review_queue
 from app.services.scenario_forecasts import revision_context
 from app.services.translations import dataset_texts, text_translations
 from app.translation_models import TextTranslationsOut
@@ -44,6 +46,26 @@ from app.world_schemas import DOMAINS
 
 router = APIRouter(tags=["forecasts"])
 DB = Annotated[Session, Depends(get_db)]
+
+
+@router.get("/review-queue")
+def get_review_queue(
+    db: DB,
+    status: Literal["pending", "reviewed", "all"] = Query("pending"),
+    domain: str | None = Query(None),
+    include_demo: bool = Query(False),
+):
+    return build_review_queue(db, status_filter=status, domain=domain, include_demo=include_demo)
+
+
+@router.get("/forecasts/overview")
+def get_forecasts_overview(
+    db: DB,
+    domain: str | None = Query(None),
+    status: str | None = Query(None),
+    include_demo: bool = Query(False),
+):
+    return build_forecast_overview(db, include_demo=include_demo, domain=domain, status_filter=status)
 
 
 @router.get("/events/{event_id}/impact-reviews")

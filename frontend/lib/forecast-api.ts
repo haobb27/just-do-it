@@ -93,6 +93,99 @@ export interface ScenarioForecastContext {
   paths: Record<string, ScenarioForecastPathState>;
 }
 
+export interface ReviewQueueSnapshot {
+  event_title: string;
+  changes: { id: string; description: string; evidence_ids: string[] }[];
+  path: { id: string; target: string; description: string; reasoning: string; evidence_ids: string[]; parent_ids: string[]; change_ids: string[] }[];
+  evidence: { id: string; news_id: string; source: string; url: string; quote: string }[];
+}
+
+export interface ReviewQueueItem {
+  event_id: string;
+  event_title: string;
+  event_domain: string;
+  event_created_at: string;
+  is_demo: boolean;
+  impact_id: string;
+  target: string;
+  description: string;
+  level: string;
+  reasoning: string;
+  uncertainties: string[];
+  status: "PENDING_REVIEW" | "SUPPORTED" | "PARTIALLY_SUPPORTED" | "INSUFFICIENT_EVIDENCE" | "CONTRADICTED";
+  version: number;
+  stale: boolean;
+  eligible: boolean;
+  fingerprint: string;
+  evidence_gaps: string[];
+  snapshot: ReviewQueueSnapshot;
+}
+
+export interface ReviewQueueResponse {
+  counts: { pending: number; stale: number; supported: number; other_reviewed: number; total: number };
+  items: ReviewQueueItem[];
+}
+
+export interface ForecastOverviewItem {
+  id: string;
+  event_id: string;
+  event_title: string;
+  event_domain: string;
+  is_demo: boolean;
+  question: string;
+  status: ForecastStatus;
+  is_conditional: boolean;
+  scenario_name: string | null;
+  scenario_revision: number | null;
+  probability: string | null;
+  brier_score: string | null;
+  outcome: ReviewOutcome | null;
+  horizon_start: string;
+  deadline: string;
+  source_name: string;
+  version_count: number;
+  latest_note: string | null;
+}
+
+export interface CalibrationBin {
+  label: string;
+  low: number;
+  high: number;
+  count: number;
+  avg_predicted: string | null;
+  observed_rate: string | null;
+}
+
+export interface DomainForecastStats {
+  domain: string;
+  total: number;
+  open: number;
+  awaiting_review: number;
+  resolved: number;
+  scored_count: number;
+  mean_brier_score: string | null;
+}
+
+export interface ForecastOverviewResponse {
+  summary: {
+    total: number;
+    draft: number;
+    open: number;
+    simulation: number;
+    awaiting_review: number;
+    resolved: number;
+    undeterminable: number;
+    scored_count: number;
+    mean_brier_score: string | null;
+    baseline_50_brier_score: string | null;
+    occurred_count: number;
+  };
+  by_domain: DomainForecastStats[];
+  calibration_bins: CalibrationBin[];
+  due_queue: ForecastOverviewItem[];
+  items: ForecastOverviewItem[];
+}
+
 export interface ForecastCreate { intent?: "draft" | "pending_review" | "publish"; event_link_ids?: string[]; impact_id: string; scenario_id: string | null; scenario_revision?: number | null; source_id: string; rule: ForecastRule; dataset_id: string | null }
 
 export function probabilityText(probability: string | null) {
@@ -108,6 +201,22 @@ function jsonPost(body: unknown, signal?: AbortSignal) {
 }
 
 export const forecastApi = {
+  reviewQueue: (params: { status?: "pending" | "reviewed" | "all"; domain?: string; include_demo?: boolean } = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.domain) query.set("domain", params.domain);
+    if (params.include_demo) query.set("include_demo", "true");
+    const qs = query.toString();
+    return request<ReviewQueueResponse>(`/review-queue${qs ? `?${qs}` : ""}`, { signal });
+  },
+  overview: (params: { status?: string; domain?: string; include_demo?: boolean } = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.domain) query.set("domain", params.domain);
+    if (params.include_demo) query.set("include_demo", "true");
+    const qs = query.toString();
+    return request<ForecastOverviewResponse>(`/forecasts/overview${qs ? `?${qs}` : ""}`, { signal });
+  },
   scenarioContext: (event: string, scenarioId: string, revision?: number, signal?: AbortSignal) => {
     const query = revision !== undefined ? `?revision=${revision}` : "";
     return request<ScenarioForecastContext>(`/events/${encodeURIComponent(event)}/scenarios/${encodeURIComponent(scenarioId)}/forecast-context${query}`, { signal });
