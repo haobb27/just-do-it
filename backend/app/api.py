@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.adapters.llm import get_model_adapter
@@ -201,10 +201,22 @@ def news_list(
     source_id: UUID | None = None,
     data_mode: Literal["all", "live", "demo"] = "all",
     scope: Literal["ai", "all"] = "ai",
+    domain: str | None = None,
+    q: str | None = None,
+    signal: Literal["all", "high"] = "all",
     source_kind: Literal["official", "publisher", "research", "community", "index"] | None = None,
     order: Literal["recent", "published"] = "recent",
 ):
     conditions = [NewsItem.domain == "ai"] if scope == "ai" else []
+    if domain:
+        conditions.append(NewsItem.domain == domain)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        conditions.append(or_(NewsItem.title.ilike(pattern), NewsItem.summary.ilike(pattern)))
+    if signal == "high":
+        conditions.append(~NewsItem.source.has(Source.adapter_type.in_(("github_releases", "gdelt_doc"))))
+        conditions.append(~NewsItem.source.has(Source.name.like("Eurostat%")))
+        conditions.append(or_(NewsItem.event.has(), func.length(NewsItem.summary) >= 30))
     if source_kind == "index":
         conditions.append(NewsItem.source.has(Source.source_kind.in_(("index", "aggregator"))))
     elif source_kind == "publisher":
@@ -281,7 +293,7 @@ def reading(news_id: UUID, db: DB):
     total = db.scalar(select(func.count()).select_from(ModelCall))
     material_ok = has_material(news.summary, passage.get("page_excerpt", ""))
     policy = catalog_source(news.source)
-    metadata_only = policy is not None
+    metadata_only = policy is not None and not settings.catalog_analysis_enabled
     if news.event:
         state = "completed"
     elif latest and latest.status == "running":
@@ -352,7 +364,7 @@ def capture_news_provenance(news_id: UUID, db: DB):
 def analyze(news_id: UUID, request: Request, db: DB):
     settings = get_settings()
     article = find_news(db, news_id)
-    if catalog_source(article.source) and not article.event:
+    if catalog_source(article.source) and not settings.catalog_analysis_enabled and not article.event:
         raise AppError("SOURCE_ANALYSIS_NOT_ENABLED", "首批来源仅开启采集及获准的离线翻译，尚未开放生成式分析。", 409)
     event = analyze_news(
         db, article, get_model_adapter(settings), settings, request_id=request.state.request_id

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://futurelens:futurelens@127.0.0.1:5432/futurelens"
     llm_provider: Literal["disabled", "openai-compatible", "qoder-sdk", "local-llama"] = "disabled"
     qoder_access_token: SecretStr = SecretStr("")
+    catalog_analysis_enabled: bool = False
     dossier_analysis_enabled: bool = False
     dossier_evidence_grants: dict[UUID, DossierEvidenceGrant] = Field(default_factory=dict)
     llm_base_url: str = ""

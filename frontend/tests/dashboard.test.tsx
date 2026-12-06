@@ -22,9 +22,20 @@ describe("news workbench", () => {
   it("loads live news without automatically loading demos or running a model", async () => {
     render(<NewsDashboard />);
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
-    expect(api.news).toHaveBeenCalledWith({ data_mode: "live", source_id: "", scope: "all", order: "published", limit: 20, offset: 0 }, expect.any(AbortSignal));
+    expect(api.news).toHaveBeenCalledWith({ data_mode: "live", source_id: "", scope: "all", order: "published", signal: "high", limit: 20, offset: 0 }, expect.any(AbortSignal));
     expect(api.demo).not.toHaveBeenCalled();
     expect(api.analyze).not.toHaveBeenCalled();
+  });
+  it("supports toggling high-signal filter, domain filter, and keyword search", async () => {
+    render(<NewsDashboard />);
+    await screen.findByText(newsItem.title);
+    fireEvent.click(screen.getByRole("button", { name: "全部资讯" }));
+    await waitFor(() => expect(api.news).toHaveBeenLastCalledWith(expect.objectContaining({ signal: "all" }), expect.any(AbortSignal)));
+    fireEvent.change(screen.getByLabelText("领域"), { target: { value: "ai" } });
+    await waitFor(() => expect(api.news).toHaveBeenLastCalledWith(expect.objectContaining({ domain: "ai" }), expect.any(AbortSignal)));
+    fireEvent.change(screen.getByLabelText("关键词搜索"), { target: { value: "Claude" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    await waitFor(() => expect(api.news).toHaveBeenLastCalledWith(expect.objectContaining({ q: "Claude", offset: 0 }), expect.any(AbortSignal)));
   });
   it("disables new model calls at zero cap and keeps saved analyses available", async () => {
     vi.mocked(api.status).mockResolvedValue({ ...status, llm: { ...status.llm, zero_call_limit: true } });

@@ -442,4 +442,8 @@ def get_source_adapter(adapter_type: str, settings: Settings) -> SourceAdapter:
         return GitHubReleaseAdapter(settings)
     if adapter_type == "gdelt_doc":
         return GdeltDocAdapter(settings)
+    if adapter_type == "aihot":
+        from app.adapters.aihot import AIHOTAdapter
+
+        return AIHOTAdapter(settings)
     raise AppError("SOURCE_ADAPTER_UNSUPPORTED", "尚未配置该资讯源的适配器。", 502)

@@ -27,7 +27,15 @@ function coolingDown(deadline?: string | null): boolean {
 }
 const categoryLabels: Record<string, string> = {
   press_release: "新闻稿", news_story: "部门动态", software_release: "软件版本发布",
+  ai_hot: "AI 精选热点", industry: "行业动态", research: "前沿研究", product: "产品发布", tip: "开发实践",
 };
+const domainOptions = [
+  { value: "", label: "全部领域" },
+  { value: "ai", label: "AI 科技" },
+  { value: "macroeconomics", label: "宏观经济" },
+  { value: "policy_regulation", label: "政策监管" },
+  { value: "technology", label: "科技产业" },
+];
 const dataModes: { value: DataMode; label: string }[] = [
   { value: "live", label: "真实资讯" }, { value: "all", label: "全部内容" }, { value: "demo", label: "演示内容" },
 ];
@@ -35,13 +43,31 @@ const dataModes: { value: DataMode; label: string }[] = [
 export default function NewsDashboard() {
   const router = useRouter();
   const [mode, setMode] = useState<DataMode>("live");
+  const [signalMode, setSignalMode] = useState<"high" | "all">("high");
+  const [domain, setDomain] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [sourceId, setSourceId] = useState("");
   const [sourceKind, setSourceKind] = useState("");
   const [offset, setOffset] = useState(0);
   const sources = useResource("sources", api.sources);
   const status = useResource("status", api.status);
   const callsDisabled = status.data?.llm.zero_call_limit === true;
-  const news = useResource(`news:${mode}:${sourceId}:${sourceKind}:${offset}`, (signal) => api.news({ data_mode: mode, source_id: sourceId, scope: "all", order: "published", ...(sourceKind ? { source_kind: sourceKind } : {}), limit: PAGE_SIZE, offset }, signal));
+  const news = useResource(
+    `news:${mode}:${signalMode}:${domain}:${searchQuery}:${sourceId}:${sourceKind}:${offset}`,
+    (signal) => api.news({
+      data_mode: mode,
+      source_id: sourceId,
+      scope: "all",
+      order: "published",
+      signal: mode === "demo" ? "all" : signalMode,
+      ...(domain ? { domain } : {}),
+      ...(searchQuery ? { q: searchQuery } : {}),
+      ...(sourceKind ? { source_kind: sourceKind } : {}),
+      limit: PAGE_SIZE,
+      offset,
+    }, signal),
+  );
   const [pending, setPending] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{ error: unknown; retry: () => void } | null>(null);
   const [ingestion, setIngestion] = useState<IngestionResponse | null>(null);
@@ -152,15 +178,36 @@ export default function NewsDashboard() {
           <div className="section-heading"><h2 id="news-heading">资讯列表</h2><button className="button button-quiet" onClick={news.reload} disabled={news.loading}>刷新列表</button></div>
           <div className="filters">
             <div className="segmented" role="group" aria-label="数据类型">{dataModes.map((item) => <button key={item.value} aria-pressed={mode === item.value} onClick={() => { setMode(item.value); setOffset(0); }}>{item.label}</button>)}</div>
-            <label className="select-field"><span>资讯来源</span><select value={sourceId} onChange={(event) => { setSourceId(event.target.value); setOffset(0); }} disabled={sources.loading}><option value="">全部来源</option>{sources.data?.filter((source) => source.adapter_type !== "release_archive" && source.adapter_type !== "curated_official").map((source) => <option value={source.id} key={source.id}>{source.name}</option>)}</select></label>
+            {mode !== "demo" && <div className="segmented" role="group" aria-label="信号强度">
+              <button type="button" aria-pressed={signalMode === "high"} onClick={() => { setSignalMode("high"); setOffset(0); }}>高影响力精选</button>
+              <button type="button" aria-pressed={signalMode === "all"} onClick={() => { setSignalMode("all"); setOffset(0); }}>全部资讯</button>
+            </div>}
+            <label className="select-field"><span>领域</span><select value={domain} onChange={(e) => { setDomain(e.target.value); setOffset(0); }}>
+              {domainOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select></label>
+            <label className="select-field"><span>资讯来源</span><select value={sourceId} onChange={(event) => { setSourceId(event.target.value); setOffset(0); }} disabled={sources.loading}><option value="">全部来源</option>{sources.data?.filter((source) => source.adapter_type !== "release_archive" && source.adapter_type !== "curated_official").map((source) => <option value={source.id} key={source.id}>{source.name}{!source.enabled ? "（已停用）" : ""}</option>)}</select></label>
           </div>
-          <label className="select-field"><span>来源类型</span><select value={sourceKind} onChange={(e) => { setSourceKind(e.target.value); setSourceId(""); setOffset(0); }}>
-            <option value="">全部类型</option><option value="official">官方</option><option value="publisher">媒体 / 发布平台</option>
-            <option value="research">研究 / 预印本</option><option value="community">社区</option><option value="index">第三方索引</option>
-          </select></label>
-          <p className="small muted">按发布时间降序，发布时间未知的资讯置于末尾。</p>
-          <p className="small muted list-caption">{mode === "demo" ? "仅显示已由用户主动加载的自编演示内容。" : mode === "all" ? "真实资讯与已加载的演示内容分别标记，不混淆来源。" : "来自海外信息源的真实资讯；抓取不等于独立核验。"}</p>
-          {news.loading ? <Loading text="正在加载资讯列表…" /> : news.error ? <ErrorNotice error={news.error} retry={news.reload} title="资讯列表加载失败" /> : items.length === 0 ? <div className="empty-state"><h3>{offset > 0 ? "本页暂无资讯" : "当前筛选下暂无资讯"}</h3><p>{mode === "demo" ? "演示不会自动出现。如需了解结构，可使用右侧「加载自编演示」按钮。" : "尝试调整筛选，或点击「抓取最新资讯」获取来源内容。"}</p><button className="button" onClick={() => { setSourceId(""); setSourceKind(""); setOffset(0); news.reload(); }}>重置筛选并刷新</button></div> : <div className="news-list">{items.map((item) => <article className="news-item reader-card" key={item.id}>
+          <div className="filters" style={{ marginTop: 12 }}>
+            <label className="select-field"><span>来源类型</span><select value={sourceKind} onChange={(e) => { setSourceKind(e.target.value); setSourceId(""); setOffset(0); }}>
+              <option value="">全部类型</option><option value="official">官方</option><option value="publisher">媒体 / 发布平台</option>
+              <option value="research">研究 / 预印本</option><option value="community">社区</option><option value="index">热点聚合 / 索引</option>
+            </select></label>
+            <form className="actions" style={{ flex: 2, alignItems: "end" }} onSubmit={(e) => { e.preventDefault(); setSearchQuery(searchInput.trim()); setOffset(0); }}>
+              <label className="select-field"><span>关键词搜索</span>
+                <input
+                  placeholder="搜索标题或摘要关键词，如 Claude、芯片、降息"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  style={{ height: 40, border: "1px solid #bbc8d8", borderRadius: 4, padding: "6px 10px", fontSize: 14 }}
+                />
+              </label>
+              <button className="button" type="submit">搜索</button>
+              {searchQuery && <button className="button button-quiet" type="button" onClick={() => { setSearchInput(""); setSearchQuery(""); setOffset(0); }}>清空</button>}
+            </form>
+          </div>
+          <p className="small muted">按发布时间降序，发布时间未知的资讯置于末尾。{signalMode === "high" && mode !== "demo" ? "当前已自动过滤目录更新、补丁噪音和无摘要短讯。" : ""}</p>
+          <p className="small muted list-caption">{mode === "demo" ? "仅显示已由用户主动加载的自编演示内容。" : mode === "all" ? "真实资讯与已加载的演示内容分别标记，不混淆来源。" : "来自 AIHOT 热点雷达与官方/权威信息源的真实资讯；抓取不等于独立核验。"}</p>
+          {news.loading ? <Loading text="正在加载资讯列表…" /> : news.error ? <ErrorNotice error={news.error} retry={news.reload} title="资讯列表加载失败" /> : items.length === 0 ? <div className="empty-state"><h3>{offset > 0 ? "本页暂无资讯" : "当前筛选下暂无资讯"}</h3><p>{mode === "demo" ? "演示不会自动出现。如需了解结构，可使用右侧「加载自编演示」按钮。" : "尝试调整筛选，或点击「抓取最新资讯」获取来源内容。"}</p><button className="button" onClick={() => { setSourceId(""); setSourceKind(""); setDomain(""); setSearchInput(""); setSearchQuery(""); setSignalMode("all"); setOffset(0); news.reload(); }}>重置筛选并刷新</button></div> : <div className="news-list">{items.map((item) => <article className="news-item reader-card" key={item.id}>
             <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} />{newsDisplay(item).label && <span>{newsDisplay(item).label}</span>}
               {!item.is_demo && <span>{item.verification_status === "official_source" ? (item.source_category === "software_release" ? "官方发布" : "官方公告") + " · 内容待独立核验" : "内容待核验"}</span>}
               {item.source_category && <span>{categoryLabels[item.source_category] ?? "其他资讯"}</span>}
@@ -179,15 +226,15 @@ export default function NewsDashboard() {
 
         <aside className="sidebar">
           <section className="card" aria-labelledby="sources-heading"><div className="section-heading"><h2 id="sources-heading">来源状态</h2><button className="button button-quiet" disabled={sources.loading} onClick={sources.reload}>刷新</button></div><p className="small muted">官方来源说明发布主体，不代表内容已被独立核验。</p>
-            {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{sources.data.filter((source) => source.adapter_type !== "release_archive" && source.adapter_type !== "curated_official").map((source) => <li key={source.id}>
-              <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.last_status === "error" ? "error-text" : "muted"}`}>{source.adapter_type === "editorial_reference" ? "编辑收录" : !source.enabled ? "已停用" : sourceHealthLabels[source.health ?? (source.last_status === "ok" ? "success" : source.last_status === "error" ? "unavailable" : "pending")]}</span></div>
+            {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{[...sources.data].filter((source) => source.adapter_type !== "release_archive" && source.adapter_type !== "curated_official").sort((a, b) => Number(b.enabled) - Number(a.enabled)).map((source) => <li key={source.id}>
+              <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.enabled && source.last_status === "error" ? "error-text" : "muted"}`}>{source.adapter_type === "editorial_reference" ? "编辑收录" : !source.enabled ? "已停用" : sourceHealthLabels[source.health ?? (source.last_status === "ok" ? "success" : source.last_status === "error" ? "unavailable" : "pending")]}</span></div>
               <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink>{source.license_url && <OriginalLink url={source.license_url}>使用许可</OriginalLink>}</div><p className="small muted">最近尝试 {formatTime(source.last_fetched_at ?? null)}</p>
               <p className="small muted">最近成功 {formatTime(source.last_success_at ?? null)}</p>
               {source.adapter_type === "gdelt_doc" && <p className="small muted">单独选择后抓取。常规批次跳过此来源。</p>}
               {coolingDown(source.next_fetch_at) && <p className="small muted">可再次尝试 {formatTime(source.next_fetch_at ?? null)}</p>}
               {source.health === "rate_limited" && !source.next_fetch_at && <p className="small muted">冷却时间待确认</p>}
-              {source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
-              {source.last_status === "error" && <div className="source-error"><p>{feedErrorText(source.last_error)}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
+              {source.enabled && source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
+              {source.enabled && source.last_status === "error" && <div className="source-error"><p>{feedErrorText(source.last_error)}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
               <SourceFetchHistory key={source.last_fetched_at ?? source.id} sourceId={source.id} />
               {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p>
                 {source.policy && <p className="small muted">{source.policy.frequency} · 公开展示：{source.policy.public_display} · 商用：{source.policy.commercial_use}</p>}</details>}

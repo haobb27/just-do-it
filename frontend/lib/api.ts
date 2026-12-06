@@ -69,6 +69,9 @@ export interface NewsQuery {
   source_id?: string;
   source_kind?: string;
   scope?: "all";
+  domain?: string;
+  q?: string;
+  signal?: "all" | "high";
   order?: "published";
   limit?: number;
   offset?: number;
@@ -86,6 +89,9 @@ export const api = {
       offset: String(query.offset ?? 0),
     });
     if (query.scope) params.set("scope", query.scope);
+    if (query.domain) params.set("domain", query.domain);
+    if (query.q) params.set("q", query.q);
+    if (query.signal) params.set("signal", query.signal);
     if (query.order) params.set("order", query.order);
     if (query.source_kind) params.set("source_kind", query.source_kind);
     if (query.source_id) params.set("source_id", query.source_id);

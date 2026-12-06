@@ -21,7 +21,7 @@ from app.provenance_models import SourceFetchAttempt
 from app.schemas import IngestionResult, SourceOut
 from app.services.provenance import material_from_item, observe_material, record_source_identity
 
-CACHE_INTERVALS = {"gdelt_doc": timedelta(minutes=10), "github_releases": timedelta(minutes=5)}
+CACHE_INTERVALS = {"gdelt_doc": timedelta(minutes=10), "github_releases": timedelta(minutes=5), "aihot": timedelta(minutes=5)}
 UNSPECIFIED_BACKOFF = timedelta(minutes=30)
 HF_FAILURE_COOLDOWN = timedelta(minutes=15)
 MAX_GDELT_RATE_LIMIT_STREAK = 4
@@ -36,9 +36,15 @@ def source_health(source: Source, has_cached_news: bool) -> SourceOut:
         "FEED_NETWORK_ERROR": "network_error",
         "FEED_HTTP_ERROR": "upstream_error",
     }.get(error_code, "unavailable" if source.last_status == "error" else "success" if source.last_status == "ok" else "pending")
+    policy_obj = catalog_source(source)
+    policy_dict = None
+    if policy_obj is not None:
+        from app.config import get_settings
+
+        policy_dict = {**policy_obj.policy(), "model_analysis": get_settings().catalog_analysis_enabled}
     return SourceOut.model_validate(source).model_copy(update={
         "health": health, "last_error_code": error_code, "has_cached_news": has_cached_news,
-        "policy": catalog_source(source).policy() if catalog_source(source) else None,
+        "policy": policy_dict,
     })
 
 
