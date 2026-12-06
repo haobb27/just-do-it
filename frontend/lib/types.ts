@@ -62,6 +62,7 @@ export interface NewsOut {
   domain: string;
   is_demo: boolean;
   event_id: string | null;
+  related_sources?: string[];
 }
 
 export interface NewsPage {
@@ -86,6 +87,15 @@ export interface IngestionResponse {
   inserted: number;
 }
 
+export interface PriorEventRef {
+  event_id: string;
+  date: string | null;
+  title: string;
+  summary: string;
+  entities: string[];
+  matched_terms: string[];
+}
+
 export interface EventOut {
   dossier_id?: string;
   id: string;
@@ -101,6 +111,10 @@ export interface EventOut {
   created_at: string;
   news: NewsOut;
   world?: WorldEventInfo;
+  prior_events?: PriorEventRef[];
+  background_brief?: string[];
+  significance_brief?: string[];
+  verification_questions?: string[];
 }
 
 export interface EntityInput {

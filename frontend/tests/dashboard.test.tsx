@@ -22,7 +22,7 @@ describe("news workbench", () => {
   it("loads live news without automatically loading demos or running a model", async () => {
     render(<NewsDashboard />);
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
-    expect(api.news).toHaveBeenCalledWith({ data_mode: "live", source_id: "", scope: "all", order: "published", signal: "high", limit: 20, offset: 0 }, expect.any(AbortSignal));
+    expect(api.news).toHaveBeenCalledWith({ data_mode: "live", source_id: "", scope: "all", order: "published", signal: "high", dedup: true, limit: 20, offset: 0 }, expect.any(AbortSignal));
     expect(api.demo).not.toHaveBeenCalled();
     expect(api.analyze).not.toHaveBeenCalled();
   });

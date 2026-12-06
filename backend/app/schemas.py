@@ -152,6 +152,7 @@ class NewsOut(BaseModel):
     domain: str
     is_demo: bool
     event_id: UUID | None
+    related_sources: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class NewsPage(BaseModel):
@@ -199,6 +200,10 @@ class EventOut(BaseModel):
     created_at: datetime
     news: NewsOut
     world: WorldEventInfo | None = Field(default=None, exclude_if=lambda value: value is None)
+    prior_events: list[dict] = Field(default_factory=list, exclude_if=lambda value: not value)
+    background_brief: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    significance_brief: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    verification_questions: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class EvidenceOut(EvidenceInput):

@@ -72,6 +72,7 @@ export interface NewsQuery {
   domain?: string;
   q?: string;
   signal?: "all" | "high";
+  dedup?: boolean;
   order?: "published";
   limit?: number;
   offset?: number;
@@ -92,6 +93,7 @@ export const api = {
     if (query.domain) params.set("domain", query.domain);
     if (query.q) params.set("q", query.q);
     if (query.signal) params.set("signal", query.signal);
+    if (query.dedup) params.set("dedup", "true");
     if (query.order) params.set("order", query.order);
     if (query.source_kind) params.set("source_kind", query.source_kind);
     if (query.source_id) params.set("source_id", query.source_id);

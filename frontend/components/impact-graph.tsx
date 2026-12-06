@@ -5,6 +5,7 @@ import { domainNames, worldRelationNames } from "@/lib/world";
 import { useEffect, useRef, useState } from "react";
 import { directionLabels } from "@/lib/i18n";
 import EventLinkList from "./event-links";
+import InteractiveCausalGraph from "./causal-graph";
 import ImpactReviews from "./impact-reviews";
 import { useZh } from "./translation-context";
 import { api } from "@/lib/api";
@@ -80,7 +81,8 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
     })}</div>;
   }
 
-  return <>
+  return <div className="page-stack">
+    <InteractiveCausalGraph graph={graph} />
     <div className="section-heading"><h3>关键变化</h3><div className="actions">
       <Link className="text-link" href={`/events/${graph.event_id}/scenarios`}>查看假设分支</Link>
       <Link className="text-link" href={`/events/${graph.event_id}/forecasts`}>可验证预测</Link>
@@ -109,5 +111,5 @@ export function ImpactGraphContent({ graph }: { graph: ImpactGraph }) {
         <ul className="plain-list small muted">{impact.uncertainties.map((note) => <li key={note}>{zh(note)}</li>)}</ul>
       </li>,
     )}</ol> : !graph.can_build && <p className="muted">目前没有已保存的影响关系。</p>}
-  </>;
+  </div>;
 }

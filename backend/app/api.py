@@ -45,6 +45,7 @@ from app.services.analysis import analyze_news
 from app.services.dossiers import article_view
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
 from app.services.event_links import create_event_link, graph_with_links, list_event_links
+from app.services.historical_context import dedup_news_cluster
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
 from app.services.page_capture import can_capture_url, capture_page
@@ -112,6 +113,12 @@ def news_out(news: NewsItem, translation: NewsTranslationOut | None = None) -> N
 
 
 def event_out(event: Event, translation: NewsTranslationOut | None = None) -> EventOut:
+    analysis = event.analysis_json if isinstance(event.analysis_json, dict) else {}
+    snap = event.input_snapshot if isinstance(event.input_snapshot, dict) else {}
+    bg = [c.get("description", "") for c in (analysis.get("background") or []) if isinstance(c, dict) and c.get("description")]
+    sig = [c.get("description", "") for c in (analysis.get("significance") or []) if isinstance(c, dict) and c.get("description")]
+    vqs = [q for q in (analysis.get("verification_questions") or []) if isinstance(q, str) and q.strip()]
+    prior = [p for p in (snap.get("prior_events_context") or []) if isinstance(p, dict)]
     return EventOut(
         id=event.id,
         dossier_id=event.analysis_dossier_id,
@@ -127,6 +134,10 @@ def event_out(event: Event, translation: NewsTranslationOut | None = None) -> Ev
         created_at=event.created_at,
         news=news_out(event.news, translation),
         world=event.world,
+        prior_events=prior,
+        background_brief=bg,
+        significance_brief=sig,
+        verification_questions=vqs,
     )
 
 
@@ -204,6 +215,7 @@ def news_list(
     domain: str | None = None,
     q: str | None = None,
     signal: Literal["all", "high"] = "all",
+    dedup: bool = False,
     source_kind: Literal["official", "publisher", "research", "community", "index"] | None = None,
     order: Literal["recent", "published"] = "recent",
 ):
@@ -229,19 +241,34 @@ def news_list(
         conditions.append(NewsItem.source_id == source_id)
     if data_mode != "all":
         conditions.append(NewsItem.is_demo.is_(data_mode == "demo"))
-    total = db.scalar(select(func.count()).select_from(NewsItem).where(*conditions))
-    items = db.scalars(
-        select(NewsItem)
-        .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
-        .where(*conditions)
-        .order_by(
-            date_order,
-            NewsItem.fetched_at.desc(),
-            NewsItem.id,
-        )
-        .offset(offset)
-        .limit(limit)
-    ).all()
+    if dedup:
+        pool = db.scalars(
+            select(NewsItem)
+            .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
+            .where(*conditions)
+            .order_by(date_order, NewsItem.fetched_at.desc(), NewsItem.id)
+            .limit(400)
+        ).all()
+        clustered = dedup_news_cluster(pool)
+        total = len(clustered)
+        page_clusters = clustered[offset : offset + limit]
+        items = [rep for rep, _ in page_clusters]
+        related_map = {rep.id: merged for rep, merged in page_clusters}
+    else:
+        total = db.scalar(select(func.count()).select_from(NewsItem).where(*conditions))
+        items = db.scalars(
+            select(NewsItem)
+            .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
+            .where(*conditions)
+            .order_by(
+                date_order,
+                NewsItem.fetched_at.desc(),
+                NewsItem.id,
+            )
+            .offset(offset)
+            .limit(limit)
+        ).all()
+        related_map = {}
     translations = news_translations(db, items)
     latest = {row.news_item_id: row for row in db.scalars(select(ModelCall)
               .where(ModelCall.news_item_id.in_([item.id for item in items]))
@@ -249,6 +276,9 @@ def news_list(
     result = []
     for item in items:
         out = news_out(item, translations[item.id])
+        merged = related_map.get(item.id)
+        if merged:
+            out.related_sources = merged
         call = latest.get(item.id)
         if item.event:
             out.analysis_state = "分析完成"

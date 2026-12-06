@@ -18,6 +18,7 @@ from app.evidence import dossier_citations, evidence_candidates, validate_offici
 from app.models import Entity, Event, EventChange, Evidence, ImpactRelation, ModelCall, NewsItem, utcnow
 from app.schemas import AnalysisOutput, KnowledgeKind
 from app.services.event_candidates import discover_candidates
+from app.services.historical_context import recall_prior_events
 from app.services.impacts import save_impact_graph
 from app.services.provenance import identity_kind, material_from_item
 from app.services.reading import has_material, page_passage
@@ -249,6 +250,9 @@ def analyze_news(
     if existing:
         return existing
     snapshot = {**source_snapshot(news), **page_passage(db, news)}
+    prior_context = recall_prior_events(db, news)
+    if prior_context:
+        snapshot["prior_events_context"] = prior_context
     if not has_material(news.summary, snapshot.get("page_excerpt", "")):
         raise AppError("INSUFFICIENT_MATERIAL", "资料不足，请先补充发布方摘要或采集可用的官方网页摘录。", 422)
     with audited_model_call(db, news, adapter, settings, request_id=request_id):

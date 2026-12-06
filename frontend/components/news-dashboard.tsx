@@ -61,6 +61,7 @@ export default function NewsDashboard() {
       scope: "all",
       order: "published",
       signal: mode === "demo" ? "all" : signalMode,
+      ...(mode !== "demo" && signalMode === "high" ? { dedup: true } : {}),
       ...(domain ? { domain } : {}),
       ...(searchQuery ? { q: searchQuery } : {}),
       ...(sourceKind ? { source_kind: sourceKind } : {}),
@@ -211,6 +212,7 @@ export default function NewsDashboard() {
             <div className="item-meta"><span className={item.is_demo ? "demo-label" : "live-label"}>{item.is_demo ? "自编演示 · 非模型" : "真实资讯"}</span><span>{item.source_name}</span><SourceLabel kind={item.source_kind} />{newsDisplay(item).label && <span>{newsDisplay(item).label}</span>}
               {!item.is_demo && <span>{item.verification_status === "official_source" ? (item.source_category === "software_release" ? "官方发布" : "官方公告") + " · 内容待独立核验" : "内容待核验"}</span>}
               {item.source_category && <span>{categoryLabels[item.source_category] ?? "其他资讯"}</span>}
+              {!!item.related_sources?.length && <span className="live-label">已合并 {item.related_sources.length} 篇同题（{item.related_sources.slice(0, 2).join("、")}）</span>}
             </div>
             <h3><Link className="reader-card-title" href={`/news/${item.id}`}>{newsDisplay(item).title}</Link></h3>
             <p className="news-summary">{newsDisplay(item).summary || (item.summary ? "暂无可用中文摘要，详情页保留原文。" : "来源未提供可用摘要。")}</p>

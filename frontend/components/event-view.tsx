@@ -48,16 +48,92 @@ export default function EventView({ id, showAnalysis = false }: { id: string; sh
       <p>{event.world.evidence_standard}</p>
       <OriginalLink url={event.world.reference_url}>参考资料</OriginalLink>
     </section>}
-    <nav className="event-tabs" aria-label="事件视图"><Link href={eventPath} aria-current={!showAnalysis ? "page" : undefined}>事件详情</Link><Link href={`${eventPath}/analysis`} aria-current={showAnalysis ? "page" : undefined}>结构分析与引用</Link><Link href={`${eventPath}#impacts-heading`}>影响分析</Link><Link href={`${eventPath}/scenarios`}>假设推演</Link><Link href={`${eventPath}/forecasts`}>可验证预测</Link></nav>
+    <nav className="event-tabs" aria-label="事件视图"><Link href={eventPath} aria-current={!showAnalysis ? "page" : undefined}>① 研究简报与因果图</Link><Link href={`${eventPath}/analysis`} aria-current={showAnalysis ? "page" : undefined}>结构分析与引用</Link><Link href={`${eventPath}#impacts-heading`}>② 影响传导</Link><Link href={`${eventPath}/scenarios`}>③ 多条件推演</Link><Link href={`${eventPath}/forecasts`}>④ 可验证预测</Link></nav>
     {analysis ? <AnalysisContent response={analysis} /> : <div className="workspace-grid">
       <div className="event-main page-stack">
-        <section className="card"><p className="eyebrow">事件摘要</p><h2>这条资讯讲了什么</h2><p className="body-copy">{event.summary === event.news.summary ? originalNews.summary : zh(event.summary)}</p><p className="small muted">这是事件整理摘要，不等于独立核验结论。信息类别、引用与不确定性请在结构分析中逐项查看。</p><Link className="button button-primary" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link></section>
+        <section className="card page-stack" aria-label="纵深推理简报">
+          <div>
+            <p className="eyebrow">第一步 · 发生了什么与底层逻辑</p>
+            <h2>事件纵深简报</h2>
+            <p className="body-copy" style={{ marginTop: 8 }}>{event.summary === event.news.summary ? originalNews.summary : zh(event.summary)}</p>
+          </div>
+
+          {!!event.prior_events?.length && <div className="notice">
+            <strong>关联的历史事件脉络（推理参考背景）</strong>
+            <ul className="plain-list small" style={{ marginTop: 6 }}>
+              {event.prior_events.map((p) => <li key={p.event_id} style={{ marginTop: 4 }}>
+                <span className="muted">{p.date ?? "历史"} · </span>
+                <Link className="text-link" href={`/events/${encodeURIComponent(p.event_id)}`}>{p.title}</Link>
+                {p.matched_terms?.length ? <span className="muted">（关联：{p.matched_terms.slice(0, 3).join("、")}）</span> : null}
+              </li>)}
+            </ul>
+          </div>}
+
+          {!!event.background_brief?.length && <div>
+            <h3>历史背景与主体此前布局</h3>
+            <ul className="plain-list" style={{ marginTop: 6 }}>
+              {event.background_brief.map((item, idx) => <li key={idx} className="body-copy">• {zh(item)}</li>)}
+            </ul>
+          </div>}
+
+          {!!event.significance_brief?.length && <div>
+            <h3>为什么现在这样做（战略动机与历史连续性）</h3>
+            <ul className="plain-list" style={{ marginTop: 6 }}>
+              {event.significance_brief.map((item, idx) => <li key={idx} className="body-copy">• {zh(item)}</li>)}
+            </ul>
+          </div>}
+
+          {!!event.verification_questions?.length && <div className="notice notice-success">
+            <strong>接下来可追踪验证的问题（适合转为 M4 预测）</strong>
+            <ul className="plain-list small" style={{ marginTop: 6 }}>
+              {event.verification_questions.map((q, idx) => <li key={idx}>• {zh(q)}</li>)}
+            </ul>
+          </div>}
+
+          <div className="actions">
+            <Link className="button button-primary" href={`${eventPath}/scenarios`}>进入多条件情景推演 →</Link>
+            <Link className="button" href={`${eventPath}/forecasts`}>发起可验证预测 →</Link>
+            <Link className="text-link" href={`${eventPath}/analysis`}>查看结构分析与引用 →</Link>
+          </div>
+        </section>
+
         <ImpactGraphPanel key={`${id}:${linksRevision}`} eventId={id} />
-        <CandidatePanel key={id} eventId={id} onAccepted={() => setLinksRevision((revision) => revision + 1)} />
-        {!event.is_demo && <section className="card"><NewsProvenance newsId={event.news.id} /></section>}
-        <section className="card"><p className="eyebrow">原始资讯</p><h2>{originalNews.title}</h2>{originalNews.title !== event.news.title && <p className="small muted break-anywhere" lang={event.news.translation?.source_language}>{event.news.title}</p>}<div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} />{originalNews.label && <span>{originalNews.label}</span>}</div><p className="body-copy">{originalNews.summary || words.emptySummary}</p><dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl><OriginalLink url={event.news.url}>{words.original}</OriginalLink><p className="small muted">仅展示来源摘要与有限引用，请以原文为准。官方来源也不代表已独立核验。</p></section>
+
+        <details className="card">
+          <summary className="text-link">展开原始资讯、资料版本与跨事件候选（次要参考）</summary>
+          <div className="page-stack" style={{ marginTop: 16 }}>
+            <CandidatePanel key={id} eventId={id} onAccepted={() => setLinksRevision((revision) => revision + 1)} />
+            {!event.is_demo && <NewsProvenance newsId={event.news.id} />}
+            <div>
+              <p className="eyebrow">原始资讯</p>
+              <h3>{originalNews.title}</h3>
+              {originalNews.title !== event.news.title && <p className="small muted break-anywhere" lang={event.news.translation?.source_language}>{event.news.title}</p>}
+              <div className="item-meta"><span>{event.news.source_name}</span><SourceLabel kind={event.news.source_kind} />{originalNews.label && <span>{originalNews.label}</span>}</div>
+              <p className="body-copy">{originalNews.summary || words.emptySummary}</p>
+              <dl className="metadata"><div><dt>原文发布时间</dt><dd>{formatTime(event.news.published_at)}</dd></div><div><dt>资讯抓取时间</dt><dd>{formatTime(event.news.fetched_at)}</dd></div></dl>
+              <OriginalLink url={event.news.url}>{words.original}</OriginalLink>
+            </div>
+          </div>
+        </details>
       </div>
-      <aside className="sidebar"><GenerationInfo info={event} /><section className="card"><h2>信息类别</h2><KindLegend /></section></aside>
+      <aside className="sidebar">
+        <section className="card page-stack">
+          <h2>研究流程指引</h2>
+          <ol className="plain-list small" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <li><strong>1. 看懂脉络：</strong>核对上方历史背景、动机与原文引文。</li>
+            <li><strong>2. 点因果图：</strong>点击左侧因果图节点，查看每条推导机制与反转条件。</li>
+            <li><strong>3. 改条件推演：</strong><Link className="text-link" href={`${eventPath}/scenarios`}>进入 M3 情景工作台</Link> 组合多个变量对比推演结果。</li>
+            <li><strong>4. 审核与预测：</strong>在 <Link className="text-link" href="/reviews">影响审核队列</Link> 确认路径后，前往 <Link className="text-link" href={`${eventPath}/forecasts`}>M4 预测</Link> 锁定截止时间并等待核验。</li>
+          </ol>
+        </section>
+        <details className="card">
+          <summary className="text-link">生成记录与信息类别说明</summary>
+          <div className="page-stack" style={{ marginTop: 12 }}>
+            <GenerationInfo info={event} />
+            <section><h3>信息类别</h3><KindLegend /></section>
+          </div>
+        </details>
+      </aside>
     </div>}
   </div></TranslationProvider>;
 }
