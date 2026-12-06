@@ -227,23 +227,48 @@ export default function NewsDashboard() {
         </section>
 
         <aside className="sidebar">
-          <section className="card" aria-labelledby="sources-heading"><div className="section-heading"><h2 id="sources-heading">来源状态</h2><button className="button button-quiet" disabled={sources.loading} onClick={sources.reload}>刷新</button></div><p className="small muted">官方来源说明发布主体，不代表内容已被独立核验。</p>
-            {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{[...sources.data].filter((source) => source.adapter_type !== "release_archive" && source.adapter_type !== "curated_official").sort((a, b) => Number(b.enabled) - Number(a.enabled)).map((source) => <li key={source.id}>
-              <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.enabled && source.last_status === "error" ? "error-text" : "muted"}`}>{source.adapter_type === "editorial_reference" ? "编辑收录" : !source.enabled ? "已停用" : sourceHealthLabels[source.health ?? (source.last_status === "ok" ? "success" : source.last_status === "error" ? "unavailable" : "pending")]}</span></div>
-              <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink>{source.license_url && <OriginalLink url={source.license_url}>使用许可</OriginalLink>}</div><p className="small muted">最近尝试 {formatTime(source.last_fetched_at ?? null)}</p>
-              <p className="small muted">最近成功 {formatTime(source.last_success_at ?? null)}</p>
-              {source.adapter_type === "gdelt_doc" && <p className="small muted">单独选择后抓取。常规批次跳过此来源。</p>}
-              {coolingDown(source.next_fetch_at) && <p className="small muted">可再次尝试 {formatTime(source.next_fetch_at ?? null)}</p>}
-              {source.health === "rate_limited" && !source.next_fetch_at && <p className="small muted">冷却时间待确认</p>}
-              {source.enabled && source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
-              {source.enabled && source.last_status === "error" && <div className="source-error"><p>{feedErrorText(source.last_error)}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
-              <SourceFetchHistory key={source.last_fetched_at ?? source.id} sourceId={source.id} />
-              {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p>
-                {source.policy && <p className="small muted">{source.policy.frequency} · 公开展示：{source.policy.public_display} · 商用：{source.policy.commercial_use}</p>}</details>}
-            </li>)}</ul>}
+          <section className="card page-stack">
+            <p className="eyebrow">快捷入口</p>
+            <h2>推演与核验工作台</h2>
+            <p className="small muted">点任意已分析事件的「查看事件 →」将进入全屏 Obsidian 风格无限因果沙盘。</p>
+            <div className="actions">
+              <Link className="button button-primary" href="/reviews">影响审核队列</Link>
+              <Link className="button" href="/forecasts">预测与校准</Link>
+            </div>
           </section>
-          <section className="card demo-card"><p className="eyebrow">仅用于了解结构</p><h2>自编演示事件</h2><p>主动加载一条自编事件及其结构分析。内容非实时、非模型输出，不会与真实资讯混为一谈。</p><button className="button" onClick={loadDemo} disabled={!!pending || status.data?.demo_enabled === false}>加载自编演示</button>{status.data?.demo_enabled === false && <p className="small muted">后端已关闭演示加载。</p>}</section>
-          <section className="card"><h2>阅读分析时</h2><KindLegend /><p className="small muted">类别表示表述性质，不是可信度评级。引用均应回到原文核对；推断与假设不等于事实。</p></section>
+          <details className="card" open={sources.data?.some((s) => s.enabled && s.last_status === "error") ?? false}>
+            <summary className="text-link">来源状态（{sources.data ? `${sources.data.filter((s) => s.enabled).length} 个已启用` : "读取中"}）</summary>
+            <div style={{ marginTop: 12 }}>
+              <div className="section-heading"><h2 id="sources-heading">来源状态</h2><button className="button button-quiet" disabled={sources.loading} onClick={sources.reload}>刷新</button></div>
+              <p className="small muted">官方来源说明发布主体，不代表内容已被独立核验。</p>
+              {sources.loading ? <Loading text="读取来源…" /> : sources.error ? <ErrorNotice error={sources.error} retry={sources.reload} /> : !sources.data?.length ? <p className="empty-copy">暂无已接入来源。</p> : <ul className="source-list">{[...sources.data].filter((source) => source.adapter_type !== "release_archive" && source.adapter_type !== "curated_official").sort((a, b) => Number(b.enabled) - Number(a.enabled)).map((source) => <li key={source.id}>
+                <div className="source-top"><strong>{source.name}</strong><span className={`small ${source.enabled && source.last_status === "error" ? "error-text" : "muted"}`}>{source.adapter_type === "editorial_reference" ? "编辑收录" : !source.enabled ? "已停用" : sourceHealthLabels[source.health ?? (source.last_status === "ok" ? "success" : source.last_status === "error" ? "unavailable" : "pending")]}</span></div>
+                <div className="item-meta"><SourceLabel kind={source.source_kind} /><OriginalLink url={source.website_url}>来源网站</OriginalLink>{source.license_url && <OriginalLink url={source.license_url}>使用许可</OriginalLink>}</div><p className="small muted">最近尝试 {formatTime(source.last_fetched_at ?? null)}</p>
+                <p className="small muted">最近成功 {formatTime(source.last_success_at ?? null)}</p>
+                {source.adapter_type === "gdelt_doc" && <p className="small muted">单独选择后抓取。常规批次跳过此来源。</p>}
+                {coolingDown(source.next_fetch_at) && <p className="small muted">可再次尝试 {formatTime(source.next_fetch_at ?? null)}</p>}
+                {source.health === "rate_limited" && !source.next_fetch_at && <p className="small muted">冷却时间待确认</p>}
+                {source.enabled && source.last_status === "error" && source.has_cached_news && <p className="small muted">已有资讯可阅读，本次更新失败。</p>}
+                {source.enabled && source.last_status === "error" && <div className="source-error"><p>{feedErrorText(source.last_error)}</p><button className="button button-danger" disabled={!!pending || retryBlocked(source.id)} onClick={() => ingest([source.id])}>重试抓取</button></div>}
+                <SourceFetchHistory key={source.last_fetched_at ?? source.id} sourceId={source.id} />
+                {source.usage_notes && <details><summary>来源使用说明</summary><p className="small muted">{source.usage_notes}</p>
+                  {source.policy && <p className="small muted">{source.policy.frequency} · 公开展示：{source.policy.public_display} · 商用：{source.policy.commercial_use}</p>}</details>}
+              </li>)}</ul>}
+            </div>
+          </details>
+          <details className="card demo-card">
+            <summary className="text-link">自编演示与信息类别说明</summary>
+            <div className="page-stack" style={{ marginTop: 12 }}>
+              <div>
+                <p className="eyebrow">仅用于了解结构</p>
+                <h3>自编演示事件</h3>
+                <p>主动加载一条自编事件及其结构分析。内容非实时、非模型输出，不会与真实资讯混为一谈。</p>
+                <button className="button" style={{ marginTop: 8 }} onClick={loadDemo} disabled={!!pending || status.data?.demo_enabled === false}>加载自编演示</button>
+                {status.data?.demo_enabled === false && <p className="small muted">后端已关闭演示加载。</p>}
+              </div>
+              <div><h3>信息类别</h3><KindLegend /><p className="small muted">类别表示表述性质，不是可信度评级。引用均应回到原文核对；推断与假设不等于事实。</p></div>
+            </div>
+          </details>
         </aside>
       </div>
     </div>

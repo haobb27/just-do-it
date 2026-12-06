@@ -182,17 +182,17 @@ function CalibrationChart({ bins }: { bins: CalibrationBin[] }) {
   const toY = (r: number) => size - pad - r * inner;
 
   return <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}>
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="预测概率校准图" style={{ background: "#f8fafc", border: "1px solid var(--line)", borderRadius: 6 }}>
-      <line x1={pad} y1={size - pad} x2={size - pad} y2={pad} stroke="#94a3b8" strokeDasharray="4 4" strokeWidth={1.5} />
-      <line x1={pad} y1={size - pad} x2={size - pad} y2={size - pad} stroke="#64748b" />
-      <line x1={pad} y1={pad} x2={pad} y2={size - pad} stroke="#64748b" />
-      <text x={size / 2} y={size - 6} textAnchor="middle" fontSize="11" fill="#53647a">预测概率</text>
-      <text x={10} y={size / 2} textAnchor="middle" fontSize="11" fill="#53647a" transform={`rotate(-90 10 ${size / 2})`}>实际发生率</text>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="预测概率校准图" style={{ background: "#0e1118", border: "1px solid var(--line)", borderRadius: 8 }}>
+      <line x1={pad} y1={size - pad} x2={size - pad} y2={pad} stroke="#475569" strokeDasharray="4 4" strokeWidth={1.5} />
+      <line x1={pad} y1={size - pad} x2={size - pad} y2={size - pad} stroke="#334155" />
+      <line x1={pad} y1={pad} x2={pad} y2={size - pad} stroke="#334155" />
+      <text x={size / 2} y={size - 6} textAnchor="middle" fontSize="11" fill="#8b95a7">预测概率</text>
+      <text x={10} y={size / 2} textAnchor="middle" fontSize="11" fill="#8b95a7" transform={`rotate(-90 10 ${size / 2})`}>实际发生率</text>
       {populated.map((b) => {
         const x = toX(Number(b.avg_predicted));
         const y = toY(Number(b.observed_rate));
         return <g key={b.label}>
-          <circle cx={x} cy={y} r={Math.min(10, 4 + b.count)} fill="#177a86" fillOpacity={0.85} />
+          <circle cx={x} cy={y} r={Math.min(10, 4 + b.count)} fill="#2dd4bf" fillOpacity={0.9} />
           <title>{`${b.label}: 预测 ${(Number(b.avg_predicted) * 100).toFixed(1)}%, 实际 ${(Number(b.observed_rate) * 100).toFixed(1)}% (n=${b.count})`}</title>
         </g>;
       })}

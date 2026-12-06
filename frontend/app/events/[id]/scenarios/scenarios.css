@@ -22,6 +22,6 @@
   .scenario-row, .scenario-columns { grid-template-columns: minmax(0,1fr); }
   .scenario-workbench .metadata { display: grid; grid-template-columns: minmax(0,1fr); }
 }
-.scenario-workbench input { min-height: 40px; padding: 6px 10px; border: 1px solid #bbc8d8; border-radius: 4px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.scenario-workbench input { min-height: 38px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-2); color: var(--ink); font-size: 13.5px; }
 .scenario-change-text { grid-column: 1 / -1; font-size: 14px; }
 .scenario-row button { grid-column: 1 / -1; }
