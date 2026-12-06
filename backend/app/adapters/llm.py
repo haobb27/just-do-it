@@ -36,6 +36,7 @@ Candidates marked is_fragment=true cannot support official_statement: splitting 
 Use official_statement for summary/changes ONLY when the description equals one complete selected
 original evidence candidate; Chinese translations, paraphrases and deductions must be inference or assumption,
 explicitly uncertain. Never upgrade speculation to an official statement by attaching a valid ID.
+CRITICAL: Because you write summary, changes, and background in Simplified Chinese, whenever the source candidate is in English (or you paraphrase/summarize any candidate), you MUST set summary_kind and claim kind to "inference" or "assumption" — NEVER "official_statement".
 Omit unsupported assertions. Label evidence-based deductions explicitly as uncertain; do not invent missing details.
 If returning impacts, include impact_paths in the same order, one per impact. Every target must match one
 named entity in entities; omit impacts whose targets cannot be identified. Each path supplies zero-based
