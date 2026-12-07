@@ -43,9 +43,11 @@ from app.schemas import (
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
 from app.services.dossiers import article_view
+from app.services.entity_timeline import get_entity_timeline, list_entities
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
 from app.services.event_links import create_event_link, graph_with_links, list_event_links
 from app.services.historical_context import dedup_news_cluster
+from app.services.impact_expansion import ImpactExpandRequest, expand_impact_node
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
 from app.services.page_capture import can_capture_url, capture_page
@@ -70,6 +72,7 @@ from app.services.scenarios import (
     update_scenario,
 )
 from app.services.translations import event_texts, news_translations, text_translations
+from app.services.world_graph import build_world_graph
 from app.services.world_workbench import (
     Filters,
     WorkbenchOptions,
@@ -425,6 +428,48 @@ def world_workbench(db: DB, filters: Annotated[Filters, Query()]):
 @router.get("/world/workbench/options", response_model=WorkbenchOptions)
 def world_workbench_options(db: DB):
     return workbench_options(db)
+
+
+@router.get("/world/graph")
+def world_graph(
+    db: DB,
+    domain: str | None = None,
+    entity_id: UUID | None = None,
+    include_demo: bool = False,
+    limit_events: int = Query(30, ge=1, le=100),
+):
+    return build_world_graph(
+        db, domain=domain, entity_id=entity_id, include_demo=include_demo, limit_events=limit_events
+    )
+
+
+@router.get("/entities")
+def entities_index(
+    db: DB,
+    q: str | None = None,
+    entity_type: str | None = None,
+    domain: str | None = None,
+    include_demo: bool = False,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    return list_entities(
+        db, q=q, entity_type=entity_type, domain=domain, include_demo=include_demo, limit=limit, offset=offset
+    )
+
+
+@router.get("/entities/{entity_id}/timeline")
+def entity_timeline(entity_id: UUID, db: DB, include_demo: bool = False):
+    return get_entity_timeline(db, entity_id, include_demo=include_demo)
+
+
+@router.post("/events/{event_id}/impacts/{impact_id}/expand", status_code=201)
+def expand_impact(event_id: UUID, impact_id: UUID, body: ImpactExpandRequest, request: Request, db: DB):
+    settings = get_settings()
+    event = find_event(db, event_id)
+    return expand_impact_node(
+        db, event, impact_id, body, settings, request_id=request.state.request_id
+    )
 
 
 @router.get("/events/{event_id}", response_model=EventOut)
