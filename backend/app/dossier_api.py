@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,11 +11,14 @@ from app.config import get_settings
 from app.database import get_db
 from app.dossier_models import NewsMatch
 from app.errors import AppError
+from app.services.auto_dossier import auto_cluster_dossiers, list_dossiers
 from app.services.dossier_analysis import run as run_analysis
 from app.services.dossier_analysis import status as analysis_status
 from app.services.dossier_audit import m1_preview, make_action, split_member, store_brief, undo_action
+from app.services.dossier_deep_analysis import run_deep_dossier_analysis
 from app.services.dossiers import CONTENTION_LOCK, detail, match_out, review, scan
 from app.services.news_matching import links_evidence, load_articles
+from app.services.official_capture import capture_dossier_official_pages
 
 router = APIRouter()
 DB = Annotated[Session, Depends(get_db)]
@@ -57,9 +60,89 @@ class DossierAnalysisResult(BaseModel):
     reused: bool
 
 
+class AutoClusterRequest(BaseModel):
+    days: int = Field(default=14, ge=1, le=90)
+    domain: str | None = None
+    min_cluster_size: int = Field(default=2, ge=2, le=10)
+    limit: int = Field(default=400, ge=2, le=1000)
+    dry_run: bool = False
+
+
+class OfficialCaptureRequest(BaseModel):
+    force: bool = False
+    max_items: int = Field(default=8, ge=1, le=20)
+
+
+class DeepDossierAnalyzeRequest(BaseModel):
+    capture_official: bool = False
+
+
+@router.get("/dossiers")
+def get_dossiers(
+    db: DB,
+    category: str | None = None,
+    q: str | None = None,
+    min_sources: int = Query(1, ge=1, le=20),
+    has_analysis: bool | None = None,
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+):
+    return list_dossiers(
+        db,
+        category=category,
+        q=q,
+        min_sources=min_sources,
+        has_analysis=has_analysis,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/dossiers/auto-cluster")
+def auto_cluster(db: DB, body: AutoClusterRequest | None = None):
+    req = body or AutoClusterRequest()
+    return auto_cluster_dossiers(
+        db,
+        days=req.days,
+        domain=req.domain,
+        min_cluster_size=req.min_cluster_size,
+        limit=req.limit,
+        dry_run=req.dry_run,
+    )
+
+
 @router.get("/dossiers/{dossier_id}")
 def dossier_detail(dossier_id: UUID, db: DB):
     return detail(db, dossier_id)
+
+
+@router.post("/dossiers/{dossier_id}/capture-official")
+def capture_dossier_official(dossier_id: UUID, db: DB, body: OfficialCaptureRequest | None = None):
+    req = body or OfficialCaptureRequest()
+    return capture_dossier_official_pages(
+        db,
+        dossier_id,
+        get_settings(),
+        force=req.force,
+        max_items=req.max_items,
+    )
+
+
+@router.post("/dossiers/{dossier_id}/deep-analyze")
+def deep_analyze_dossier(
+    dossier_id: UUID,
+    request: Request,
+    db: DB,
+    body: DeepDossierAnalyzeRequest | None = None,
+):
+    req = body or DeepDossierAnalyzeRequest()
+    return run_deep_dossier_analysis(
+        db,
+        dossier_id,
+        get_settings(),
+        request_id=request.state.request_id,
+        capture_official=req.capture_official,
+    )
 
 
 @router.get("/dossiers/{dossier_id}/analysis")

@@ -50,6 +50,7 @@ from app.services.historical_context import dedup_news_cluster
 from app.services.impact_expansion import ImpactExpandRequest, expand_impact_node
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
+from app.services.official_capture import capture_news_official
 from app.services.page_capture import can_capture_url, capture_page
 from app.services.provenance import (
     canonical_url,
@@ -170,7 +171,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.6 B1 · 多来源事件分析",
+        phase="V2.6 B2 · 多源事件卷宗与深度分析",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -391,6 +392,12 @@ def capture_news_provenance(news_id: UUID, db: DB):
     result = material_history(db, news, True, 10, 0)
     db.commit()
     return result
+
+
+@router.post("/news/{news_id}/capture-official")
+def capture_news_official_endpoint(news_id: UUID, db: DB, force: bool = False):
+    news = find_news(db, news_id)
+    return capture_news_official(db, news, get_settings(), force=force)
 
 
 @router.post("/news/{news_id}/analyze", response_model=EventOut)
