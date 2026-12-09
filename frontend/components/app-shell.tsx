@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { loadByokConfig, subscribeByokChange, type ByokConfig } from "@/lib/byok";
+import { EMPTY_BYOK, loadByokConfig, subscribeByokChange, type ByokConfig } from "@/lib/byok";
 import { clearTeamKey, loadTeamKey, subscribeTeamAuth } from "@/lib/team-auth";
 import { v2Api } from "@/lib/v2-api";
 import ByokModal from "./byok-modal";
@@ -20,7 +20,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [byokOpen, setByokOpen] = useState(false);
-  const [byok, setByok] = useState<ByokConfig>(() => loadByokConfig());
+  const [byok, setByok] = useState<ByokConfig>(EMPTY_BYOK);
   const [teamUnlocked, setTeamUnlocked] = useState(false);
   const [stats, setStats] = useState<{ dossiers: number; forecasts: number; awaiting: number }>({
     dossiers: 0,

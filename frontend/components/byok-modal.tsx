@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { clearByokConfig, loadByokConfig, saveByokConfig, type ByokConfig } from "@/lib/byok";
+import { clearByokConfig, EMPTY_BYOK, loadByokConfig, saveByokConfig, type ByokConfig } from "@/lib/byok";
 import {
   v2Api,
   type ConnectionTestResponse,
@@ -16,7 +16,7 @@ interface ByokModalProps {
 
 export default function ByokModal({ open, onClose }: ByokModalProps) {
   const [presetsData, setPresetsData] = useState<LlmPresetsResponse | null>(null);
-  const [draft, setDraft] = useState<ByokConfig>(() => loadByokConfig());
+  const [draft, setDraft] = useState<ByokConfig>(EMPTY_BYOK);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResponse | null>(null);
   const [fetchingModels, setFetchingModels] = useState(false);
