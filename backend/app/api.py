@@ -42,6 +42,11 @@ from app.schemas import (
 )
 from app.seed import seed_demo
 from app.services.analysis import analyze_news
+from app.services.auto_pipeline import (
+    get_auto_pipeline_status,
+    run_auto_pipeline_once,
+    set_auto_pipeline_enabled,
+)
 from app.services.dossiers import article_view
 from app.services.entity_timeline import get_entity_timeline, list_entities
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
@@ -61,6 +66,7 @@ from app.services.llm_byok import (
     resolve_request_llm_settings,
 )
 from app.services.llm_translate import TranslateBatchRequest, translate_news_batch
+from app.services.multi_news_synthesis import MultiNewsSynthesizeRequest, synthesize_multi_news
 from app.services.official_capture import capture_news_official
 from app.services.page_capture import can_capture_url, capture_page
 from app.services.provenance import (
@@ -249,8 +255,22 @@ def news_list(
     if exclude_aggregators:
         conditions.append(~NewsItem.source.has(Source.source_kind == "aggregator"))
     if q and q.strip():
+        from app.translation_models import TranslationCache
+
         pattern = f"%{q.strip()}%"
-        conditions.append(or_(NewsItem.title.ilike(pattern), NewsItem.summary.ilike(pattern)))
+        translated_match = (
+            select(TranslationCache.news_id)
+            .where(
+                TranslationCache.news_id == NewsItem.id,
+                TranslationCache.status == "translated",
+                or_(
+                    TranslationCache.content["title_zh"].as_string().ilike(pattern),
+                    TranslationCache.content["summary_zh"].as_string().ilike(pattern),
+                ),
+            )
+            .exists()
+        )
+        conditions.append(or_(NewsItem.title.ilike(pattern), NewsItem.summary.ilike(pattern), translated_match))
     if signal == "high":
         conditions.append(~NewsItem.source.has(Source.adapter_type.in_(("github_releases", "gdelt_doc"))))
         conditions.append(~NewsItem.source.has(Source.name.like("Eurostat%")))
@@ -478,8 +498,49 @@ def translate_news_batch_endpoint(request: Request, db: DB, body: TranslateBatch
     )
 
 
+@router.get("/pipeline/auto")
+def auto_pipeline_status():
+    return get_auto_pipeline_status(get_settings())
+
+
+@router.post("/pipeline/auto/run")
+def auto_pipeline_run_now(request: Request, db: DB):
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return run_auto_pipeline_once(db, settings, translate_limit=20)
+
+
+@router.post("/pipeline/auto/toggle")
+def auto_pipeline_toggle(enabled: bool = Query(...)):
+    return set_auto_pipeline_enabled(enabled, get_settings())
+
+
+@router.post("/predict/synthesize")
+def predict_synthesize_multi_news(body: MultiNewsSynthesizeRequest, request: Request, db: DB):
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return synthesize_multi_news(db, body, settings, request_id=request.state.request_id)
+
+
+def _crisp_headline(raw_title: str, news_title_zh: str | None, dossier_title: str | None) -> str:
+    import re
+
+    for candidate in (dossier_title, news_title_zh, raw_title):
+        if candidate:
+            cleaned = " ".join(candidate.split()).strip()
+            if 4 <= len(cleaned) <= 44:
+                return cleaned
+    base = " ".join((dossier_title or news_title_zh or raw_title or "").split()).strip()
+    # Strip verbose leading date clauses such as "2026年12月2日，"
+    base = re.sub(r"^\d{4}年\d{1,2}月\d{1,2}日[，,：:\s]*", "", base)
+    # Prefer the first concise clause before period/semicolon if still long
+    for sep in ("。", "；", ";", "，"):
+        if sep in base and 12 <= base.index(sep) <= 38:
+            return base[: base.index(sep)]
+    return base if len(base) <= 38 else base[:37] + "…"
+
+
 @router.get("/feed/highlights")
 def feed_highlights(db: DB, limit: int = Query(4, ge=1, le=8)):
+    from app.dossier_models import EventDossier
     from app.models import ImpactRelation
 
     events = list(
@@ -495,6 +556,12 @@ def feed_highlights(db: DB, limit: int = Query(4, ge=1, le=8)):
         return {"items": []}
 
     ev_ids = [ev.id for ev in events]
+    dossier_ids = [ev.analysis_dossier_id for ev in events if ev.analysis_dossier_id]
+    dossier_titles: dict[UUID, str] = {}
+    if dossier_ids:
+        for d in db.scalars(select(EventDossier).where(EventDossier.id.in_(dossier_ids))):
+            dossier_titles[d.id] = d.title
+
     impacts_by_event: dict[UUID, list[dict]] = {eid: [] for eid in ev_ids}
     for imp in db.scalars(
         select(ImpactRelation)
@@ -516,11 +583,13 @@ def feed_highlights(db: DB, limit: int = Query(4, ge=1, le=8)):
         snap = ev.input_snapshot or {}
         src_count = len(snap.get("evidence_sources") or []) or 1
         prior_count = len(snap.get("prior_events_context") or [])
+        d_title = dossier_titles.get(ev.analysis_dossier_id) if ev.analysis_dossier_id else None
+        crisp_title = _crisp_headline(ev.title, tr.title_zh if tr else None, d_title)
         items.append({
             "event_id": str(ev.id),
             "news_id": str(ev.news_item_id),
             "dossier_id": str(ev.analysis_dossier_id) if ev.analysis_dossier_id else None,
-            "title": (tr.title_zh if tr and tr.title_zh and ev.title == ev.news.title else ev.title),
+            "title": crisp_title,
             "summary": ev.summary[:220],
             "source_name": ev.news.source.name if ev.news and ev.news.source else "官方来源",
             "source_count": src_count,

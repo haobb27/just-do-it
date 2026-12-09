@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     demo_allowed_hosts: list[str] = ["localhost", "127.0.0.1", "[::1]"]
     team_admin_key: SecretStr = SecretStr("")
     team_key_file: Path | None = ROOT / ".local" / "team_admin.json"
+    auto_sync_interval_minutes: int = Field(default=30, ge=0, le=1440)
 
     @property
     def demo_access_configured(self) -> bool:

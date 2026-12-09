@@ -334,6 +334,33 @@ export interface FetchModelsResponse {
   detail: string;
 }
 
+export interface AutoPipelineStatusResponse {
+  enabled: boolean;
+  configured_interval_minutes: number;
+  running: boolean;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  last_result: {
+    sources_scanned: number;
+    sources_ok: number;
+    sources_failed: number;
+    inserted: number;
+    translated: number;
+    dossiers_created: number;
+    finished_at: string;
+  } | null;
+  last_error: string | null;
+}
+
+export interface SynthesizeMultiNewsResponse {
+  dossier_id: string | null;
+  event_id: string;
+  title: string;
+  reused: boolean;
+  source_count: number;
+  prior_events_count: number;
+}
+
 export const v2Api = {
   feedHighlights: (limit = 3, signal?: AbortSignal) =>
     request<{ items: FeedHighlightItem[] }>(`/feed/highlights?limit=${limit}`, { signal }),
@@ -426,6 +453,14 @@ export const v2Api = {
     request<ConnectionTestResponse>("/llm/test-connection", { method: "POST", body: JSON.stringify(body) }),
   fetchLlmModels: (body: { base_url: string; api_key: string }) =>
     request<FetchModelsResponse>("/llm/fetch-models", { method: "POST", body: JSON.stringify(body) }),
+  autoPipelineStatus: (signal?: AbortSignal) =>
+    request<AutoPipelineStatusResponse>("/pipeline/auto", { signal }),
+  runAutoPipelineNow: () =>
+    request<Record<string, unknown>>("/pipeline/auto/run", { method: "POST" }),
+  toggleAutoPipeline: (enabled: boolean) =>
+    request<AutoPipelineStatusResponse>(`/pipeline/auto/toggle?enabled=${enabled}`, { method: "POST" }),
+  synthesizeMultiNews: (body: { news_ids: string[]; custom_title?: string; focus_question?: string }) =>
+    request<SynthesizeMultiNewsResponse>("/predict/synthesize", { method: "POST", body: JSON.stringify(body) }),
   autoAnalyzeNews: (body: { max_items?: number; domain?: string; dry_run?: boolean } = {}) =>
     request<AutoAnalyzeResponse>("/news/auto-analyze", { method: "POST", body: JSON.stringify(body) }),
   suggestForecastDrafts: (eventId: string, body: { max_suggestions?: number; save_as_drafts?: boolean } = {}) =>

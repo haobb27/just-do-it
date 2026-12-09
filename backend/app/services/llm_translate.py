@@ -131,8 +131,8 @@ def translate_news_batch(
             ~Source.adapter_type.in_(("github_releases", "gdelt_doc")),
             ~Source.name.like("Eurostat%"),
         )
-        .order_by(domain_priority.asc(), priority.asc(), func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(), NewsItem.id)
-        .limit(max(limit * 4, 80))
+        .order_by(domain_priority.asc(), func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(), priority.asc(), NewsItem.id)
+        .limit(max(limit * 10, 240))
     )
     if exclude_aggregators:
         query = query.where(Source.source_kind != "aggregator")

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
+import { exportDirectionCardPng } from "@/lib/export-card";
 import { forecastApi } from "@/lib/forecast-api";
 import { safeUrl } from "@/lib/format";
 import type { AnalysisResponse, EventOut, ImpactGraph, NewsOut } from "@/lib/types";
@@ -797,6 +798,23 @@ export default function PredictStudio() {
               >
                 {actionBusy === "suggest" ? "生成中…" : "+ 记一条后续看点"}
               </button>
+              {graph && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ok = exportDirectionCardPng(event, graph, forecasts);
+                    setStatusMessage(
+                      ok
+                        ? "已导出高清未来走向图 PNG，可直接分享保存。"
+                        : "当前浏览器环境不支持导出图片。",
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs border transition hover:border-white/30"
+                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+                >
+                  ↓ 导出走向图
+                </button>
+              )}
             </>
           )}
           {previewDossier && !event && (

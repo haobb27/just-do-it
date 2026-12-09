@@ -60,6 +60,7 @@ def settings():
         demo_access_password="TEST_ONLY_ACCESS_PASSWORD_32_CHARACTERS",
         demo_allowed_hosts=["testserver", "localhost", "127.0.0.1", "[::1]"],
         team_key_file=None,
+        auto_sync_interval_minutes=0,
         log_level="WARNING",
     )
 

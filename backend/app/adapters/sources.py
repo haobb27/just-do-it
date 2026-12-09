@@ -17,7 +17,22 @@ from app.config import Settings
 from app.errors import AppError
 from app.release_catalog import GOOGLE_GENAI, TRANSFORMERS
 
-ALLOWED_FEED_HOSTS = {"openai.com", "www.openai.com", "huggingface.co"}
+ALLOWED_FEED_HOSTS = {
+    "openai.com",
+    "www.openai.com",
+    "huggingface.co",
+    "blog.google",
+    "deepmind.google",
+    "blogs.nvidia.com",
+    "aws.amazon.com",
+    "techcrunch.com",
+    "www.theverge.com",
+    "the-decoder.com",
+    "www.technologyreview.com",
+    "www.marktechpost.com",
+    "bair.berkeley.edu",
+    "www.qbitai.com",
+}
 GOVUK_SEARCH_URL = "https://www.gov.uk/api/search.json"
 GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 HUGGING_FACE_BLOG_URL = "https://huggingface.co/blog/feed.xml"
@@ -195,7 +210,11 @@ class RSSAdapter(FeedTransport):
             url = entry.get("link", "")
             if not title or not public_article_url(url):
                 continue
-            original_summary = entry.get("summary", "")
+            original_summary = entry.get("summary") or entry.get("description") or ""
+            if not original_summary:
+                contents = entry.get("content")
+                if isinstance(contents, list) and contents and isinstance(contents[0], dict):
+                    original_summary = contents[0].get("value") or ""
             articles.append(
                 SourceArticle(
                     external_id=hashlib.sha256(str(entry.get("id") or url).encode()).hexdigest(),

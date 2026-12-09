@@ -245,3 +245,123 @@ def test_byok_2026_presets_and_fetch_remote_models(client, settings):
     assert "gemini-4-hydrogen" in res["models"]
     assert "text-embedding-3-large" not in res["models"]
 
+
+def test_auto_pipeline_status_and_multi_news_synthesis(client, db_session, llm_settings, analysis_output):
+    from app.adapters.telemetry import CallTelemetry
+    from app.services.multi_news_synthesis import MultiNewsSynthesizeRequest, synthesize_multi_news
+
+    # 1. Auto-pipeline status & toggle API
+    st = client.get("/api/v1/pipeline/auto")
+    assert st.status_code == 200
+    assert "enabled" in st.json()
+
+    tog = client.post("/api/v1/pipeline/auto/toggle", params={"enabled": "false"})
+    assert tog.status_code == 200
+    assert tog.json()["enabled"] is False
+
+    # 2. Multi-news 3D convergence synthesis creates fused EventDossier + Event & reuses idempotently
+    s1 = Source(
+        name=f"TEST_SYNTH OpenAI {uuid4().hex[:6]}",
+        adapter_type="rss",
+        feed_url="https://openai.com/news/rss.xml",
+        website_url="https://openai.com",
+        source_kind="official",
+        usage_notes="synth test 1",
+        enabled=True,
+    )
+    s2 = Source(
+        name=f"TEST_SYNTH NVIDIA {uuid4().hex[:6]}",
+        adapter_type="rss",
+        feed_url="https://blogs.nvidia.com/feed/",
+        website_url="https://blogs.nvidia.com",
+        source_kind="official",
+        usage_notes="synth test 2",
+        enabled=True,
+    )
+    db_session.add_all([s1, s2])
+    db_session.flush()
+
+    n1 = NewsItem(
+        source=s1,
+        source_id=s1.id,
+        external_id=uuid4().hex,
+        title="OpenAI expands enterprise cloud deployment",
+        summary="OpenAI announced expanded cloud deployment partnerships for enterprise inference.",
+        url="https://openai.com/index/cloud-expand-synth",
+        published_at=datetime.now(timezone.utc),
+        domain="ai",
+        is_demo=False,
+    )
+    n2 = NewsItem(
+        source=s2,
+        source_id=s2.id,
+        external_id=uuid4().hex,
+        title="NVIDIA unveils next-gen rack-scale networking",
+        summary="NVIDIA detailed new high-bandwidth networking linking server racks into one compute fabric.",
+        url="https://blogs.nvidia.com/blog/rack-scale-synth",
+        published_at=datetime.now(timezone.utc),
+        domain="ai",
+        is_demo=False,
+    )
+    db_session.add_all([n1, n2])
+    db_session.flush()
+
+    class StubSynthAdapter:
+        def __init__(self):
+            self.telemetry = CallTelemetry(stage="complete")
+
+        def analyze(self, snapshot):
+            assert len(snapshot["evidence_sources"]) == 2
+            payload = analysis_output.model_dump(mode="json")
+            payload.update(
+                summary="OpenAI 扩大企业云部署与 NVIDIA 机柜级互联同步推进，共同抬升企业级集群算力需求。",
+                summary_kind="inference",
+                entities=[
+                    {"name": "OpenAI", "entity_type": "company"},
+                    {"name": "NVIDIA", "entity_type": "company"},
+                    {"name": "企业云算力厂商", "entity_type": "organization"},
+                ],
+                evidence=[
+                    {"quote": n1.summary, "url": n1.url, "kind": "official_statement"},
+                    {"quote": n2.summary, "url": n2.url, "kind": "official_statement"},
+                ],
+                changes=[
+                    {"description": "两家头部厂商在云部署与底层互联侧同时加码。", "kind": "inference", "evidence_indices": [0, 1]}
+                ],
+                impacts=[{
+                    "target": "企业云算力厂商",
+                    "description": "大型企业私有集群与高带宽网络升级节奏加快。",
+                    "kind": "inference",
+                    "direction": "positive",
+                    "evidence_indices": [0, 1],
+                }],
+                impact_paths=[{
+                    "change_indices": [0],
+                    "parent_indices": [],
+                    "reasoning": "应用侧扩张叠加硬件互联升级，直接带动数据中心采购。",
+                    "uncertainties": ["若企业预算收紧则交付节奏放缓。"],
+                }],
+            )
+            return AnalysisOutput.model_validate(payload)
+
+    res1 = synthesize_multi_news(
+        db_session,
+        MultiNewsSynthesizeRequest(news_ids=[n1.id, n2.id], focus_question="对企业云算力有什么交叉影响？"),
+        llm_settings,
+        adapter=StubSynthAdapter(),
+    )
+    assert res1["reused"] is False
+    assert res1["source_count"] == 2
+    assert res1["title"].startswith("合流：")
+
+    # Second identical call reuses cached fused event without calling adapter again
+    res2 = synthesize_multi_news(
+        db_session,
+        MultiNewsSynthesizeRequest(news_ids=[n2.id, n1.id], focus_question="对企业云算力有什么交叉影响？"),
+        llm_settings,
+        adapter=StubSynthAdapter(),
+    )
+    assert res2["reused"] is True
+    assert res2["event_id"] == res1["event_id"]
+
+

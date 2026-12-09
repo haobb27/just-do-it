@@ -6,7 +6,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import { safeUrl } from "@/lib/format";
 import type { NewsOut } from "@/lib/types";
-import { v2Api, type DossierListItem, type EntityListItem, type FeedHighlightItem } from "@/lib/v2-api";
+import {
+  v2Api,
+  type AutoPipelineStatusResponse,
+  type DossierListItem,
+  type EntityListItem,
+  type FeedHighlightItem,
+} from "@/lib/v2-api";
+import {
+  DEFAULT_WATCHLIST,
+  loadWatchlist,
+  matchesWatchlist,
+  saveWatchlist,
+  subscribeWatchlist,
+} from "@/lib/watchlist";
 
 type FeedTab = "all" | "official" | "dossier" | "analyzed" | "pending";
 type DomainScope = "ai" | "all" | "macroeconomics";
@@ -80,6 +93,24 @@ export default function IntelligenceFeed() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
+  // Personal Watchlist Radar (SSR-safe via useEffect)
+  const [watchlist, setWatchlist] = useState<string[]>(DEFAULT_WATCHLIST);
+  const [watchOnly, setWatchOnly] = useState(false);
+  const [watchInput, setWatchInput] = useState("");
+
+  // Auto-Pipeline Status
+  const [autoStatus, setAutoStatus] = useState<AutoPipelineStatusResponse | null>(null);
+
+  // Multi-News 3D Convergence Synthesis Tray
+  const [fusionItems, setFusionItems] = useState<Array<{ id: string; title: string; source: string }>>([]);
+  const [fusionQuestion, setFusionQuestion] = useState("");
+  const [fusionBusy, setFusionBusy] = useState(false);
+
+  useEffect(() => {
+    setWatchlist(loadWatchlist());
+    return subscribeWatchlist(setWatchlist);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
@@ -96,9 +127,11 @@ export default function IntelligenceFeed() {
     Promise.allSettled([
       v2Api.entities({ limit: 10 }, controller.signal),
       v2Api.feedHighlights(3, controller.signal),
-    ]).then(([entRes, hlRes]) => {
+      v2Api.autoPipelineStatus(controller.signal),
+    ]).then(([entRes, hlRes, autoRes]) => {
       if (entRes.status === "fulfilled") setTopEntities(entRes.value.items);
       if (hlRes.status === "fulfilled") setHighlights(hlRes.value.items);
+      if (autoRes.status === "fulfilled") setAutoStatus(autoRes.value);
     });
     return () => controller.abort();
   }, []);
@@ -145,10 +178,69 @@ export default function IntelligenceFeed() {
   }, [loadData]);
 
   const visibleNews = useMemo(() => {
-    if (tab === "analyzed") return news.filter((n) => Boolean(n.event_id));
-    if (tab === "pending") return news.filter((n) => !n.event_id);
-    return news;
-  }, [news, tab]);
+    let list = news;
+    if (tab === "analyzed") list = list.filter((n) => Boolean(n.event_id));
+    else if (tab === "pending") list = list.filter((n) => !n.event_id);
+    if (watchOnly && watchlist.length > 0) {
+      list = list.filter((n) =>
+        matchesWatchlist(
+          `${n.title} ${n.summary} ${n.translation?.title_zh || ""} ${n.translation?.summary_zh || ""} ${n.source_name}`,
+          watchlist,
+        ),
+      );
+    }
+    return list;
+  }, [news, tab, watchOnly, watchlist]);
+
+  const toggleFusionItem = (item: NewsOut) => {
+    setFusionItems((prev) => {
+      if (prev.some((x) => x.id === item.id)) {
+        return prev.filter((x) => x.id !== item.id);
+      }
+      if (prev.length >= 4) {
+        setBanner("合流推演一次最多选择 4 条新闻，可先移除一条再添加。");
+        return prev;
+      }
+      return [...prev, { id: item.id, title: displayTitle(item), source: item.source_name }];
+    });
+  };
+
+  const handleRunFusion = async () => {
+    if (fusionItems.length < 2) return;
+    setFusionBusy(true);
+    setBanner(null);
+    try {
+      const res = await v2Api.synthesizeMultiNews({
+        news_ids: fusionItems.map((x) => x.id),
+        focus_question: fusionQuestion.trim() || undefined,
+      });
+      setFusionItems([]);
+      setFusionQuestion("");
+      router.push(`/predict?eventId=${encodeURIComponent(res.event_id)}`);
+    } catch (err) {
+      setBanner(`合流推演未完成：${errorMessage(err)}`);
+    } finally {
+      setFusionBusy(false);
+    }
+  };
+
+  const handleToggleAutoSync = async () => {
+    if (!autoStatus) return;
+    try {
+      const next = await v2Api.toggleAutoPipeline(!autoStatus.enabled);
+      setAutoStatus(next);
+    } catch (err) {
+      setBanner(`切换自动更新失败：${errorMessage(err)}`);
+    }
+  };
+
+  const handleAddWatchTerm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const term = watchInput.trim();
+    if (!term) return;
+    setWatchlist(saveWatchlist([term, ...watchlist]));
+    setWatchInput("");
+  };
 
   const groupedByDay = useMemo(() => {
     const groups: Array<{ key: string; dateLabel: string; weekday: string; items: Array<{ item: NewsOut; time: string }> }> = [];
@@ -345,7 +437,19 @@ export default function IntelligenceFeed() {
               })}
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setWatchOnly((v) => !v)}
+                className="px-2.5 py-1 rounded-lg border transition"
+                style={{
+                  background: watchOnly ? "var(--tone-beacon-bg)" : "transparent",
+                  borderColor: watchOnly ? "rgba(217,199,158,0.42)" : "var(--border-subtle)",
+                  color: watchOnly ? "var(--tone-beacon)" : "var(--text-secondary)",
+                }}
+              >
+                ★ {watchOnly ? "仅看关注中" : "只看我关注的"}
+              </button>
               {(
                 [
                   ["ai", "AI 与科技"],
@@ -449,11 +553,13 @@ export default function IntelligenceFeed() {
                         : `/predict?newsId=${encodeURIComponent(item.id)}`;
                       const outUrl = safeUrl(item.official_url || item.url);
                       const hasEvent = Boolean(item.event_id);
+                      const inFusion = fusionItems.some((f) => f.id === item.id);
 
                       return (
                         <article
                           key={item.id}
                           className="fl-signal-card cursor-pointer justify-between gap-3.5"
+                          style={inFusion ? { borderColor: "rgba(217,199,158,0.48)" } : undefined}
                           onClick={() => router.push(detailHref)}
                         >
                           <div className="space-y-2.5">
@@ -513,14 +619,32 @@ export default function IntelligenceFeed() {
                               )}
                             </div>
 
-                            <Link
-                              href={predictHref}
-                              onClick={(e) => e.stopPropagation()}
-                              className="fl-feed-cta px-2.5 py-1 rounded-lg text-[11.5px] font-medium border shrink-0"
-                              style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
-                            >
-                              {hasEvent ? "查看未来走向 →" : "看看后续影响 →"}
-                            </Link>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleFusionItem(item);
+                                }}
+                                className="px-2 py-1 rounded-lg text-[11px] border transition"
+                                style={{
+                                  background: inFusion ? "var(--tone-beacon-bg)" : "transparent",
+                                  borderColor: inFusion ? "rgba(217,199,158,0.45)" : "var(--border-subtle)",
+                                  color: inFusion ? "var(--tone-beacon)" : "var(--text-dim)",
+                                }}
+                                title="选 2~4 条新闻合流到同一张 3D 走向图里交叉推演"
+                              >
+                                {inFusion ? "✓ 已选合流" : "+ 合流"}
+                              </button>
+                              <Link
+                                href={predictHref}
+                                onClick={(e) => e.stopPropagation()}
+                                className="fl-feed-cta px-2.5 py-1 rounded-lg text-[11.5px] font-medium border shrink-0"
+                                style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
+                              >
+                                {hasEvent ? "查看未来走向 →" : "看看后续影响 →"}
+                              </Link>
+                            </div>
                           </div>
                         </article>
                       );
@@ -664,6 +788,30 @@ export default function IntelligenceFeed() {
                   className="accent-zinc-300"
                 />
               </label>
+              {autoStatus && (
+                <div
+                  className="flex items-center justify-between pt-2 mt-1 border-t text-[11.5px]"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <span className="flex items-center gap-1.5" style={{ color: "var(--text-dim)" }}>
+                    <span
+                      className="w-1.5 h-1.5 rounded-full inline-block"
+                      style={{ background: autoStatus.enabled ? "var(--tone-pos)" : "var(--text-dim)" }}
+                    />
+                    {autoStatus.enabled
+                      ? `后台每 ${autoStatus.configured_interval_minutes} 分钟自动抓新译文`
+                      : "后台定时自动更新已暂停"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleAutoSync}
+                    className="underline opacity-80 hover:opacity-100"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {autoStatus.enabled ? "暂停" : "开启"}
+                  </button>
+                </div>
+              )}
             </div>
 
             {banner && (
@@ -678,6 +826,72 @@ export default function IntelligenceFeed() {
               </div>
             )}
           </div>
+
+          {/* Personal Watchlist Radar */}
+          <section
+            aria-label="我的关注雷达"
+            className="rounded-2xl border p-4 space-y-3"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-[13px] font-medium" style={{ color: "var(--text-bright)" }}>
+                ★ 我的关注雷达
+              </h2>
+              <button
+                type="button"
+                onClick={() => setWatchOnly((v) => !v)}
+                className="text-[11.5px] transition"
+                style={{ color: watchOnly ? "var(--tone-beacon)" : "var(--text-secondary)" }}
+              >
+                {watchOnly ? "显示全部" : "只看关注 →"}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {watchlist.map((term) => {
+                const active = queryText.toLowerCase() === term.toLowerCase();
+                return (
+                  <span
+                    key={term}
+                    className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg text-xs border"
+                    style={{
+                      background: active ? "var(--tone-beacon-bg)" : "var(--bg-surface-inset)",
+                      borderColor: active ? "rgba(217,199,158,0.42)" : "var(--border-subtle)",
+                      color: active ? "var(--tone-beacon)" : "var(--text-primary)",
+                    }}
+                  >
+                    <button type="button" onClick={() => applyQuickQuery(term)}>
+                      {term}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`移除关注 ${term}`}
+                      onClick={() => setWatchlist(saveWatchlist(watchlist.filter((t) => t !== term)))}
+                      className="opacity-50 hover:opacity-100 text-[10px] px-0.5"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            <form onSubmit={handleAddWatchTerm} className="flex gap-1.5">
+              <input
+                type="text"
+                value={watchInput}
+                onChange={(e) => setWatchInput(e.target.value)}
+                placeholder="添加关心的公司或主题（如 芯片）"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs border"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
+              />
+              <button
+                type="submit"
+                className="px-2.5 py-1.5 rounded-lg text-xs border shrink-0 transition hover:border-white/25"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-default)", color: "var(--text-primary)" }}
+              >
+                + 关注
+              </button>
+            </form>
+          </section>
 
           {/* Multi-Source Hot Events */}
           {dossiers.length > 0 && (
@@ -764,6 +978,71 @@ export default function IntelligenceFeed() {
           )}
         </aside>
       </div>
+
+      {/* Floating Multi-News 3D Convergence Synthesis Tray */}
+      {fusionItems.length > 0 && (
+        <div
+          aria-label="多条新闻合流推演托盘"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,760px)] rounded-2xl border p-4 shadow-2xl backdrop-blur-xl space-y-3"
+          style={{ background: "rgba(20,21,25,0.94)", borderColor: "rgba(217,199,158,0.38)" }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-xs font-medium flex items-center gap-2" style={{ color: "var(--text-bright)" }}>
+              <span style={{ color: "var(--tone-beacon)" }}>✦ 多条新闻合流 3D 推演</span>
+              <span className="technical" style={{ color: "var(--text-dim)" }}>
+                已选 {fusionItems.length} / 4 条（至少 2 条即可启动）
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFusionItems([])}
+              className="text-xs opacity-65 hover:opacity-100"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              清空
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {fusionItems.map((item) => (
+              <span
+                key={item.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs max-w-[260px]"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              >
+                <span className="truncate">{item.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setFusionItems((prev) => prev.filter((x) => x.id !== item.id))}
+                  className="opacity-60 hover:opacity-100 shrink-0"
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={fusionQuestion}
+              onChange={(e) => setFusionQuestion(e.target.value)}
+              placeholder="可选：想重点看这几件事碰在一起对什么的影响？（如：对算力厂商或开发者的冲击）"
+              className="flex-1 px-3 py-2 rounded-xl border text-xs"
+              style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
+            />
+            <button
+              type="button"
+              disabled={fusionBusy || fusionItems.length < 2}
+              onClick={handleRunFusion}
+              className="px-4 py-2 rounded-xl text-xs font-semibold shrink-0 transition disabled:opacity-45"
+              style={{ background: "var(--text-bright)", color: "#111214" }}
+            >
+              {fusionBusy ? "合流推演中…" : `✦ 启动合流推演 (${fusionItems.length})`}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

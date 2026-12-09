@@ -1,18 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { v2Api, type EntityListItem, type EntityTimelineResponse } from "@/lib/v2-api";
+import { DEFAULT_WATCHLIST, loadWatchlist, subscribeWatchlist, toggleWatchTerm } from "@/lib/watchlist";
 
 export default function EntitiesStudio() {
   const [query, setQuery] = useState("");
   const [entities, setEntities] = useState<EntityListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<EntityTimelineResponse | null>(null);
+  const [watchlist, setWatchlist] = useState<string[]>(DEFAULT_WATCHLIST);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingTimeline, setLoadingTimeline] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setWatchlist(loadWatchlist());
+    return subscribeWatchlist(setWatchlist);
+  }, []);
+
+  const isWatched = (name: string) => watchlist.some((w) => w.toLowerCase() === name.toLowerCase());
+
+  const sortedEntities = useMemo(() => {
+    return [...entities].sort((a, b) => {
+      const aw = watchlist.some((w) => w.toLowerCase() === a.name.toLowerCase()) ? 0 : 1;
+      const bw = watchlist.some((w) => w.toLowerCase() === b.name.toLowerCase()) ? 0 : 1;
+      return aw - bw;
+    });
+  }, [entities, watchlist]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,8 +106,9 @@ export default function EntitiesStudio() {
             <div className="p-6 text-xs" style={{ color: "var(--text-dim)" }}>暂无匹配主体</div>
           ) : (
             <div className="max-h-[68vh] overflow-y-auto divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-              {entities.map((ent) => {
+              {sortedEntities.map((ent) => {
                 const active = ent.id === selectedId;
+                const starred = isWatched(ent.name);
                 return (
                   <button
                     key={ent.id}
@@ -100,8 +118,9 @@ export default function EntitiesStudio() {
                     style={{ background: active ? "rgba(240,242,246,0.08)" : "transparent" }}
                   >
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-medium truncate" style={{ color: active ? "var(--text-bright)" : "var(--text-primary)" }}>
-                        {ent.name}
+                      <div className="text-[13.5px] font-medium truncate flex items-center gap-1.5" style={{ color: active ? "var(--text-bright)" : "var(--text-primary)" }}>
+                        {starred && <span style={{ color: "var(--tone-beacon)" }}>★</span>}
+                        <span className="truncate">{ent.name}</span>
                       </div>
                       <div className="text-[11px] mt-0.5" style={{ color: "var(--text-dim)" }}>
                         {ent.entity_type} · {ent.domain}
@@ -141,6 +160,18 @@ export default function EntitiesStudio() {
                       {timeline.entity.event_count} 条过往动态 · {timeline.entity.impact_count} 条相关影响 · {timeline.related_entities.length} 个常一起出现的对象
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setWatchlist(toggleWatchTerm(timeline.entity.name))}
+                    className="px-3 py-1.5 rounded-lg text-xs border transition"
+                    style={{
+                      background: isWatched(timeline.entity.name) ? "var(--tone-beacon-bg)" : "var(--bg-surface-inset)",
+                      borderColor: isWatched(timeline.entity.name) ? "rgba(217,199,158,0.4)" : "var(--border-subtle)",
+                      color: isWatched(timeline.entity.name) ? "var(--tone-beacon)" : "var(--text-primary)",
+                    }}
+                  >
+                    {isWatched(timeline.entity.name) ? "★ 已加入关注雷达" : "☆ 加入关注雷达"}
+                  </button>
                 </div>
                 {timeline.related_entities.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>

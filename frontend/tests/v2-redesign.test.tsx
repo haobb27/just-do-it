@@ -54,8 +54,17 @@ beforeEach(() => {
 });
 
 describe("FutureLens v2.0 frontend redesign", () => {
-  it("renders IntelligenceFeed with FutureLens highlights hero and direct-source signal cards", async () => {
+  it("renders IntelligenceFeed with FutureLens highlights hero, watchlist radar, and multi-news fusion", async () => {
     vi.spyOn(v2Api, "entities").mockResolvedValue({ total: 0, limit: 10, offset: 0, items: [] });
+    vi.spyOn(v2Api, "autoPipelineStatus").mockResolvedValue({
+      enabled: true,
+      configured_interval_minutes: 30,
+      running: false,
+      last_run_at: null,
+      next_run_at: null,
+      last_result: null,
+      last_error: null,
+    });
     vi.spyOn(v2Api, "feedHighlights").mockResolvedValue({
       items: [{
         event_id: event.id,
@@ -108,10 +117,15 @@ describe("FutureLens v2.0 frontend redesign", () => {
     expect(await screen.findByText(/关键走向聚焦/)).toBeInTheDocument();
     expect(await screen.findByText("云基础设施厂商")).toBeInTheDocument();
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
+    expect(screen.getByText("★ 我的关注雷达")).toBeInTheDocument();
     expect(screen.getByText(`来自 ${newsItem.source_name}`)).toBeInTheDocument();
     expect(screen.getByText(/3 家报道/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "查看未来走向 →" })).toHaveAttribute("href", `/predict?eventId=${event.id}`);
     expect(screen.getByRole("link", { name: newsItem.title })).toHaveAttribute("href", `/news/${newsItem.id}`);
+
+    // Click "+ 合流" to open multi-news convergence tray
+    fireEvent.click(screen.getByRole("button", { name: "+ 合流" }));
+    expect(screen.getByLabelText("多条新闻合流推演托盘")).toBeInTheDocument();
   });
 
   it("renders NewsArticleDetail with Chinese translation toggle, source, original link, and impact preview", async () => {
@@ -179,6 +193,7 @@ describe("FutureLens v2.0 frontend redesign", () => {
     expect(screen.getByRole("button", { name: "全览" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "聚焦选中" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /拖动平移/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /导出走向图/ })).toBeInTheDocument();
     expect(await screen.findByText("这次具体变了什么")).toBeInTheDocument();
 
     // Open built-in news switcher right inside Prediction Studio

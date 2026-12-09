@@ -78,6 +78,7 @@ def persist_event(
     snapshot: dict | None = None,
     dossier_id: UUID | None = None,
     analysis_key: str | None = None,
+    title_override: str | None = None,
 ) -> Event:
     snapshot = snapshot if snapshot is not None else source_snapshot(news)
     validate_grounding(output, snapshot)
@@ -91,7 +92,7 @@ def persist_event(
         news_item_id=news.id,
         analysis_dossier_id=dossier_id,
         analysis_key=analysis_key,
-        title=output.summary[:200] if dossier_id else news.title,
+        title=(title_override[:200] if title_override else (output.summary[:200] if dossier_id else news.title)),
         summary=output.summary,
         domain=news.domain,
         is_demo=demo,

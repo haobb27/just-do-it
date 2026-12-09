@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -17,15 +18,28 @@ from app.config import get_settings
 from app.database import get_engine
 from app.errors import AppError
 from app.schemas import ErrorEnvelope, HealthResponse
+from app.services.auto_pipeline import start_auto_pipeline_task, stop_auto_pipeline_task
 
 logging.basicConfig(level=get_settings().log_level, format="%(message)s")
 logger = logging.getLogger("futurelens")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    start_auto_pipeline_task()
+    try:
+        yield
+    finally:
+        await stop_auto_pipeline_task()
+
+
 app = FastAPI(
     title="FutureLens API",
     version="0.1.0",
     description="AI industry news, evidence-aware event and impact analysis, scenario comparisons, and verifiable forecasts.",
+    lifespan=lifespan,
     responses={
         code: {"model": ErrorEnvelope} for code in (400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503, 504)
     },
