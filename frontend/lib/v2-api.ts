@@ -596,10 +596,11 @@ export const v2Api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  quantRadar: (params: { days?: number; domain?: string } = {}, signal?: AbortSignal) => {
+  quantRadar: (params: { days?: number; domain?: string; market?: string } = {}, signal?: AbortSignal) => {
     const sp = new URLSearchParams();
     if (params.days) sp.set("days", String(params.days));
     if (params.domain) sp.set("domain", params.domain);
+    if (params.market) sp.set("market", params.market);
     return request<QuantRadarResponse>(`/quant/radar${sp.toString() ? `?${sp}` : ""}`, { signal });
   },
   quantSignals: (params: { days?: number; domain?: string; ticker?: string; limit?: number } = {}, signal?: AbortSignal) => {
@@ -618,6 +619,26 @@ export const v2Api = {
       method: "POST",
       body: JSON.stringify(body),
       signal,
+    }),
+  quantCalibration: (includeMarket = true, signal?: AbortSignal) =>
+    request<QuantCalibrationProfile>(`/quant/calibration?include_market=${includeMarket}`, { signal }),
+  paperPositions: (status?: string, signal?: AbortSignal) =>
+    request<PaperPositionsResponse>(
+      `/quant/paper-positions${status && status !== "all" ? `?status=${encodeURIComponent(status)}` : ""}`,
+      { signal },
+    ),
+  openPaperPosition: (body: OpenPaperPositionBody) =>
+    request<PaperPositionItem>("/quant/paper-positions", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  closePaperPosition: (positionId: string) =>
+    request<PaperPositionItem>(`/quant/paper-positions/${encodeURIComponent(positionId)}/close`, {
+      method: "POST",
+    }),
+  deletePaperPosition: (positionId: string) =>
+    request<{ deleted: boolean; id: string }>(`/quant/paper-positions/${encodeURIComponent(positionId)}`, {
+      method: "DELETE",
     }),
 };
 
@@ -645,6 +666,7 @@ export interface QuantRadarAsset {
   ticker: string;
   name_zh: string;
   sector: string;
+  market?: string;
   price: number | null;
   currency: string;
   change_1d_pct: number | null;
@@ -745,4 +767,79 @@ export interface QuantBacktestResponse {
     trade_count: number;
   }>;
   trades: QuantTradeRow[];
+}
+
+export interface CalibrationBucketStat {
+  key: string;
+  label: string;
+  sample_count: number;
+  raw_avg_predicted_pct: number | null;
+  empirical_hit_rate_pct: number | null;
+  calibration_gap_pct: number | null;
+  multiplier: number;
+  status: "active" | "collecting";
+  verdict_zh: string;
+}
+
+export interface QuantCalibrationProfile {
+  as_of: string;
+  prior_weight: number;
+  min_active_samples: number;
+  sources_breakdown: {
+    prediction_checks: number;
+    market_trades: number;
+    total_observations: number;
+  };
+  overall: CalibrationBucketStat;
+  by_domain: CalibrationBucketStat[];
+  by_depth: CalibrationBucketStat[];
+}
+
+export interface OpenPaperPositionBody {
+  ticker: string;
+  side: "long" | "short";
+  notional_usd?: number;
+  event_id?: string | null;
+  event_title?: string | null;
+  predicted_probability?: number;
+  target_hold_days?: number;
+  notes?: string | null;
+}
+
+export interface PaperPositionItem {
+  id: string;
+  event_id: string | null;
+  event_title: string;
+  ticker: string;
+  name_zh: string;
+  sector: string;
+  currency: string;
+  side: "long" | "short";
+  notional_usd: number;
+  predicted_probability: number;
+  target_hold_days: number;
+  entry_price: number;
+  current_price: number;
+  exit_price: number | null;
+  pnl_pct: number;
+  pnl_usd: number;
+  status: "open" | "closed";
+  notes: string | null;
+  created_at: string | null;
+  closed_at: string | null;
+}
+
+export interface PaperPositionsResponse {
+  as_of: string;
+  summary: {
+    total_positions: number;
+    open_count: number;
+    closed_count: number;
+    active_notional_usd: number;
+    unrealized_pnl_usd: number;
+    realized_pnl_usd: number;
+    total_pnl_usd: number;
+    closed_win_rate_pct: number | null;
+  };
+  items: PaperPositionItem[];
 }

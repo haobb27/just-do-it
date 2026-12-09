@@ -322,3 +322,87 @@ def test_quant_radar_and_http_routes(client, db_session, source, analysis_output
     assert r_bt.status_code == 200
     assert "summary" in r_bt.json()
     assert "calibration_buckets" in r_bt.json()
+
+
+def test_cross_market_tickers_calibration_and_paper_portfolio(db_session, source, analysis_output):
+    from app.services.market_anchor import compute_impact_probability, map_text_to_tickers
+    from app.services.paper_portfolio import (
+        OpenPaperPositionRequest,
+        close_paper_position,
+        delete_paper_position,
+        list_paper_positions,
+        open_paper_position,
+    )
+    from app.services.probability_calibration import build_calibration_profile
+
+    # 1. Cross-market China/HK & semiconductor mapping works cleanly
+    cn_hits = map_text_to_tickers("阿里巴巴发布通义千问 Qwen 新模型，DeepSeek 推动中概科技上涨", domain="ai", limit=3)
+    cn_tickers = {h["ticker"] for h in cn_hits}
+    assert "9988.HK" in cn_tickers
+    assert "KWEB" in cn_tickers
+
+    semi_hits = map_text_to_tickers("ASML EUV lithography & Micron HBM supply tightens", domain="ai", limit=3)
+    semi_tickers = {h["ticker"] for h in semi_hits}
+    assert "ASML" in semi_tickers
+    assert "MU" in semi_tickers
+
+    # 2. Empirical Bayes self-calibration adjusts multiplier downward when historical accuracy < predicted
+    for i in range(6):
+        _, rec = _seed_event_with_check(
+            db_session,
+            source,
+            analysis_output,
+            title=f"AI calibration sample #{i}",
+            target="NVIDIA",
+            direction="positive",
+            probability=80,
+            depth_layer=1,
+            ticker="NVDA",
+            created_at=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc),
+        )
+        # 2 hits + 4 misses = 33.3% actual vs 80% predicted => should shrink multiplier < 0.95
+        rec.status = "verified_hit" if i < 2 else "verified_miss"
+    db_session.commit()
+
+    cal = build_calibration_profile(db_session, include_market=False, use_cache=False)
+    assert cal["overall"]["status"] == "active"
+    assert cal["overall"]["sample_count"] == 6
+    assert cal["overall"]["multiplier"] < 0.95
+
+    raw_p, _, _ = compute_impact_probability(depth_layer=1, parent_probability=None, kind="inference", direction="positive")
+    cal_p, _, cal_formula = compute_impact_probability(
+        depth_layer=1,
+        parent_probability=None,
+        kind="inference",
+        direction="positive",
+        calibration_multiplier=cal["overall"]["multiplier"],
+        calibration_samples=6,
+    )
+    assert cal_p < raw_p
+    assert "自校准" in cal_formula
+
+    # 3. Paper portfolio open -> live mark-to-market -> close -> delete
+    entry_client = _mock_yahoo_client({"9988.HK": [("2026-12-08", 80.0)]})
+    opened = open_paper_position(
+        db_session,
+        OpenPaperPositionRequest(ticker="9988.HK", side="long", notional_usd=10000.0, target_hold_days=3),
+        quote_client=entry_client,
+    )
+    assert opened["ticker"] == "9988.HK"
+    assert opened["entry_price"] == 80.0
+    assert opened["status"] == "open"
+
+    mtm_client = _mock_yahoo_client({"9988.HK": [("2026-12-09", 88.0)]})
+    book = list_paper_positions(db_session, quote_client=mtm_client)
+    assert book["summary"]["open_count"] == 1
+    assert book["summary"]["unrealized_pnl_usd"] == 1000.0  # +10% on $10,000
+
+    from uuid import UUID
+
+    closed = close_paper_position(db_session, UUID(opened["id"]), quote_client=mtm_client)
+    assert closed["status"] == "closed"
+    assert closed["pnl_pct"] == 10.0
+    assert closed["pnl_usd"] == 1000.0
+
+    deleted = delete_paper_position(db_session, UUID(opened["id"]))
+    assert deleted["deleted"] is True

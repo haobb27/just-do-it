@@ -22,7 +22,22 @@ from app.services.prediction_tracker import record_event_predictions
 
 _HISTORY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _HISTORY_TTL_SECONDS = 900.0  # 15 minutes
-_CORE_RADAR_TICKERS = ("NVDA", "MSFT", "GOOGL", "QQQ", "SPY", "TLT", "GLD", "USO")
+_CORE_RADAR_TICKERS = (
+    "NVDA",
+    "MSFT",
+    "GOOGL",
+    "ASML",
+    "QQQ",
+    "9988.HK",
+    "0700.HK",
+    "KWEB",
+    "ASHR",
+    "SPY",
+    "TLT",
+    "UUP",
+    "GLD",
+    "USO",
+)
 _ASSET_BY_TICKER = {item["ticker"]: item for item in ASSET_CATALOG}
 
 
@@ -278,6 +293,7 @@ def build_quant_radar(
     *,
     days: int = 30,
     domain: str = "all",
+    market: str = "all",
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
     """Aggregate event signals per global asset and enrich with live Yahoo Finance prices + 25D sparklines."""
@@ -292,6 +308,15 @@ def build_quant_radar(
         for core in _CORE_RADAR_TICKERS:
             if core not in grouped:
                 tickers_to_fetch.append(core)
+        if market and market != "all":
+            for item in ASSET_CATALOG:
+                if item.get("market") == market and item["ticker"] not in tickers_to_fetch:
+                    tickers_to_fetch.append(item["ticker"])
+
+    if market and market != "all":
+        tickers_to_fetch = [
+            tk for tk in tickers_to_fetch if (_ASSET_BY_TICKER.get(tk) or {}).get("market") == market
+        ]
 
     histories = _fetch_histories_map(tickers_to_fetch, settings, range_str="3mo", client=client)
 
@@ -341,6 +366,7 @@ def build_quant_radar(
                 "ticker": tk,
                 "name_zh": (hist["name_zh"] if hist else None) or (info["name_zh"] if info else tk),
                 "sector": (hist["sector"] if hist else None) or (info["sector"] if info else "全球资产"),
+                "market": (info.get("market") if info else None) or "us_tech",
                 "price": hist["price"] if hist else None,
                 "currency": hist["currency"] if hist else "USD",
                 "change_1d_pct": hist["change_1d_pct"] if hist else None,

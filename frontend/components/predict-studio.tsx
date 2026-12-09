@@ -21,6 +21,8 @@ function computeBranchProbability(
   direction: string,
   uncertaintiesCount: number,
   sourceCount: number,
+  calibrationMultiplier = 1.0,
+  calibrationSamples = 0,
 ): { prob: number; condPct: number; formula: string } {
   let baseCond = depthLayer <= 1 ? 72 : depthLayer === 2 ? 64 : 56;
   if (kind === "assumption") baseCond -= 14;
@@ -29,14 +31,19 @@ function computeBranchProbability(
   if (sourceCount >= 3) baseCond += 5;
   else if (sourceCount === 2) baseCond += 3;
   baseCond -= Math.min(12, Math.max(0, uncertaintiesCount - 1) * 4);
-  const condPct = Math.max(38, Math.min(84, baseCond));
+  const mult = Math.max(0.78, Math.min(1.15, calibrationMultiplier || 1.0));
+  const condPct = Math.max(35, Math.min(86, Math.round(baseCond * mult)));
+  const calNote =
+    calibrationSamples >= 5 && Math.abs(mult - 1.0) >= 0.01
+      ? `，已按近 ${calibrationSamples} 次真实检验平滑校准 ×${mult.toFixed(2)}`
+      : "";
 
   if (depthLayer <= 1 || parentProb === null) {
-    const prob = Math.max(42, Math.min(84, condPct));
+    const prob = Math.max(38, Math.min(86, condPct));
     return {
       prob,
       condPct,
-      formula: `直接传导概率约 ${prob}%（结合信源印证与 ${Math.max(1, uncertaintiesCount)} 项不确定条件，上限不超过 84%，绝非 100%）`,
+      formula: `直接传导概率约 ${prob}%（结合信源印证与 ${Math.max(1, uncertaintiesCount)} 项不确定条件${calNote}，上限不超过 86%，绝非 100%）`,
     };
   }
   const raw = Math.round(parentProb * (condPct / 100));
@@ -44,7 +51,7 @@ function computeBranchProbability(
   return {
     prob,
     condPct,
-    formula: `综合概率约 ${prob}%（上层 ${parentProb}% × 本步传导约 ${condPct}%，链条越往后不确定性逐级递减）`,
+    formula: `综合概率约 ${prob}%（上层 ${parentProb}% × 本步传导约 ${condPct}%${calNote}，链条越往后不确定性逐级递减）`,
   };
 }
 
@@ -61,6 +68,8 @@ function buildLensGraph(
   forecasts: ForecastSummary[],
   previewDossier: DossierListItem | null,
   previewNews: NewsOut | null,
+  calMult = 1.0,
+  calSamples = 0,
 ): { nodes: LensNode[]; edges: LensEdge[] } {
   const nodes: LensNode[] = [];
   const edges: LensEdge[] = [];
@@ -162,6 +171,8 @@ function buildLensGraph(
         imp.direction,
         imp.uncertainties?.length || 1,
         totalSources,
+        calMult,
+        calSamples,
       );
       impactPos.set(imp.id, pos);
       impactProb.set(imp.id, prob);
@@ -245,6 +256,8 @@ function buildLensGraph(
             imp.direction,
             imp.uncertainties?.length || 1,
             totalSources,
+            calMult,
+            calSamples,
           );
           impactPos.set(imp.id, pos);
           impactDepth.set(imp.id, depth);
@@ -421,6 +434,7 @@ export default function PredictStudio() {
   const [graph, setGraph] = useState<ImpactGraph | null>(null);
   const [forecasts, setForecasts] = useState<ForecastSummary[]>([]);
   const [marketAssets, setMarketAssets] = useState<MarketQuote[]>([]);
+  const [calState, setCalState] = useState<{ mult: number; samples: number }>({ mult: 1.0, samples: 0 });
   const [previewDossier, setPreviewDossier] = useState<DossierListItem | null>(null);
   const [previewNews, setPreviewNews] = useState<NewsOut | null>(null);
 
@@ -444,9 +458,16 @@ export default function PredictStudio() {
     Promise.allSettled([
       api.news({ data_mode: "live", scope: "all", signal: "high", dedup: true, exclude_aggregators: true, limit: 80, offset: 0 }, controller.signal),
       v2Api.dossiers({ min_sources: 2, limit: 30 }, controller.signal),
-    ]).then(([nRes, dRes]) => {
+      v2Api.quantCalibration(true, controller.signal),
+    ]).then(([nRes, dRes, cRes]) => {
       if (nRes.status === "fulfilled") setCatalogNews(nRes.value.items);
       if (dRes.status === "fulfilled") setCatalogDossiers(dRes.value.items);
+      if (cRes.status === "fulfilled" && cRes.value.overall) {
+        setCalState({
+          mult: cRes.value.overall.multiplier || 1.0,
+          samples: cRes.value.overall.sample_count || 0,
+        });
+      }
     });
     return () => controller.abort();
   }, []);
@@ -568,8 +589,8 @@ export default function PredictStudio() {
   }, [paramEventId, paramDossierId, paramNewsId, loadEventBundle]);
 
   const { nodes, edges } = useMemo(
-    () => buildLensGraph(event, analysis, graph, forecasts, previewDossier, previewNews),
-    [event, analysis, graph, forecasts, previewDossier, previewNews],
+    () => buildLensGraph(event, analysis, graph, forecasts, previewDossier, previewNews, calState.mult, calState.samples),
+    [event, analysis, graph, forecasts, previewDossier, previewNews, calState.mult, calState.samples],
   );
 
   // What-if simulation: dim negative/assumption branches & their descendants to visually test counterfactual!

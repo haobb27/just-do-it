@@ -363,3 +363,27 @@ class PredictionCheck(Identity, Base):
     status: Mapped[str] = mapped_column(String(30), default="tracking")
     verdict_summary: Mapped[str | None] = mapped_column(Text)
     matched_evidence: Mapped[list] = mapped_column(JSONB, default=list)
+
+
+class PaperPosition(Identity, Base):
+    __tablename__ = "paper_positions"
+    __table_args__ = (
+        CheckConstraint("side IN ('long','short')", name="ck_paper_pos_side"),
+        CheckConstraint("status IN ('open','closed')", name="ck_paper_pos_status"),
+        CheckConstraint("notional_usd > 0", name="ck_paper_pos_notional"),
+    )
+    event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"), index=True)
+    event_title: Mapped[str] = mapped_column(String(300), default="")
+    ticker: Mapped[str] = mapped_column(String(20), index=True)
+    name_zh: Mapped[str] = mapped_column(String(80), default="")
+    sector: Mapped[str] = mapped_column(String(60), default="全球资产")
+    currency: Mapped[str] = mapped_column(String(12), default="USD")
+    side: Mapped[str] = mapped_column(String(10), default="long")
+    notional_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("10000.00"))
+    predicted_probability: Mapped[int] = mapped_column(Integer, default=65)
+    target_hold_days: Mapped[int] = mapped_column(Integer, default=3)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+    exit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    notes: Mapped[str | None] = mapped_column(Text)

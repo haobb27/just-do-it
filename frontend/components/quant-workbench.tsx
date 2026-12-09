@@ -6,8 +6,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "@/lib/api";
 import {
   v2Api,
+  type PaperPositionsResponse,
   type QuantBacktestParams,
   type QuantBacktestResponse,
+  type QuantCalibrationProfile,
   type QuantRadarAsset,
   type QuantRadarResponse,
 } from "@/lib/v2-api";
@@ -20,9 +22,51 @@ const DOMAIN_OPTIONS = [
   { key: "energy_climate", label: "能源气候" },
 ] as const;
 
+const MARKET_OPTIONS = [
+  { key: "all", label: "全部市场" },
+  { key: "us_tech", label: "美股与芯片" },
+  { key: "china_hk", label: "中概与港A" },
+  { key: "macro_fx", label: "宏观债汇" },
+  { key: "energy_geo", label: "能源与避险" },
+] as const;
+
+const QUICK_TICKERS = [
+  { ticker: "NVDA", label: "NVDA · 英伟达" },
+  { ticker: "MSFT", label: "MSFT · 微软" },
+  { ticker: "GOOGL", label: "GOOGL · 谷歌" },
+  { ticker: "ASML", label: "ASML · 阿斯麦" },
+  { ticker: "AVGO", label: "AVGO · 博通" },
+  { ticker: "MU", label: "MU · 美光" },
+  { ticker: "TSM", label: "TSM · 台积电" },
+  { ticker: "QQQ", label: "QQQ · 纳指100" },
+  { ticker: "9988.HK", label: "9988.HK · 阿里巴巴" },
+  { ticker: "0700.HK", label: "0700.HK · 腾讯控股" },
+  { ticker: "KWEB", label: "KWEB · 中概互联" },
+  { ticker: "ASHR", label: "ASHR · 沪深300" },
+  { ticker: "FXI", label: "FXI · 中国大盘" },
+  { ticker: "SPY", label: "SPY · 标普500" },
+  { ticker: "TLT", label: "TLT · 20年美债" },
+  { ticker: "UUP", label: "UUP · 美元指数" },
+  { ticker: "GLD", label: "GLD · 黄金 ETF" },
+  { ticker: "USO", label: "USO · 原油 ETF" },
+  { ticker: "BTC-USD", label: "BTC-USD · 比特币" },
+] as const;
+
 function fmtPct(v: number | null | undefined): string {
   if (typeof v !== "number" || Number.isNaN(v)) return "--";
   return v > 0 ? `+${v.toFixed(2)}%` : `${v.toFixed(2)}%`;
+}
+
+function fmtPrice(price: number | null | undefined, currency?: string): string {
+  if (typeof price !== "number" || Number.isNaN(price)) return "--";
+  const prefix = currency === "HKD" ? "HK$" : "$";
+  return `${prefix}${price.toFixed(2)}`;
+}
+
+function fmtUsdSigned(v: number | null | undefined): string {
+  if (typeof v !== "number" || Number.isNaN(v)) return "--";
+  const sign = v > 0 ? "+" : v < 0 ? "-" : "";
+  return `${sign}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function pctColor(v: number | null | undefined): string {
@@ -61,11 +105,7 @@ function MiniSparkline({ values, positive }: { values: number[]; positive: boole
   );
 }
 
-function EquityCurveChart({
-  points,
-}: {
-  points: QuantBacktestResponse["equity_curve"];
-}) {
+function EquityCurveChart({ points }: { points: QuantBacktestResponse["equity_curve"] }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   if (!points || points.length < 2) {
@@ -127,57 +167,19 @@ function EquityCurveChart({
         style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
       >
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full min-w-[520px] h-52 select-none">
-          {/* Baseline 100 */}
-          <line
-            x1={padL}
-            x2={w - padR}
-            y1={baseY}
-            y2={baseY}
-            stroke="rgba(255,255,255,0.12)"
-            strokeDasharray="3 3"
-          />
-          <text x={padL - 8} y={baseY + 3} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">
-            100
-          </text>
-          <text x={padL - 8} y={padT + 8} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">
-            {maxVal.toFixed(1)}
-          </text>
-          <text x={padL - 8} y={h - padB} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">
-            {minVal.toFixed(1)}
-          </text>
-
-          {/* Benchmark SPY Line */}
-          <polyline
-            fill="none"
-            stroke="rgba(180,188,200,0.48)"
-            strokeWidth="1.5"
-            strokeDasharray="4 3"
-            points={benchPts}
-          />
-          {/* Strategy Line */}
-          <polyline
-            fill="none"
-            stroke={stratStroke}
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={stratPts}
-          />
-
-          {/* Interactive Points */}
+          <line x1={padL} x2={w - padR} y1={baseY} y2={baseY} stroke="rgba(255,255,255,0.12)" strokeDasharray="3 3" />
+          <text x={padL - 8} y={baseY + 3} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">100</text>
+          <text x={padL - 8} y={padT + 8} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">{maxVal.toFixed(1)}</text>
+          <text x={padL - 8} y={h - padB} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">{minVal.toFixed(1)}</text>
+          <polyline fill="none" stroke="rgba(180,188,200,0.48)" strokeWidth="1.5" strokeDasharray="4 3" points={benchPts} />
+          <polyline fill="none" stroke={stratStroke} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" points={stratPts} />
           {points.map((p, i) => {
             const cx = xOf(i);
             const cy = yOf(p.strategy_nav);
             const isHover = hoverIdx === i;
             return (
               <g key={`${p.date}-${i}`}>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={isHover ? 5 : 2.8}
-                  fill={stratStroke}
-                  opacity={isHover ? 1 : 0.78}
-                />
+                <circle cx={cx} cy={cy} r={isHover ? 5 : 2.8} fill={stratStroke} opacity={isHover ? 1 : 0.78} />
                 <rect
                   x={cx - 12}
                   y={padT}
@@ -190,14 +192,8 @@ function EquityCurveChart({
               </g>
             );
           })}
-
-          {/* X-axis start & end dates */}
-          <text x={padL} y={h - 8} textAnchor="start" fontSize="10" fill="rgba(255,255,255,0.45)">
-            {points[0].date}
-          </text>
-          <text x={w - padR} y={h - 8} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">
-            {points[points.length - 1].date}
-          </text>
+          <text x={padL} y={h - 8} textAnchor="start" fontSize="10" fill="rgba(255,255,255,0.45)">{points[0].date}</text>
+          <text x={w - padR} y={h - 8} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">{points[points.length - 1].date}</text>
         </svg>
       </div>
     </div>
@@ -221,11 +217,14 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 
 export default function QuantWorkbench() {
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get("tab") === "backtest" ? "backtest" : "radar";
+  const rawTab = searchParams.get("tab");
+  const initialTab: "radar" | "backtest" | "paper" =
+    rawTab === "backtest" ? "backtest" : rawTab === "paper" ? "paper" : "radar";
   const initialTicker = searchParams.get("ticker") || "";
 
-  const [tab, setTab] = useState<"radar" | "backtest">(initialTab);
+  const [tab, setTab] = useState<"radar" | "backtest" | "paper">(initialTab);
   const [radarDomain, setRadarDomain] = useState("all");
+  const [radarMarket, setRadarMarket] = useState("all");
   const [radarDays, setRadarDays] = useState(30);
   const [radar, setRadar] = useState<QuantRadarResponse | null>(null);
   const [radarLoading, setRadarLoading] = useState(true);
@@ -245,12 +244,26 @@ export default function QuantWorkbench() {
   const [btLoading, setBtLoading] = useState(false);
   const [btError, setBtError] = useState<string | null>(null);
 
+  const [calibration, setCalibration] = useState<QuantCalibrationProfile | null>(null);
+  const [paper, setPaper] = useState<PaperPositionsResponse | null>(null);
+  const [paperLoading, setPaperLoading] = useState(false);
+  const [paperBusy, setPaperBusy] = useState<string | null>(null);
+  const [paperMsg, setPaperMsg] = useState<string | null>(null);
+  const [paperError, setPaperError] = useState<string | null>(null);
+
+  // Quick paper order form
+  const [orderTicker, setOrderTicker] = useState("NVDA");
+  const [orderSide, setOrderSide] = useState<"long" | "short">("long");
+  const [orderNotional, setOrderNotional] = useState(10000);
+  const [orderHoldDays, setOrderHoldDays] = useState(3);
+  const [orderNotes, setOrderNotes] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
     setRadarLoading(true);
     setRadarError(null);
     v2Api
-      .quantRadar({ days: radarDays, domain: radarDomain }, controller.signal)
+      .quantRadar({ days: radarDays, domain: radarDomain, market: radarMarket }, controller.signal)
       .then(setRadar)
       .catch((err) => {
         if (!controller.signal.aborted) setRadarError(errorMessage(err));
@@ -259,7 +272,7 @@ export default function QuantWorkbench() {
         if (!controller.signal.aborted) setRadarLoading(false);
       });
     return () => controller.abort();
-  }, [radarDays, radarDomain]);
+  }, [radarDays, radarDomain, radarMarket]);
 
   const runBacktest = useCallback((params: QuantBacktestParams, signal?: AbortSignal) => {
     setBtLoading(true);
@@ -281,20 +294,105 @@ export default function QuantWorkbench() {
     return () => controller.abort();
   }, [btParams, runBacktest]);
 
+  const refreshPaperAndCalibration = useCallback((signal?: AbortSignal) => {
+    setPaperLoading(true);
+    Promise.allSettled([
+      v2Api.quantCalibration(true, signal),
+      v2Api.paperPositions("all", signal),
+    ]).then(([cRes, pRes]) => {
+      if (signal?.aborted) return;
+      if (cRes.status === "fulfilled") setCalibration(cRes.value);
+      if (pRes.status === "fulfilled") setPaper(pRes.value);
+      setPaperLoading(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refreshPaperAndCalibration(controller.signal);
+    return () => controller.abort();
+  }, [refreshPaperAndCalibration]);
+
   const handleDrillTicker = (ticker: string) => {
     setBtParams((prev) => ({ ...prev, ticker }));
     setTab("backtest");
+  };
+
+  const handleQuickPaperOpen = async (opts: {
+    ticker: string;
+    side: "long" | "short";
+    notional_usd?: number;
+    event_id?: string | null;
+    event_title?: string | null;
+    predicted_probability?: number;
+    target_hold_days?: number;
+    notes?: string;
+  }) => {
+    setPaperBusy(`open:${opts.ticker}`);
+    setPaperError(null);
+    setPaperMsg(null);
+    try {
+      const created = await v2Api.openPaperPosition({
+        ticker: opts.ticker,
+        side: opts.side,
+        notional_usd: opts.notional_usd ?? 10000,
+        event_id: opts.event_id ?? null,
+        event_title: opts.event_title ?? null,
+        predicted_probability: opts.predicted_probability ?? 65,
+        target_hold_days: opts.target_hold_days ?? 3,
+        notes: opts.notes,
+      });
+      setPaperMsg(
+        `已按真实市价 ${fmtPrice(created.entry_price, created.currency)} ${created.side === "long" ? "模拟做多" : "模拟做空"} ${created.ticker}（$${created.notional_usd.toLocaleString()}）`,
+      );
+      refreshPaperAndCalibration();
+      setTab("paper");
+    } catch (err) {
+      setPaperError(errorMessage(err));
+    } finally {
+      setPaperBusy(null);
+    }
+  };
+
+  const handleClosePosition = async (positionId: string) => {
+    setPaperBusy(`close:${positionId}`);
+    setPaperError(null);
+    setPaperMsg(null);
+    try {
+      const closed = await v2Api.closePaperPosition(positionId);
+      setPaperMsg(
+        `已按市价 ${fmtPrice(closed.exit_price, closed.currency)} 平仓 ${closed.ticker}，实现盈亏 ${fmtPct(closed.pnl_pct)}（${fmtUsdSigned(closed.pnl_usd)}）`,
+      );
+      refreshPaperAndCalibration();
+    } catch (err) {
+      setPaperError(errorMessage(err));
+    } finally {
+      setPaperBusy(null);
+    }
+  };
+
+  const handleDeletePosition = async (positionId: string) => {
+    setPaperBusy(`del:${positionId}`);
+    try {
+      await v2Api.deletePaperPosition(positionId);
+      refreshPaperAndCalibration();
+    } catch (err) {
+      setPaperError(errorMessage(err));
+    } finally {
+      setPaperBusy(null);
+    }
   };
 
   const handleExportCsv = () => {
     if (tab === "radar" && radar) {
       downloadCsv(
         `futurelens-quant-radar-${radar.days}d.csv`,
-        ["标的", "名称", "板块", "最新价", "1日涨跌%", "5日涨跌%", "净信号分", "方向", "利好事件", "承压事件", "平均把握度%"],
+        ["标的", "名称", "板块", "市场", "最新价", "1日涨跌%", "5日涨跌%", "净信号分", "方向", "利好事件", "承压事件", "平均把握度%"],
         radar.assets.map((a) => [
           a.ticker,
           a.name_zh,
           a.sector,
+          a.market || "",
           a.price,
           a.change_1d_pct,
           a.change_5d_pct,
@@ -303,6 +401,27 @@ export default function QuantWorkbench() {
           a.bullish_count,
           a.bearish_count,
           a.avg_probability,
+        ]),
+      );
+      return;
+    }
+    if (tab === "paper" && paper) {
+      downloadCsv(
+        "futurelens-paper-portfolio.csv",
+        ["开仓时间", "标的", "名称", "方向", "名义仓位USD", "开仓价", "现价/平仓价", "盈亏%", "盈亏USD", "把握度%", "状态", "关联事件"],
+        paper.items.map((p) => [
+          p.created_at,
+          p.ticker,
+          p.name_zh,
+          p.side === "long" ? "做多" : "做空",
+          p.notional_usd,
+          p.entry_price,
+          p.exit_price ?? p.current_price,
+          p.pnl_pct,
+          p.pnl_usd,
+          p.predicted_probability,
+          p.status === "open" ? "持仓中" : "已平仓",
+          p.event_title,
         ]),
       );
       return;
@@ -342,7 +461,7 @@ export default function QuantWorkbench() {
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b" style={{ borderColor: "var(--border-subtle)" }}>
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
               ⚡ 量化信号与事件回测
             </h1>
@@ -350,11 +469,11 @@ export default function QuantWorkbench() {
               className="px-2 py-0.5 rounded text-[11px] border technical"
               style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)", background: "var(--bg-surface)" }}
             >
-              无未来数据 · 真实行情校验
+              28 跨市场资产 · 概率自校准 · 模拟实盘
             </span>
           </div>
           <p className="text-[13px] max-w-2xl leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-            将 FutureLens 推演出的全球事件影响链映射至真实美股 / ETF / 大宗商品行情，自动汇总多空信号并按真实日线收盘价回测胜率与超额收益（仅作研究验证，不构成投资建议）。
+            覆盖美股芯片、中概与港 A 股、宏观债汇及大宗商品，按真实行情执行无未来数据事件回测、概率自校准与前瞻模拟持仓追踪（仅作研究验证，不构成投资建议）。
           </p>
         </div>
 
@@ -362,11 +481,11 @@ export default function QuantWorkbench() {
           <button
             type="button"
             onClick={handleExportCsv}
-            disabled={(tab === "radar" && !radar) || (tab === "backtest" && !backtest)}
+            disabled={(tab === "radar" && !radar) || (tab === "backtest" && !backtest) || (tab === "paper" && !paper)}
             className="px-3.5 py-2 rounded-xl border text-xs font-medium transition hover:border-white/25 disabled:opacity-40"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
           >
-            ↓ 导出 CSV 信号表
+            ↓ 导出 CSV 表格
           </button>
           <Link
             href="/forecasts"
@@ -381,7 +500,7 @@ export default function QuantWorkbench() {
       {/* Top Mode Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className="inline-flex p-1 rounded-xl border"
+          className="inline-flex flex-wrap p-1 rounded-xl border"
           style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
           <button
@@ -406,25 +525,47 @@ export default function QuantWorkbench() {
           >
             事件驱动策略回测 {backtest ? `(${backtest.summary.total_signals})` : ""}
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("paper")}
+            className="px-4 py-1.5 rounded-lg text-[13px] font-medium transition"
+            style={{
+              background: tab === "paper" ? "rgba(240,242,246,0.12)" : "transparent",
+              color: tab === "paper" ? "var(--text-bright)" : "var(--text-secondary)",
+            }}
+          >
+            概率自校准与模拟实盘 {paper && paper.summary.open_count > 0 ? `(${paper.summary.open_count})` : ""}
+          </button>
         </div>
 
         {tab === "radar" && (
           <div className="flex flex-wrap items-center gap-2">
-            {DOMAIN_OPTIONS.map((d) => (
+            {MARKET_OPTIONS.map((m) => (
               <button
-                key={d.key}
+                key={m.key}
                 type="button"
-                onClick={() => setRadarDomain(d.key)}
+                onClick={() => setRadarMarket(m.key)}
                 className="px-2.5 py-1 rounded-lg text-xs border transition"
                 style={{
-                  background: radarDomain === d.key ? "rgba(240,242,246,0.11)" : "transparent",
-                  borderColor: radarDomain === d.key ? "var(--border-default)" : "var(--border-subtle)",
-                  color: radarDomain === d.key ? "var(--text-bright)" : "var(--text-secondary)",
+                  background: radarMarket === m.key ? "rgba(240,242,246,0.11)" : "transparent",
+                  borderColor: radarMarket === m.key ? "var(--border-default)" : "var(--border-subtle)",
+                  color: radarMarket === m.key ? "var(--text-bright)" : "var(--text-secondary)",
                 }}
               >
-                {d.label}
+                {m.label}
               </button>
             ))}
+            <select
+              aria-label="事件领域筛选"
+              value={radarDomain}
+              onChange={(e) => setRadarDomain(e.target.value)}
+              className="px-2.5 py-1 rounded-lg border text-xs"
+              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+            >
+              {DOMAIN_OPTIONS.map((d) => (
+                <option key={d.key} value={d.key}>{d.label}</option>
+              ))}
+            </select>
             <select
               aria-label="信号统计窗口"
               value={radarDays}
@@ -439,6 +580,17 @@ export default function QuantWorkbench() {
           </div>
         )}
       </div>
+
+      {paperMsg && (
+        <div
+          className="px-4 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2"
+          style={{ background: "rgba(93,198,134,0.08)", borderColor: "rgba(93,198,134,0.3)", color: "var(--tone-pos)" }}
+        >
+          <span>✓ {paperMsg}</span>
+          <button type="button" onClick={() => setPaperMsg(null)} className="opacity-70 hover:opacity-100">✕</button>
+        </div>
+      )}
+      {paperError && <div className="error-banner">{paperError}</div>}
 
       {/* TAB 1: ASSET SIGNAL RADAR */}
       {tab === "radar" && (
@@ -487,6 +639,8 @@ export default function QuantWorkbench() {
                 const st = stanceMeta(asset.stance);
                 const barWidth = Math.min(100, Math.abs(asset.net_score));
                 const sparkUp = (asset.change_20d_pct ?? asset.change_5d_pct ?? 0) >= 0;
+                const defaultSide: "long" | "short" = asset.stance === "bearish" ? "short" : "long";
+                const topEv = asset.top_signals[0];
                 return (
                   <article
                     key={asset.ticker}
@@ -494,17 +648,13 @@ export default function QuantWorkbench() {
                     style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
                   >
                     <div className="space-y-3">
-                      {/* Asset Top Row */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-[16px] font-semibold technical" style={{ color: "var(--text-bright)" }}>
                               {asset.ticker}
                             </span>
-                            <span
-                              className="px-1.5 py-0.5 rounded text-[10px]"
-                              style={{ background: st.bg, color: st.color }}
-                            >
+                            <span className="px-1.5 py-0.5 rounded text-[10px]" style={{ background: st.bg, color: st.color }}>
                               {st.label}
                             </span>
                           </div>
@@ -515,7 +665,7 @@ export default function QuantWorkbench() {
 
                         <div className="text-right technical shrink-0">
                           <div className="text-[15px] font-semibold" style={{ color: "var(--text-bright)" }}>
-                            {asset.price != null ? `$${asset.price.toFixed(2)}` : "--"}
+                            {fmtPrice(asset.price, asset.currency)}
                           </div>
                           <div className="text-[11px] flex items-center justify-end gap-1.5">
                             <span style={{ color: pctColor(asset.change_1d_pct) }}>1日 {fmtPct(asset.change_1d_pct)}</span>
@@ -525,7 +675,6 @@ export default function QuantWorkbench() {
                         </div>
                       </div>
 
-                      {/* Conviction Meter + Sparkline */}
                       <div
                         className="rounded-xl p-2.5 border flex items-center justify-between gap-3"
                         style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
@@ -538,10 +687,7 @@ export default function QuantWorkbench() {
                             </span>
                           </div>
                           <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-                            <div
-                              className="h-full rounded-full transition-all"
-                              style={{ width: `${barWidth}%`, background: st.color }}
-                            />
+                            <div className="h-full rounded-full transition-all" style={{ width: `${barWidth}%`, background: st.color }} />
                           </div>
                           <div className="text-[10.5px] technical flex items-center gap-2" style={{ color: "var(--text-dim)" }}>
                             <span style={{ color: "var(--tone-pos)" }}>多 {asset.bullish_count}</span>
@@ -552,7 +698,6 @@ export default function QuantWorkbench() {
                         <MiniSparkline values={asset.sparkline} positive={sparkUp} />
                       </div>
 
-                      {/* Top Linked Events */}
                       {asset.top_signals.length > 0 ? (
                         <div className="space-y-1.5">
                           {asset.top_signals.slice(0, 2).map((s) => (
@@ -582,10 +727,24 @@ export default function QuantWorkbench() {
                       )}
                     </div>
 
-                    <div className="pt-2 border-t flex items-center justify-between text-[11px]" style={{ borderColor: "var(--border-subtle)" }}>
-                      <span className="technical" style={{ color: "var(--text-dim)" }}>
-                        {asset.latest_bar_date ? `日线至 ${asset.latest_bar_date}` : "行情待同步"}
-                      </span>
+                    <div className="pt-2 border-t flex items-center justify-between gap-2 text-[11px]" style={{ borderColor: "var(--border-subtle)" }}>
+                      <button
+                        type="button"
+                        disabled={paperBusy === `open:${asset.ticker}`}
+                        onClick={() =>
+                          handleQuickPaperOpen({
+                            ticker: asset.ticker,
+                            side: defaultSide,
+                            event_id: topEv?.event_id ?? null,
+                            event_title: topEv?.event_title ?? `${asset.name_zh} 信号跟踪`,
+                            predicted_probability: Math.round(asset.avg_probability ?? 65),
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg border transition hover:border-white/25 disabled:opacity-50"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)", background: "var(--bg-surface-inset)" }}
+                      >
+                        {paperBusy === `open:${asset.ticker}` ? "开仓中…" : `+ 模拟${defaultSide === "long" ? "做多" : "做空"}`}
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleDrillTicker(asset.ticker)}
@@ -601,7 +760,7 @@ export default function QuantWorkbench() {
             </div>
           ) : (
             <div className="p-8 rounded-2xl border text-center text-xs" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}>
-              暂无量化信号数据，请先在「未来走向」中推演几条全球动态。
+              当前市场筛选下暂无资产记录，切换「全部市场」即可查看完整列表。
             </div>
           )}
         </section>
@@ -610,11 +769,7 @@ export default function QuantWorkbench() {
       {/* TAB 2: ZERO-LOOK-AHEAD EVENT BACKTEST */}
       {tab === "backtest" && (
         <section className="space-y-5">
-          {/* Strategy Parameter Control Bar */}
-          <div
-            className="rounded-2xl border p-4 space-y-3"
-            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-          >
+          <div className="rounded-2xl border p-4 space-y-3" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold" style={{ color: "var(--text-bright)" }}>
                 事件驱动策略参数（严格按信号发布后首个真实交易日收盘价入场）
@@ -726,7 +881,6 @@ export default function QuantWorkbench() {
             <div className="h-64 rounded-2xl animate-pulse" style={{ background: "var(--bg-surface)" }} />
           ) : backtest ? (
             <>
-              {/* 4 KPI Summary Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="p-4 rounded-2xl border space-y-1" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
                   <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>策略累计净收益 · 超额 Alpha</div>
@@ -754,9 +908,7 @@ export default function QuantWorkbench() {
                   <div className="text-2xl font-semibold technical" style={{ color: "var(--tone-neg)" }}>
                     {fmtPct(backtest.summary.max_drawdown_pct)}
                   </div>
-                  <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                    净值峰值至谷底最大跌幅
-                  </div>
+                  <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>净值峰值至谷底最大跌幅</div>
                 </div>
 
                 <div className="p-4 rounded-2xl border space-y-1" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
@@ -770,47 +922,28 @@ export default function QuantWorkbench() {
                 </div>
               </div>
 
-              {/* Equity Curve + Calibration Buckets */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div
-                  className="lg:col-span-8 rounded-2xl border p-4"
-                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-                >
+                <div className="lg:col-span-8 rounded-2xl border p-4" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
                   <EquityCurveChart points={backtest.equity_curve} />
                 </div>
 
-                <div
-                  className="lg:col-span-4 rounded-2xl border p-4 space-y-3"
-                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-                >
+                <div className="lg:col-span-4 rounded-2xl border p-4 space-y-3" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
                   <div>
-                    <h2 className="text-[13.5px] font-semibold" style={{ color: "var(--text-bright)" }}>
-                      把握度分层校准
-                    </h2>
-                    <p className="text-[11px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-                      检验 3D 走向图中高概率分支是否真的比低概率更准
-                    </p>
+                    <h2 className="text-[13.5px] font-semibold" style={{ color: "var(--text-bright)" }}>把握度分层校准</h2>
+                    <p className="text-[11px] mt-0.5" style={{ color: "var(--text-dim)" }}>检验 3D 走向图中高概率分支是否真的比低概率更准</p>
                   </div>
                   <div className="space-y-2.5">
                     {backtest.calibration_buckets.map((b) => (
-                      <div
-                        key={b.label}
-                        className="p-3 rounded-xl border space-y-1.5"
-                        style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
-                      >
+                      <div key={b.label} className="p-3 rounded-xl border space-y-1.5" style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}>
                         <div className="flex items-center justify-between text-xs">
                           <span style={{ color: "var(--text-primary)" }}>{b.label}</span>
-                          <span className="technical text-[11px]" style={{ color: "var(--text-dim)" }}>
-                            {b.trade_count} 笔
-                          </span>
+                          <span className="technical text-[11px]" style={{ color: "var(--text-dim)" }}>{b.trade_count} 笔</span>
                         </div>
                         <div className="flex items-center justify-between text-xs technical">
                           <span style={{ color: "var(--text-secondary)" }}>
                             胜率 <strong style={{ color: "var(--text-bright)" }}>{b.win_rate_pct != null ? `${b.win_rate_pct}%` : "--"}</strong>
                           </span>
-                          <span style={{ color: pctColor(b.avg_return_pct) }}>
-                            均收益 {fmtPct(b.avg_return_pct)}
-                          </span>
+                          <span style={{ color: pctColor(b.avg_return_pct) }}>均收益 {fmtPct(b.avg_return_pct)}</span>
                         </div>
                       </div>
                     ))}
@@ -818,18 +951,12 @@ export default function QuantWorkbench() {
                 </div>
               </div>
 
-              {/* Trade Ledger Table */}
-              <div
-                className="rounded-2xl border overflow-hidden"
-                style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-              >
+              <div className="rounded-2xl border overflow-hidden" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
                 <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border-subtle)" }}>
                   <h2 className="text-[13.5px] font-semibold" style={{ color: "var(--text-bright)" }}>
                     逐笔事件交易核验账本 <span className="text-xs font-normal technical ml-1" style={{ color: "var(--text-dim)" }}>· {backtest.trades.length} 笔</span>
                   </h2>
-                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-                    点击事件标题可跳转回 3D 走向图核对依据
-                  </span>
+                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>点击事件标题可跳转回 3D 走向图核对依据</span>
                 </div>
 
                 {backtest.trades.length === 0 ? (
@@ -862,9 +989,7 @@ export default function QuantWorkbench() {
                                 : { text: "待收盘", color: "var(--text-dim)", bg: "rgba(255,255,255,0.05)" };
                           return (
                             <tr key={`${tr.event_id}-${tr.ticker}-${tr.check_id}`} className="hover:bg-white/[0.02]">
-                              <td className="py-2.5 px-3 technical whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
-                                {tr.signal_date}
-                              </td>
+                              <td className="py-2.5 px-3 technical whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>{tr.signal_date}</td>
                               <td className="py-2.5 px-3 whitespace-nowrap">
                                 <span className="font-semibold technical" style={{ color: "var(--text-bright)" }}>{tr.ticker}</span>
                                 <span className="ml-1.5 text-[11px]" style={{ color: "var(--text-dim)" }}>{tr.name_zh}</span>
@@ -895,12 +1020,7 @@ export default function QuantWorkbench() {
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 max-w-[260px] truncate">
-                                <Link
-                                  href={`/predict?eventId=${encodeURIComponent(tr.event_id)}`}
-                                  className="hover:underline"
-                                  style={{ color: "var(--text-primary)" }}
-                                  title={tr.event_title}
-                                >
+                                <Link href={`/predict?eventId=${encodeURIComponent(tr.event_id)}`} className="hover:underline" style={{ color: "var(--text-primary)" }} title={tr.event_title}>
                                   {tr.event_title}
                                 </Link>
                               </td>
@@ -914,6 +1034,346 @@ export default function QuantWorkbench() {
               </div>
             </>
           ) : null}
+        </section>
+      )}
+
+      {/* TAB 3: EMPIRICAL PROBABILITY SELF-CALIBRATION & PAPER PORTFOLIO */}
+      {tab === "paper" && (
+        <section className="space-y-6">
+          {/* Self-Calibration Engine Card */}
+          <div className="rounded-2xl border p-5 space-y-4" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-semibold" style={{ color: "var(--text-bright)" }}>
+                  ◎ 真实反馈概率自校准引擎
+                </h2>
+                <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
+                  自动汇总「3–4 天核验结果」与「真实收盘行情方向检验」，采用贝叶斯平滑收缩把 3D 走向图概率动态拉回真实命中率，避免小样本过拟合。
+                </p>
+              </div>
+              {calibration && (
+                <div
+                  className="px-3 py-1.5 rounded-xl border text-xs technical"
+                  style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
+                >
+                  当前全局校准系数：<strong>×{calibration.overall.multiplier.toFixed(2)}</strong>
+                  <span className="ml-2 text-[11px]" style={{ color: "var(--text-dim)" }}>
+                    ({calibration.sources_breakdown.total_observations} 条真实检验)
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {calibration ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>分领域概率校准</div>
+                  {calibration.by_domain.map((b) => (
+                    <div
+                      key={b.key}
+                      className="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs"
+                      style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-medium" style={{ color: "var(--text-bright)" }}>
+                          {b.label}{" "}
+                          <span className="technical text-[11px] font-normal" style={{ color: "var(--text-dim)" }}>
+                            · {b.sample_count} 样本
+                          </span>
+                        </div>
+                        <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{b.verdict_zh}</div>
+                      </div>
+                      <div className="text-right technical shrink-0">
+                        <div style={{ color: "var(--text-bright)" }}>×{b.multiplier.toFixed(2)}</div>
+                        <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                          预 {b.raw_avg_predicted_pct ?? "--"}% / 实 {b.empirical_hit_rate_pct ?? "--"}%
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>分传导层级校准</div>
+                  {calibration.by_depth.map((b) => (
+                    <div
+                      key={b.key}
+                      className="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs"
+                      style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-medium" style={{ color: "var(--text-bright)" }}>
+                          {b.label}{" "}
+                          <span className="technical text-[11px] font-normal" style={{ color: "var(--text-dim)" }}>
+                            · {b.sample_count} 样本
+                          </span>
+                        </div>
+                        <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{b.verdict_zh}</div>
+                      </div>
+                      <div className="text-right technical shrink-0">
+                        <div style={{ color: "var(--text-bright)" }}>×{b.multiplier.toFixed(2)}</div>
+                        <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                          预 {b.raw_avg_predicted_pct ?? "--"}% / 实 {b.empirical_hit_rate_pct ?? "--"}%
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="h-24 rounded-xl animate-pulse" style={{ background: "var(--bg-surface-inset)" }} />
+            )}
+          </div>
+
+          {/* Paper Portfolio Summary + Order Form */}
+          <div className="space-y-4">
+            {paper && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl border space-y-1" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>总模拟盈亏（浮盈 + 已实现）</div>
+                  <div className="text-2xl font-semibold technical" style={{ color: pctColor(paper.summary.total_pnl_usd) }}>
+                    {fmtUsdSigned(paper.summary.total_pnl_usd)}
+                  </div>
+                  <div className="text-[11px] technical" style={{ color: "var(--text-secondary)" }}>
+                    浮盈 {fmtUsdSigned(paper.summary.unrealized_pnl_usd)} · 已实现 {fmtUsdSigned(paper.summary.realized_pnl_usd)}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl border space-y-1" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>当前在途模拟仓位</div>
+                  <div className="text-2xl font-semibold technical" style={{ color: "var(--text-bright)" }}>
+                    ${paper.summary.active_notional_usd.toLocaleString()}
+                  </div>
+                  <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>实时按 Yahoo Finance 现价盯市</div>
+                </div>
+                <div className="p-4 rounded-2xl border space-y-1" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>已平仓胜率</div>
+                  <div className="text-2xl font-semibold technical" style={{ color: "var(--text-bright)" }}>
+                    {paper.summary.closed_win_rate_pct != null ? `${paper.summary.closed_win_rate_pct}%` : "--"}
+                  </div>
+                  <div className="text-[11px] technical" style={{ color: "var(--text-secondary)" }}>
+                    持仓中 {paper.summary.open_count} · 已平仓 {paper.summary.closed_count}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl border space-y-1" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>累计模拟交易笔数</div>
+                  <div className="text-2xl font-semibold technical" style={{ color: "var(--text-bright)" }}>
+                    {paper.summary.total_positions}
+                  </div>
+                  <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>本地 PostgreSQL 永久留痕</div>
+                </div>
+              </div>
+            )}
+
+            {/* Quick Open Paper Trade Bar */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleQuickPaperOpen({
+                  ticker: orderTicker,
+                  side: orderSide,
+                  notional_usd: orderNotional,
+                  target_hold_days: orderHoldDays,
+                  notes: orderNotes.trim() || undefined,
+                });
+                setOrderNotes("");
+              }}
+              className="rounded-2xl border p-4 space-y-3"
+              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              <div className="text-xs font-semibold" style={{ color: "var(--text-bright)" }}>
+                按当前真实市价新建模拟持仓（前瞻验证）
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs items-end">
+                <label className="space-y-1 sm:col-span-2 block">
+                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>标的</span>
+                  <select
+                    value={orderTicker}
+                    onChange={(e) => setOrderTicker(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+                  >
+                    {QUICK_TICKERS.map((q) => (
+                      <option key={q.ticker} value={q.ticker}>{q.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>方向</span>
+                  <select
+                    value={orderSide}
+                    onChange={(e) => setOrderSide(e.target.value as "long" | "short")}
+                    className="w-full px-2.5 py-1.5 rounded-lg border"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+                  >
+                    <option value="long">做多 ↗</option>
+                    <option value="short">做空 ↘</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>模拟仓位 (USD)</span>
+                  <input
+                    type="number"
+                    min={100}
+                    max={1000000}
+                    step={500}
+                    value={orderNotional}
+                    onChange={(e) => setOrderNotional(Math.max(100, Number(e.target.value) || 10000))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border technical"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+                  />
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>计划持有</span>
+                  <select
+                    value={orderHoldDays}
+                    onChange={(e) => setOrderHoldDays(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border technical"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+                  >
+                    <option value={1}>T+1 天</option>
+                    <option value={3}>T+3 天</option>
+                    <option value={5}>T+5 天</option>
+                    <option value={10}>T+10 天</option>
+                  </select>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={Boolean(paperBusy)}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium transition hover:opacity-90 disabled:opacity-50"
+                  style={{ background: "var(--text-bright)", color: "#111214" }}
+                >
+                  {paperBusy?.startsWith("open:") ? "撮合中…" : "按现价开仓"}
+                </button>
+              </div>
+              <input
+                type="text"
+                value={orderNotes}
+                onChange={(e) => setOrderNotes(e.target.value)}
+                placeholder="可选备注：写下开仓逻辑或触发的新闻催化，平仓时方便复盘…"
+                className="w-full px-3 py-1.5 rounded-lg border text-xs"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              />
+            </form>
+
+            {/* Paper Positions Ledger */}
+            <div className="rounded-2xl border overflow-hidden" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}>
+              <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border-subtle)" }}>
+                <h2 className="text-[13.5px] font-semibold" style={{ color: "var(--text-bright)" }}>
+                  模拟持仓与平仓流水
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => refreshPaperAndCalibration()}
+                  disabled={paperLoading}
+                  className="text-xs opacity-80 hover:opacity-100"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {paperLoading ? "刷新行情中…" : "↻ 刷新实时盈亏"}
+                </button>
+              </div>
+
+              {!paper || paper.items.length === 0 ? (
+                <div className="p-8 text-center text-xs" style={{ color: "var(--text-dim)" }}>
+                  暂无模拟持仓记录。你可以直接在上方新建，或在「全球资产信号雷达」任意卡片点击「+ 模拟做多/做空」。
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b text-[11px]" style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}>
+                        <th className="py-2.5 px-3 font-medium">标的</th>
+                        <th className="py-2.5 px-3 font-medium">方向 / 仓位</th>
+                        <th className="py-2.5 px-3 font-medium">开仓价</th>
+                        <th className="py-2.5 px-3 font-medium">现价 / 平仓价</th>
+                        <th className="py-2.5 px-3 font-medium text-right">盈亏 %</th>
+                        <th className="py-2.5 px-3 font-medium text-right">盈亏 USD</th>
+                        <th className="py-2.5 px-3 font-medium">状态</th>
+                        <th className="py-2.5 px-3 font-medium">触发依据</th>
+                        <th className="py-2.5 px-3 font-medium text-right">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                      {paper.items.map((pos) => (
+                        <tr key={pos.id} className="hover:bg-white/[0.02]">
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span className="font-semibold technical" style={{ color: "var(--text-bright)" }}>{pos.ticker}</span>
+                            <span className="ml-1.5 text-[11px]" style={{ color: "var(--text-dim)" }}>{pos.name_zh}</span>
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap technical">
+                            <span style={{ color: pos.side === "long" ? "var(--tone-pos)" : "var(--tone-neg)" }}>
+                              {pos.side === "long" ? "做多 ↗" : "做空 ↘"}
+                            </span>
+                            <span className="ml-1.5" style={{ color: "var(--text-secondary)" }}>
+                              ${pos.notional_usd.toLocaleString()}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 technical whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
+                            {fmtPrice(pos.entry_price, pos.currency)}
+                          </td>
+                          <td className="py-2.5 px-3 technical whitespace-nowrap" style={{ color: "var(--text-bright)" }}>
+                            {fmtPrice(pos.exit_price ?? pos.current_price, pos.currency)}
+                          </td>
+                          <td className="py-2.5 px-3 technical text-right font-medium whitespace-nowrap" style={{ color: pctColor(pos.pnl_pct) }}>
+                            {fmtPct(pos.pnl_pct)}
+                          </td>
+                          <td className="py-2.5 px-3 technical text-right font-medium whitespace-nowrap" style={{ color: pctColor(pos.pnl_usd) }}>
+                            {fmtUsdSigned(pos.pnl_usd)}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span
+                              className="px-2 py-0.5 rounded text-[10.5px]"
+                              style={
+                                pos.status === "open"
+                                  ? { color: "#e6b86a", background: "rgba(230,184,106,0.12)" }
+                                  : { color: "var(--text-dim)", background: "rgba(255,255,255,0.05)" }
+                              }
+                            >
+                              {pos.status === "open" ? "持仓中" : "已平仓"}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 max-w-[220px] truncate" style={{ color: "var(--text-secondary)" }}>
+                            {pos.event_id ? (
+                              <Link href={`/predict?eventId=${encodeURIComponent(pos.event_id)}`} className="hover:underline" style={{ color: "var(--text-primary)" }}>
+                                {pos.event_title || "查看关联 3D 图"}
+                              </Link>
+                            ) : (
+                              pos.notes || pos.event_title || "手动模拟建仓"
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+                            {pos.status === "open" && (
+                              <button
+                                type="button"
+                                disabled={paperBusy === `close:${pos.id}`}
+                                onClick={() => handleClosePosition(pos.id)}
+                                className="px-2.5 py-1 rounded-lg border text-[11px] transition hover:border-white/25"
+                                style={{ borderColor: "var(--border-default)", color: "var(--text-bright)", background: "var(--bg-surface-inset)" }}
+                              >
+                                {paperBusy === `close:${pos.id}` ? "平仓中…" : "按现价平仓"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={paperBusy === `del:${pos.id}`}
+                              onClick={() => handleDeletePosition(pos.id)}
+                              className="text-[11px] opacity-60 hover:opacity-100"
+                              style={{ color: "var(--tone-neg)" }}
+                            >
+                              删除
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
         </section>
       )}
     </div>

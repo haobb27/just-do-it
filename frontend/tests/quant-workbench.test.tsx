@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import QuantWorkbench from "@/components/quant-workbench";
-import { v2Api, type QuantBacktestResponse, type QuantRadarResponse } from "@/lib/v2-api";
+import { v2Api, type PaperPositionsResponse, type QuantBacktestResponse, type QuantCalibrationProfile, type QuantRadarResponse } from "@/lib/v2-api";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
@@ -125,14 +125,98 @@ const MOCK_BACKTEST: QuantBacktestResponse = {
   ],
 };
 
+const MOCK_CALIBRATION: QuantCalibrationProfile = {
+  as_of: "2026-12-09T12:00:00Z",
+  prior_weight: 12,
+  min_active_samples: 5,
+  sources_breakdown: { prediction_checks: 2, market_trades: 14, total_observations: 16 },
+  overall: {
+    key: "global",
+    label: "全局综合校准",
+    sample_count: 16,
+    raw_avg_predicted_pct: 66.0,
+    empirical_hit_rate_pct: 56.2,
+    calibration_gap_pct: -9.8,
+    multiplier: 0.915,
+    status: "active",
+    verdict_zh: "历史偏乐观（偏差 -9.8%），自动平滑下调至 ×0.92",
+  },
+  by_domain: [
+    {
+      key: "ai",
+      label: "AI 与前沿科技",
+      sample_count: 10,
+      raw_avg_predicted_pct: 67.0,
+      empirical_hit_rate_pct: 60.0,
+      calibration_gap_pct: -7.0,
+      multiplier: 0.952,
+      status: "active",
+      verdict_zh: "历史偏乐观（偏差 -7.0%），自动平滑下调至 ×0.95",
+    },
+  ],
+  by_depth: [
+    {
+      key: "L1",
+      label: "第 1 层 · 直接影响",
+      sample_count: 16,
+      raw_avg_predicted_pct: 66.0,
+      empirical_hit_rate_pct: 56.2,
+      calibration_gap_pct: -9.8,
+      multiplier: 0.915,
+      status: "active",
+      verdict_zh: "历史偏乐观（偏差 -9.8%），自动平滑下调至 ×0.92",
+    },
+  ],
+};
+
+const MOCK_PAPER: PaperPositionsResponse = {
+  as_of: "2026-12-09T12:00:00Z",
+  summary: {
+    total_positions: 1,
+    open_count: 1,
+    closed_count: 0,
+    active_notional_usd: 10000,
+    unrealized_pnl_usd: 420,
+    realized_pnl_usd: 0,
+    total_pnl_usd: 420,
+    closed_win_rate_pct: null,
+  },
+  items: [
+    {
+      id: "pos-1",
+      event_id: "ev-1",
+      event_title: "NVIDIA 加速下一代算力芯片量产",
+      ticker: "NVDA",
+      name_zh: "英伟达",
+      sector: "AI 芯片",
+      currency: "USD",
+      side: "long",
+      notional_usd: 10000,
+      predicted_probability: 74,
+      target_hold_days: 3,
+      entry_price: 140,
+      current_price: 145.88,
+      exit_price: null,
+      pnl_pct: 4.2,
+      pnl_usd: 420,
+      status: "open",
+      notes: null,
+      created_at: "2026-12-08T10:00:00Z",
+      closed_at: null,
+    },
+  ],
+};
+
 describe("QuantWorkbench", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("renders global asset signal radar and drills into ticker paper backtest", async () => {
+  it("renders global asset signal radar, drills into ticker backtest, and displays calibration + paper book", async () => {
     vi.spyOn(v2Api, "quantRadar").mockResolvedValue(MOCK_RADAR);
     const btSpy = vi.spyOn(v2Api, "quantBacktest").mockResolvedValue(MOCK_BACKTEST);
+    vi.spyOn(v2Api, "quantCalibration").mockResolvedValue(MOCK_CALIBRATION);
+    vi.spyOn(v2Api, "paperPositions").mockResolvedValue(MOCK_PAPER);
 
     render(<QuantWorkbench />);
 
@@ -149,5 +233,10 @@ describe("QuantWorkbench", () => {
       expect.objectContaining({ ticker: "NVDA", holding_days: 3 }),
       expect.any(AbortSignal),
     );
+
+    fireEvent.click(screen.getByRole("button", { name: /概率自校准与模拟实盘/ }));
+    await waitFor(() => expect(screen.getByText("◎ 真实反馈概率自校准引擎")).toBeInTheDocument());
+    expect(screen.getByText("模拟持仓与平仓流水")).toBeInTheDocument();
+    expect(screen.getAllByText("+$420.00").length).toBeGreaterThanOrEqual(2);
   });
 });
