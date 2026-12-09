@@ -17,6 +17,7 @@ from app.forecast_api import router as forecast_router
 from app.global_sources import catalog_source
 from app.models import Event, ModelCall, NewsItem, Source, utcnow
 from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
+from app.quant_api import router as quant_router
 from app.scenario_schemas import (
     ScenarioComparison,
     ScenarioCreate,
@@ -123,6 +124,7 @@ from app.world_schemas import DOMAINS, PILOT_DOMAINS, Domain
 router = APIRouter(prefix="/api/v1")
 router.include_router(forecast_router)
 router.include_router(dossier_router)
+router.include_router(quant_router)
 DB = Annotated[Session, Depends(get_db)]
 
 

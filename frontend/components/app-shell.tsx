@@ -19,6 +19,7 @@ const CHANNEL_LINKS = [
 ] as const;
 
 const TOOL_LINKS = [
+  { href: "/quant", matchPath: "/quant", label: "量化信号与回测", icon: "⚡" },
   { href: "/?tab=dossier", matchTab: "dossier", label: "多方热议大事", icon: "❖" },
   { href: "/entities", matchPath: "/entities", label: "公司与机构过往", icon: "◷" },
   { href: "/forecasts", matchPath: "/forecasts", label: "预测与验证记录", icon: "✓" },

@@ -1156,9 +1156,11 @@ export default function PredictStudio() {
                           ? "var(--tone-neg)"
                           : "var(--text-secondary)";
                     return (
-                      <div
+                      <Link
                         key={a.ticker}
-                        className="px-2.5 py-1.5 rounded-lg border text-[11px] technical flex items-center justify-between gap-1.5"
+                        href={`/quant?ticker=${encodeURIComponent(a.ticker)}&tab=backtest`}
+                        title="点击在量化工作台查看该标的历史回测"
+                        className="px-2.5 py-1.5 rounded-lg border text-[11px] technical flex items-center justify-between gap-1.5 transition hover:border-white/25"
                         style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
                       >
                         <div className="min-w-0">
@@ -1177,7 +1179,7 @@ export default function PredictStudio() {
                             {typeof chg === "number" ? (chg >= 0 ? `+${chg}%` : `${chg}%`) : "--"}
                           </div>
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>

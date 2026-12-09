@@ -596,4 +596,153 @@ export const v2Api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  quantRadar: (params: { days?: number; domain?: string } = {}, signal?: AbortSignal) => {
+    const sp = new URLSearchParams();
+    if (params.days) sp.set("days", String(params.days));
+    if (params.domain) sp.set("domain", params.domain);
+    return request<QuantRadarResponse>(`/quant/radar${sp.toString() ? `?${sp}` : ""}`, { signal });
+  },
+  quantSignals: (params: { days?: number; domain?: string; ticker?: string; limit?: number } = {}, signal?: AbortSignal) => {
+    const sp = new URLSearchParams();
+    if (params.days) sp.set("days", String(params.days));
+    if (params.domain) sp.set("domain", params.domain);
+    if (params.ticker) sp.set("ticker", params.ticker);
+    if (params.limit) sp.set("limit", String(params.limit));
+    return request<{ total: number; days: number; domain: string; items: QuantSignalItem[] }>(
+      `/quant/signals${sp.toString() ? `?${sp}` : ""}`,
+      { signal },
+    );
+  },
+  quantBacktest: (body: QuantBacktestParams, signal?: AbortSignal) =>
+    request<QuantBacktestResponse>("/quant/backtest", {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    }),
 };
+
+export interface QuantSignalItem {
+  check_id: string;
+  event_id: string;
+  event_title: string;
+  domain: string;
+  target: string;
+  prediction_text: string;
+  ticker: string;
+  name_zh: string;
+  sector: string;
+  direction: string;
+  side: "long" | "short" | "neutral";
+  depth_layer: number;
+  predicted_probability: number;
+  conviction_score: number;
+  verification_status: string;
+  signal_at: string;
+  signal_date: string;
+}
+
+export interface QuantRadarAsset {
+  ticker: string;
+  name_zh: string;
+  sector: string;
+  price: number | null;
+  currency: string;
+  change_1d_pct: number | null;
+  change_5d_pct: number | null;
+  change_20d_pct: number | null;
+  sparkline: number[];
+  latest_bar_date: string | null;
+  net_score: number;
+  stance: "bullish" | "bearish" | "contested" | "neutral";
+  signal_count: number;
+  bullish_count: number;
+  bearish_count: number;
+  neutral_count: number;
+  avg_probability: number | null;
+  top_signals: Array<{
+    event_id: string;
+    event_title: string;
+    target: string;
+    direction: string;
+    side: "long" | "short" | "neutral";
+    predicted_probability: number;
+    depth_layer: number;
+    conviction_score: number;
+    signal_date: string;
+  }>;
+}
+
+export interface QuantRadarResponse {
+  as_of: string;
+  days: number;
+  domain: string;
+  summary: {
+    tracked_assets: number;
+    active_signal_assets: number;
+    total_signals: number;
+    bullish_assets: number;
+    bearish_assets: number;
+    contested_assets: number;
+  };
+  assets: QuantRadarAsset[];
+}
+
+export interface QuantBacktestParams {
+  days: number;
+  domain: string;
+  min_probability: number;
+  max_depth: number;
+  holding_days: number;
+  allow_short: boolean;
+  fee_bps: number;
+  ticker?: string | null;
+}
+
+export interface QuantTradeRow extends QuantSignalItem {
+  status: "settled" | "open" | "pending_market";
+  entry_date: string | null;
+  entry_price: number | null;
+  exit_date: string | null;
+  exit_price: number | null;
+  holding_bars: number;
+  asset_return_pct: number | null;
+  raw_return_pct: number | null;
+  fee_pct: number;
+  net_return_pct: number | null;
+  benchmark_pct: number | null;
+  alpha_pct: number | null;
+}
+
+export interface QuantBacktestResponse {
+  as_of: string;
+  params: QuantBacktestParams;
+  summary: {
+    total_signals: number;
+    evaluated_trades: number;
+    settled_trades: number;
+    open_trades: number;
+    pending_trades: number;
+    win_rate_pct: number | null;
+    cumulative_return_pct: number | null;
+    benchmark_return_pct: number | null;
+    alpha_pct: number | null;
+    max_drawdown_pct: number | null;
+    avg_trade_return_pct: number | null;
+    profit_factor: number | null;
+  };
+  calibration_buckets: Array<{
+    label: string;
+    min_prob: number;
+    max_prob: number;
+    trade_count: number;
+    win_rate_pct: number | null;
+    avg_return_pct: number | null;
+  }>;
+  equity_curve: Array<{
+    date: string;
+    strategy_nav: number;
+    benchmark_nav: number;
+    trade_count: number;
+  }>;
+  trades: QuantTradeRow[];
+}
