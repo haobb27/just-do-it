@@ -47,7 +47,7 @@ from app.services.auto_pipeline import (
     run_auto_pipeline_once,
     set_auto_pipeline_enabled,
 )
-from app.services.curated_feed import get_curated_feed
+from app.services.curated_feed import get_curated_feed, resolve_channel_domains
 from app.services.dossiers import article_view
 from app.services.entity_timeline import get_entity_timeline, list_entities
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
@@ -251,8 +251,10 @@ def news_list(
     order: Literal["recent", "published"] = "recent",
 ):
     conditions = [NewsItem.domain == "ai"] if scope == "ai" else []
-    if domain:
-        conditions.append(NewsItem.domain == domain)
+    if domain and domain != "all":
+        resolved = resolve_channel_domains(domain)
+        if resolved:
+            conditions.append(NewsItem.domain.in_(resolved))
     if exclude_aggregators:
         conditions.append(~NewsItem.source.has(Source.source_kind == "aggregator"))
     if q and q.strip():
@@ -542,7 +544,7 @@ def _crisp_headline(raw_title: str, news_title_zh: str | None, dossier_title: st
 @router.get("/feed/curated")
 def feed_curated(
     db: DB,
-    domain: str | None = "ai",
+    domain: str | None = "all",
     exclude_aggregators: bool = True,
     q: str | None = None,
     date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
@@ -574,6 +576,7 @@ def feed_curated(
         "selected_date": data["selected_date"],
         "is_today": data["is_today"],
         "available_dates": data["available_dates"],
+        "channel_counts": data["channel_counts"],
         "total_scanned": data["total_scanned"],
         "total_selected": len(items),
         "items": items,

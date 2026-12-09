@@ -110,12 +110,7 @@ def translate_news_batch(
     exclude_aggregators: bool = True,
     client: httpx.Client | None = None,
 ) -> dict:
-    """Batch-translate pending English direct/official news items into permanent TranslationCache."""
-    domain_priority = case(
-        (NewsItem.domain == "ai", 0),
-        (NewsItem.domain == "macroeconomics", 1),
-        else_=2,
-    )
+    """Batch-translate pending English direct/official news items across all global domains into permanent TranslationCache."""
     priority = case(
         (Source.source_kind == "official", 0),
         (Source.source_kind == "research", 1),
@@ -131,8 +126,8 @@ def translate_news_batch(
             ~Source.adapter_type.in_(("github_releases", "gdelt_doc")),
             ~Source.name.like("Eurostat%"),
         )
-        .order_by(domain_priority.asc(), func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(), priority.asc(), NewsItem.id)
-        .limit(max(limit * 10, 240))
+        .order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(), priority.asc(), NewsItem.id)
+        .limit(max(limit * 12, 280))
     )
     if exclude_aggregators:
         query = query.where(Source.source_kind != "aggregator")

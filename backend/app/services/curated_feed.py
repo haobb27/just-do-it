@@ -16,6 +16,35 @@ from app.services.translations import news_translations
 
 BEIJING_TZ = timezone(timedelta(hours=8))
 
+CHANNEL_DOMAINS: dict[str, tuple[str, ...]] = {
+    "ai": ("ai", "technology_policy"),
+    "macro": ("macroeconomics", "finance"),
+    "macroeconomics": ("macroeconomics", "finance"),
+    "finance": ("finance", "macroeconomics"),
+    "geopolitics": ("geopolitics", "international_politics", "policy_regulation"),
+    "international_politics": ("geopolitics", "international_politics", "policy_regulation"),
+    "policy_regulation": ("geopolitics", "international_politics", "policy_regulation"),
+    "energy_climate": ("energy_climate",),
+}
+
+DOMAIN_TO_CHANNEL: dict[str, str] = {
+    "ai": "ai",
+    "technology_policy": "ai",
+    "macroeconomics": "macro",
+    "finance": "macro",
+    "geopolitics": "geopolitics",
+    "international_politics": "geopolitics",
+    "policy_regulation": "geopolitics",
+    "energy_climate": "energy_climate",
+}
+
+
+def resolve_channel_domains(domain: str | None) -> tuple[str, ...] | None:
+    if not domain or domain == "all":
+        return None
+    return CHANNEL_DOMAINS.get(domain, (domain,))
+
+
 TIER1_OFFICIAL_SOURCES = {
     "OpenAI News",
     "Google AI Blog",
@@ -24,6 +53,10 @@ TIER1_OFFICIAL_SOURCES = {
     "GOV.UK AI / DSIT",
     "美国联邦储备委员会 · 新闻稿",
     "欧洲中央银行 · 新闻公告",
+    "BIS 国际清算银行",
+    "UN News 联合国新闻",
+    "Financial Times",
+    "BBC World News",
 }
 
 FLUFF_RE = re.compile(
@@ -39,21 +72,28 @@ FLUFF_RE = re.compile(
 POLICY_SAFETY_RE = re.compile(
     r"(?i)\b(?:law|legislat\w*|regulat\w*|policy|ban\w*|block\w*|export|tariff|"
     r"sanction\w*|indict\w*|charged|smuggl\w*|cryptograph\w*|post-quantum|pqc|"
-    r"antitrust|copyright|cybersecurity|safety|alignment|govern\w*)\b|"
-    r"(?:禁令|禁止|立法|法律|监管|管制|出口|关税|指控|转运|安全|密码|后量子|对齐|治理|白皮书|合规)"
+    r"antitrust|copyright|cybersecurity|safety|alignment|govern\w*|"
+    r"fed\b|federal reserve|ecb\b|central bank|interest rate|rate cut|inflation|basel|"
+    r"treaty|diplomat\w*|border|hormuz|ceasefire|strike|nato|un\b|white house|congress)\b|"
+    r"(?:禁令|禁止|立法|法律|监管|管制|出口|关税|指控|转运|安全|密码|后量子|对齐|治理|白皮书|合规|"
+    r"美联储|央行|利率|降息|通胀|制裁|外交|霍尔木兹|停火|袭击|白宫|国会|巴塞尔)"
 )
 
 LAUNCH_TECH_RE = re.compile(
     r"(?i)\b(?:release\w*|launch\w*|unveil\w*|introduc\w*|announc\w*|breakthrough|"
     r"open[- ]source|open[- ]weight|benchmark|gpt-\d|claude|gemini|deepseek|llama|"
-    r"nano banana|chronos|minimax|quantum|world model|agentic|reasoning|embedding)\b|"
-    r"(?:发布|推出|开源|突破|基准|评测|新模型|智能体|量子|世界模型|芯片|架构|嵌入模型)"
+    r"nano banana|chronos|minimax|quantum|world model|agentic|reasoning|embedding|"
+    r"chiplet|semiconductor|ev[- ]charg|solar|nuclear|battery|fusion|robotaxi)\b|"
+    r"(?:发布|推出|开源|突破|基准|评测|新模型|智能体|量子|世界模型|芯片|架构|嵌入模型|"
+    r"半导体|电网|核电|新能源|储能|自动驾驶|化石燃料)"
 )
 
 CAPITAL_INFRA_RE = re.compile(
     r"(?i)\b(?:billion|million|funding|raise\w*|acquir\w*|merger|partnership|"
-    r"expand\w*|data ?center|grid|gpu|compute|infrastructure|ipo|layoff\w*|nvidia|aws|bedrock)\b|"
-    r"(?:融资|收购|合并|合作|数据中心|电网|算力|基础设施|裁员|上市|英伟达|芯片|集群)"
+    r"expand\w*|data ?center|grid|gpu|compute|infrastructure|ipo|layoff\w*|nvidia|aws|bedrock|"
+    r"oil|gas|energy|market|stock|bitcoin|crypto|bank|recession|gdp|trade|deficit|bond)\b|"
+    r"(?:融资|收购|合并|合作|数据中心|电网|算力|基础设施|裁员|上市|英伟达|芯片|集群|"
+    r"石油|天然气|能源|股市|比特币|银行|衰退|贸易|债市|经济)"
 )
 
 
@@ -150,13 +190,13 @@ def score_news_item(
 def get_curated_feed(
     db: Session,
     *,
-    domain: str | None = "ai",
+    domain: str | None = "all",
     exclude_aggregators: bool = True,
     q: str | None = None,
     target_date: str | None = None,
     limit: int = 14,
-    min_score: int = 52,
-    max_per_source: int = 4,
+    min_score: int = 50,
+    max_per_source: int = 3,
 ) -> dict:
     """Select the highest-value, source-diverse curated news items strictly for one Beijing calendar day."""
     from sqlalchemy import or_
@@ -186,10 +226,24 @@ def get_curated_feed(
         ~NewsItem.source.has(Source.name.like("Eurostat%")),
         or_(NewsItem.event.has(), func.length(NewsItem.summary) >= 25),
     ]
-    if domain and domain != "all":
-        base_conditions.append(NewsItem.domain == domain)
     if exclude_aggregators:
         base_conditions.append(~NewsItem.source.has(Source.source_kind == "aggregator"))
+
+    # Compute live today's counts per global channel for the left navigation rail
+    ts_col = func.coalesce(NewsItem.published_at, NewsItem.fetched_at)
+    channel_counts: dict[str, int] = {"all": 0, "ai": 0, "macro": 0, "geopolitics": 0, "energy_climate": 0}
+    day_domains = db.scalars(
+        select(NewsItem.domain).where(*base_conditions, ts_col >= day_start_utc, ts_col < day_end_utc)
+    ).all()
+    for dom in day_domains:
+        channel_counts["all"] += 1
+        ch = DOMAIN_TO_CHANNEL.get(dom)
+        if ch:
+            channel_counts[ch] = channel_counts.get(ch, 0) + 1
+
+    resolved_domains = resolve_channel_domains(domain)
+    if resolved_domains:
+        base_conditions.append(NewsItem.domain.in_(resolved_domains))
 
     # Collect recent available Beijing dates (up to 10 days) so users can browse previous daily digests
     recent_ts = db.scalars(
@@ -211,7 +265,6 @@ def get_curated_feed(
             break
     available_dates = sorted(set(available_set), reverse=True)[:10]
 
-    ts_col = func.coalesce(NewsItem.published_at, NewsItem.fetched_at)
     conditions = [
         *base_conditions,
         ts_col >= day_start_utc,
@@ -247,6 +300,7 @@ def get_curated_feed(
             "selected_date": selected_date_str,
             "is_today": is_today,
             "available_dates": available_dates,
+            "channel_counts": channel_counts,
             "total_scanned": 0,
             "total_selected": 0,
             "rows": [],
@@ -345,6 +399,7 @@ def get_curated_feed(
         "selected_date": selected_date_str,
         "is_today": is_today,
         "available_dates": available_dates,
+        "channel_counts": channel_counts,
         "total_scanned": len(reps),
         "total_selected": len(selected),
         "rows": selected,

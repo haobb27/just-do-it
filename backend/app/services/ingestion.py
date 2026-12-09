@@ -19,6 +19,7 @@ from app.global_sources import ARXIV_AI, BY_NAME, catalog_source
 from app.models import NewsItem, Source, utcnow
 from app.provenance_models import SourceFetchAttempt
 from app.schemas import IngestionResult, SourceOut
+from app.seed import SOURCE_DOMAIN_MAP
 from app.services.provenance import material_from_item, observe_material, record_source_identity
 
 CACHE_INTERVALS = {"gdelt_doc": timedelta(minutes=10), "github_releases": timedelta(minutes=5), "aihot": timedelta(minutes=5)}
@@ -143,7 +144,7 @@ def ingest_source(db: Session, source: Source, settings: Settings) -> IngestionR
                 official_url=article.official_url if source.source_kind == "official" else None,
                 source_updated_at=article.source_updated_at,
                 source_category=article.source_category,
-                domain=policy.domain if policy else "ai",
+                domain=policy.domain if policy else SOURCE_DOMAIN_MAP.get(source.name, "ai"),
                 is_demo=False,
             )
             .on_conflict_do_nothing(constraint="uq_news_source_external")

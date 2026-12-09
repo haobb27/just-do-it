@@ -5,15 +5,24 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EMPTY_BYOK, loadByokConfig, subscribeByokChange, type ByokConfig } from "@/lib/byok";
 import { clearTeamKey, loadTeamKey, subscribeTeamAuth } from "@/lib/team-auth";
-import { v2Api } from "@/lib/v2-api";
+import { v2Api, type FeedHighlightItem } from "@/lib/v2-api";
+import { DEFAULT_WATCHLIST, loadWatchlist, subscribeWatchlist } from "@/lib/watchlist";
 import ByokModal from "./byok-modal";
 
-// Clean public navigation: ZERO internal review queue exposed to visitors!
-const NAV_LINKS = [
-  { href: "/", label: "精选与动态", icon: "✦" },
-  { href: "/entities", label: "公司过往动态", icon: "◷" },
-  { href: "/forecasts", label: "预测记录", icon: "✓" },
-];
+const CHANNEL_LINKS = [
+  { key: "global", href: "/", label: "今日全球精选", icon: "✦", countKey: "all" },
+  { key: "ai", href: "/?channel=ai", label: "AI 与前沿科技", icon: "◈", countKey: "ai" },
+  { key: "macro", href: "/?channel=macro", label: "宏观与金融", icon: "▤", countKey: "macro" },
+  { key: "geopolitics", href: "/?channel=geopolitics", label: "国际与政策", icon: "◎", countKey: "geopolitics" },
+  { key: "energy_climate", href: "/?channel=energy_climate", label: "能源与气候", icon: "⚡", countKey: "energy_climate" },
+  { key: "all", href: "/?tab=all", label: "全部动态流", icon: "≡", countKey: null },
+] as const;
+
+const TOOL_LINKS = [
+  { href: "/?tab=dossier", matchTab: "dossier", label: "多方热议大事", icon: "❖" },
+  { href: "/entities", matchPath: "/entities", label: "公司与机构过往", icon: "◷" },
+  { href: "/forecasts", matchPath: "/forecasts", label: "预测与验证记录", icon: "✓" },
+] as const;
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -22,6 +31,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [byokOpen, setByokOpen] = useState(false);
   const [byok, setByok] = useState<ByokConfig>(EMPTY_BYOK);
   const [teamUnlocked, setTeamUnlocked] = useState(false);
+  const [watchlist, setWatchlist] = useState<string[]>(DEFAULT_WATCHLIST);
+  const [activeKey, setActiveKey] = useState<string>("global");
+  const [syncing, setSyncing] = useState(false);
+  const [autoEnabled, setAutoEnabled] = useState(true);
+  const [recentGraphs, setRecentGraphs] = useState<FeedHighlightItem[]>([]);
+  const [channelCounts, setChannelCounts] = useState<Record<string, number>>({});
   const [stats, setStats] = useState<{ dossiers: number; forecasts: number; awaiting: number }>({
     dossiers: 0,
     forecasts: 0,
@@ -37,6 +52,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setTeamUnlocked(Boolean(loadTeamKey()));
     return subscribeTeamAuth(setTeamUnlocked);
   }, []);
+
+  useEffect(() => {
+    setWatchlist(loadWatchlist());
+    return subscribeWatchlist(setWatchlist);
+  }, []);
+
+  // Track active query-based channel/tab highlight on `/` without needing useSearchParams in root layout
+  useEffect(() => {
+    const syncActive = () => {
+      if (pathname !== "/") {
+        setActiveKey("");
+        return;
+      }
+      const sp = new URLSearchParams(window.location.search);
+      const tab = sp.get("tab");
+      const ch = sp.get("channel");
+      if (tab === "dossier") setActiveKey("dossier");
+      else if (tab === "all") setActiveKey("all");
+      else if (ch) setActiveKey(ch);
+      else setActiveKey("global");
+    };
+    syncActive();
+    window.addEventListener("popstate", syncActive);
+    return () => window.removeEventListener("popstate", syncActive);
+  }, [pathname]);
 
   // Hidden team shortcut: Alt + Shift + R jumps to /reviews
   useEffect(() => {
@@ -55,15 +95,37 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     Promise.allSettled([
       v2Api.dossiers({ min_sources: 2, limit: 1 }, controller.signal),
       v2Api.forecastsOverview({}, controller.signal),
-    ]).then(([dRes, fRes]) => {
+      v2Api.feedHighlights(3, controller.signal),
+      v2Api.feedCurated({ domain: "all", limit: 4 }, controller.signal),
+      v2Api.autoPipelineStatus(controller.signal),
+    ]).then(([dRes, fRes, hRes, cRes, aRes]) => {
       setStats({
         dossiers: dRes.status === "fulfilled" ? dRes.value.total : 0,
         forecasts: fRes.status === "fulfilled" ? fRes.value.summary.total : 0,
         awaiting: fRes.status === "fulfilled" ? fRes.value.summary.awaiting_review : 0,
       });
+      if (hRes.status === "fulfilled") setRecentGraphs(hRes.value.items.slice(0, 3));
+      if (cRes.status === "fulfilled" && cRes.value.channel_counts) {
+        setChannelCounts(cRes.value.channel_counts);
+      }
+      if (aRes.status === "fulfilled") setAutoEnabled(aRes.value.enabled);
     });
     return () => controller.abort();
   }, [pathname]);
+
+  const handleQuickSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      await v2Api.runAutoPipelineNow();
+      const cRes = await v2Api.feedCurated({ domain: "all", limit: 4 });
+      if (cRes.channel_counts) setChannelCounts(cRes.channel_counts);
+    } catch {
+      // Non-blocking quick sync
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const isPredictActive = pathname.startsWith("/predict") || pathname.startsWith("/events/");
 
@@ -102,11 +164,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      {/* Left Sidebar */}
+      {/* Left Sidebar: Global Intelligence Command Rail */}
       <aside className={`fl-sidebar ${mobileOpen ? "is-open" : ""}`} aria-label="侧边导航">
         {/* Brand */}
-        <div className="flex items-center justify-between px-2 pb-4">
-          <Link href="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between px-2 pb-3.5 shrink-0">
+          <Link
+            href="/"
+            onClick={() => {
+              setActiveKey("global");
+              setMobileOpen(false);
+            }}
+            className="flex items-center gap-2.5"
+          >
             <span
               className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-semibold border"
               style={{
@@ -121,8 +190,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <div className="text-[15px] font-semibold tracking-tight leading-none" style={{ color: "var(--text-bright)" }}>
                 FutureLens
               </div>
-              <div className="text-[11.5px] mt-1 leading-none" style={{ color: "var(--text-dim)" }}>
-                未来透镜 · 顺着消息看走向
+              <div className="text-[11px] mt-1 leading-none" style={{ color: "var(--text-dim)" }}>
+                全球动态 · 顺着消息看走向
               </div>
             </div>
           </Link>
@@ -136,77 +205,183 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        {/* Prominent Prediction Hero Card */}
+        {/* Prominent 3D Future Direction Hero Card */}
         <Link
           href="/predict"
           onClick={() => setMobileOpen(false)}
-          className={`fl-predict-hero mb-4 ${isPredictActive ? "is-active" : ""}`}
+          className={`fl-predict-hero mb-4 shrink-0 ${isPredictActive ? "is-active" : ""}`}
         >
-          <svg viewBox="0 0 210 56" className="w-full h-12 mb-2.5 opacity-85" aria-hidden="true">
+          <svg viewBox="0 0 210 48" className="w-full h-10 mb-2 opacity-85" aria-hidden="true">
             <g stroke="rgba(220,224,232,0.28)" strokeWidth="1" fill="none">
-              <path d="M 18 12 C 52 12, 68 28, 102 28" />
-              <path d="M 14 28 C 52 28, 68 28, 102 28" />
-              <path d="M 22 44 C 54 44, 68 28, 102 28" />
-              <path d="M 102 28 C 136 28, 152 12, 190 10" stroke="rgba(155,191,179,0.52)" />
-              <path d="M 102 28 C 138 28, 156 28, 194 28" stroke="rgba(240,242,246,0.45)" />
-              <path d="M 102 28 C 136 28, 152 44, 188 46" stroke="rgba(201,155,142,0.48)" />
+              <path d="M 18 10 C 52 10, 68 24, 102 24" />
+              <path d="M 14 24 C 52 24, 68 24, 102 24" />
+              <path d="M 22 38 C 54 38, 68 24, 102 24" />
+              <path d="M 102 24 C 136 24, 152 10, 190 9" stroke="rgba(155,191,179,0.52)" />
+              <path d="M 102 24 C 138 24, 156 24, 194 24" stroke="rgba(240,242,246,0.45)" />
+              <path d="M 102 24 C 136 24, 152 38, 188 40" stroke="rgba(201,155,142,0.48)" />
             </g>
-            <circle cx="18" cy="12" r="3" fill="#9ea4b0" />
-            <circle cx="14" cy="28" r="3.5" fill="#c4c8d0" />
-            <circle cx="22" cy="44" r="2.8" fill="#7d828d" />
-            <circle cx="102" cy="28" r="6.5" fill="#f0f2f6" />
-            <circle cx="102" cy="28" r="10" fill="none" stroke="rgba(240,242,246,0.25)" />
-            <circle cx="190" cy="10" r="3.5" fill="#9bbfb3" />
-            <circle cx="194" cy="28" r="3.2" fill="#d9c79e" />
-            <circle cx="188" cy="46" r="3.2" fill="#c99b8e" />
+            <circle cx="18" cy="10" r="2.8" fill="#9ea4b0" />
+            <circle cx="14" cy="24" r="3.2" fill="#c4c8d0" />
+            <circle cx="22" cy="38" r="2.6" fill="#7d828d" />
+            <circle cx="102" cy="24" r="6" fill="#f0f2f6" />
+            <circle cx="102" cy="24" r="9.5" fill="none" stroke="rgba(240,242,246,0.25)" />
+            <circle cx="190" cy="9" r="3.2" fill="#9bbfb3" />
+            <circle cx="194" cy="24" r="3" fill="#d9c79e" />
+            <circle cx="188" cy="40" r="3" fill="#c99b8e" />
           </svg>
 
           <div className="flex items-center justify-between">
-            <span className="text-[14px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
+            <span className="text-[13.5px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
               未来走向图
             </span>
-            <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-primary)" }}>
+            <span className="text-[10.5px] px-2 py-0.5 rounded" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-primary)" }}>
               进入画板 →
             </span>
           </div>
-          <p className="text-[12px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-            把多方消息串在一起，直观看到接下来可能发生的变化。
+          <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            跨领域串联多方动态，直观展开后续变化。
           </p>
-          <div className="flex items-center gap-3 mt-2.5 pt-2 border-t text-[11px] technical" style={{ borderColor: "rgba(255,255,255,0.07)", color: "var(--text-dim)" }}>
-            <span>热议事件 {stats.dossiers}</span>
-            <span>·</span>
-            <span>预测记录 {stats.forecasts}</span>
-            {stats.awaiting > 0 && (
-              <>
-                <span>·</span>
-                <span style={{ color: "var(--tone-beacon)" }}>到期 {stats.awaiting}</span>
-              </>
-            )}
-          </div>
         </Link>
 
-        {/* Public Navigation */}
-        <nav className="space-y-1 flex-1" aria-label="主导航">
-          {NAV_LINKS.map((item) => {
-            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`fl-nav-item ${active ? "is-active" : ""}`}
-              >
-                <span className="w-4 text-center text-sm opacity-80" aria-hidden="true">{item.icon}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="leading-tight truncate">{item.label}</div>
-                </div>
-              </Link>
-            );
-          })}
+        {/* Scrollable Middle Functional Navigation Area */}
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-0.5">
+          {/* Section 1: Global Multi-Domain Channels */}
+          <nav className="space-y-0.5" aria-label="全球频道">
+            <div className="px-2.5 pb-1 text-[10.5px] font-medium tracking-wider uppercase" style={{ color: "var(--text-dim)" }}>
+              全球频道
+            </div>
+            {CHANNEL_LINKS.map((item) => {
+              const active = pathname === "/" && activeKey === item.key;
+              const cnt = item.countKey ? channelCounts[item.countKey] : undefined;
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  onClick={() => {
+                    setActiveKey(item.key);
+                    setMobileOpen(false);
+                  }}
+                  className={`fl-nav-item ${active ? "is-active" : ""}`}
+                >
+                  <span className="w-4 text-center text-xs opacity-80" aria-hidden="true">{item.icon}</span>
+                  <span className="flex-1 truncate leading-tight">{item.label}</span>
+                  {typeof cnt === "number" && cnt > 0 && (
+                    <span
+                      className="text-[10.5px] px-1.5 py-0.5 rounded technical"
+                      style={{
+                        background: active ? "rgba(240,242,246,0.12)" : "rgba(255,255,255,0.04)",
+                        color: active ? "var(--text-bright)" : "var(--text-dim)",
+                      }}
+                    >
+                      {cnt}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Section 2: Analysis & Tracking Tools */}
+          <nav className="space-y-0.5" aria-label="分析工具">
+            <div className="px-2.5 pb-1 text-[10.5px] font-medium tracking-wider uppercase" style={{ color: "var(--text-dim)" }}>
+              追踪与档案
+            </div>
+            {TOOL_LINKS.map((item) => {
+              const active =
+                "matchPath" in item
+                  ? pathname.startsWith(item.matchPath)
+                  : pathname === "/" && activeKey === item.matchTab;
+              const badge =
+                "matchTab" in item && item.matchTab === "dossier"
+                  ? stats.dossiers
+                  : "matchPath" in item && item.matchPath === "/forecasts"
+                    ? stats.forecasts
+                    : 0;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => {
+                    if ("matchTab" in item) setActiveKey(item.matchTab);
+                    setMobileOpen(false);
+                  }}
+                  className={`fl-nav-item ${active ? "is-active" : ""}`}
+                >
+                  <span className="w-4 text-center text-xs opacity-80" aria-hidden="true">{item.icon}</span>
+                  <span className="flex-1 truncate leading-tight">{item.label}</span>
+                  {badge > 0 && (
+                    <span
+                      className="text-[10.5px] px-1.5 py-0.5 rounded technical"
+                      style={{ background: "rgba(255,255,255,0.04)", color: "var(--text-dim)" }}
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Section 3: Recent Analyzed 3D Graphs (Quick Jump from Any Page) */}
+          {recentGraphs.length > 0 && (
+            <div className="space-y-1.5 px-1">
+              <div className="px-1.5 text-[10.5px] font-medium tracking-wider uppercase" style={{ color: "var(--text-dim)" }}>
+                最近推演的走向
+              </div>
+              <div className="space-y-1">
+                {recentGraphs.map((g) => (
+                  <Link
+                    key={g.event_id}
+                    href={`/predict?eventId=${encodeURIComponent(g.event_id)}`}
+                    onClick={() => setMobileOpen(false)}
+                    className="block px-2.5 py-2 rounded-lg border transition hover:border-white/20"
+                    style={{ background: "rgba(255,255,255,0.02)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="text-[12px] leading-snug line-clamp-1" style={{ color: "var(--text-primary)" }}>
+                      {g.title}
+                    </div>
+                    <div className="flex items-center justify-between mt-1 text-[10.5px] technical" style={{ color: "var(--text-dim)" }}>
+                      <span className="truncate max-w-[130px]">{g.source_name}</span>
+                      <span style={{ color: "var(--tone-pos)" }}>{g.impacts_preview.length} 条支线 →</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Section 4: Watchlist Quick Shortcuts */}
+          {watchlist.length > 0 && (
+            <div className="space-y-1.5 px-2">
+              <div className="text-[10.5px] font-medium tracking-wider uppercase" style={{ color: "var(--text-dim)" }}>
+                ★ 关注雷达快捷入口
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {watchlist.slice(0, 6).map((term) => (
+                  <Link
+                    key={term}
+                    href={`/?tab=all&q=${encodeURIComponent(term)}`}
+                    onClick={() => {
+                      setActiveKey("all");
+                      setMobileOpen(false);
+                    }}
+                    className="px-2 py-0.5 rounded-md border text-[11px] transition hover:border-white/25"
+                    style={{
+                      background: "var(--bg-surface)",
+                      borderColor: "var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    {term}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Only visible to unlocked team members in current session */}
           {teamUnlocked && (
-            <div className="pt-2">
+            <div className="px-1">
               <div
                 className="flex items-center justify-between px-3 py-2 rounded-lg text-xs border"
                 style={{ borderColor: "var(--border-default)", background: "rgba(255,255,255,0.04)" }}
@@ -225,14 +400,37 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           )}
-        </nav>
+        </div>
 
-        {/* Bottom AI Model Switcher + Compact Team Admin Toggle Plugin */}
-        <div className="pt-3 mt-3 border-t space-y-2" style={{ borderColor: "var(--border-subtle)" }}>
+        {/* Bottom Live Status + AI Model Switcher + Team Admin Gate */}
+        <div className="pt-3 mt-3 border-t space-y-2 shrink-0" style={{ borderColor: "var(--border-subtle)" }}>
+          <div
+            className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px]"
+            style={{ background: "rgba(255,255,255,0.025)", color: "var(--text-dim)" }}
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ background: autoEnabled ? "var(--tone-pos)" : "#6e7482" }}
+              />
+              {syncing ? "正在拉取全球新动态…" : autoEnabled ? "全球一手源 · 自动更新中" : "自动更新已暂停"}
+            </span>
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleQuickSync}
+              className="px-1.5 py-0.5 rounded hover:bg-white/10 transition shrink-0"
+              style={{ color: "var(--text-secondary)" }}
+              title="立即抓取一轮全球最新一手源并自动翻译"
+            >
+              ↻
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setByokOpen(true)}
-            className="w-full text-left px-3 py-2.5 rounded-xl border transition hover:border-white/20"
+            className="w-full text-left px-3 py-2 rounded-xl border transition hover:border-white/20"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
             <div className="flex items-center justify-between text-xs">
@@ -243,7 +441,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 title={byok.enabled ? "当前使用你自己填入的模型" : "当前使用系统默认模型"}
               />
             </div>
-            <div className="text-[11.5px] mt-1 truncate technical" style={{ color: "var(--text-secondary)" }}>
+            <div className="text-[11px] mt-0.5 truncate technical" style={{ color: "var(--text-secondary)" }}>
               {byok.enabled ? `我的模型 · ${byok.model}` : "默认模型 · 点击填入自己的 Key"}
             </div>
           </button>
@@ -252,7 +450,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               href="/reviews"
               onClick={() => setMobileOpen(false)}
-              className="flex-1 flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition hover:border-white/20"
+              className="flex-1 flex items-center justify-between px-3 py-1.5 rounded-xl border text-xs transition hover:border-white/20"
               style={{
                 background: pathname.startsWith("/reviews") ? "rgba(240,242,246,0.08)" : "transparent",
                 borderColor: "var(--border-subtle)",
@@ -267,7 +465,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => clearTeamKey()}
-                className="px-2.5 py-2 rounded-xl border text-[11px] hover:border-white/25"
+                className="px-2.5 py-1.5 rounded-xl border text-[11px] hover:border-white/25"
                 style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}
                 title="退出并锁定团队后台"
               >

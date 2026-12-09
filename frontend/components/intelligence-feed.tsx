@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import { safeUrl } from "@/lib/format";
@@ -23,7 +23,34 @@ import {
 } from "@/lib/watchlist";
 
 type FeedTab = "curated" | "all" | "official" | "dossier" | "analyzed" | "pending";
-type DomainScope = "ai" | "all" | "macroeconomics";
+type DomainScope = "all" | "ai" | "macro" | "geopolitics" | "energy_climate";
+
+const DOMAIN_PILLS: Array<[DomainScope, string]> = [
+  ["all", "🌍 全球综合"],
+  ["ai", "AI 科技"],
+  ["macro", "宏观金融"],
+  ["geopolitics", "国际政策"],
+  ["energy_climate", "能源气候"],
+];
+
+function domainTagLabel(domain: string | undefined): string {
+  switch (domain) {
+    case "ai":
+    case "technology_policy":
+      return "AI 科技";
+    case "macroeconomics":
+    case "finance":
+      return "宏观金融";
+    case "geopolitics":
+    case "international_politics":
+    case "policy_regulation":
+      return "国际政策";
+    case "energy_climate":
+      return "能源气候";
+    default:
+      return "全球动态";
+  }
+}
 
 const FEED_TABS: Array<{ id: FeedTab; label: string }> = [
   { id: "curated", label: "✦ 今日精选" },
@@ -78,16 +105,48 @@ function sourceBadgeText(item: NewsOut): string {
 
 export default function IntelligenceFeed() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<FeedTab>("curated");
-  const [domainScope, setDomainScope] = useState<DomainScope>("ai");
+  const paramChannel = searchParams.get("channel") as DomainScope | null;
+  const paramTab = searchParams.get("tab") as FeedTab | null;
+  const paramQ = searchParams.get("q");
+
+  const [tab, setTab] = useState<FeedTab>(paramTab || "curated");
+  const [domainScope, setDomainScope] = useState<DomainScope>(paramChannel || "all");
   const [directOnly, setDirectOnly] = useState(true);
   const [highSignalOnly, setHighSignalOnly] = useState(true);
-  const [searchInput, setSearchInput] = useState("");
-  const [queryText, setQueryText] = useState("");
+  const [searchInput, setSearchInput] = useState(paramQ || "");
+  const [queryText, setQueryText] = useState(paramQ || "");
   const [offset, setOffset] = useState(0);
   const limit = 24;
+
+  // Sync homepage filters when user clicks global channels / tabs / watchlist chips in the Left Sidebar!
+  useEffect(() => {
+    const ch = searchParams.get("channel");
+    const tb = searchParams.get("tab");
+    const q = searchParams.get("q");
+    if (tb && ["curated", "all", "official", "dossier", "analyzed", "pending"].includes(tb)) {
+      setTab(tb as FeedTab);
+    } else if (ch) {
+      setTab("curated");
+    } else if (!tb && !ch && !q) {
+      setTab("curated");
+    }
+    if (ch && ["all", "ai", "macro", "geopolitics", "energy_climate"].includes(ch)) {
+      setDomainScope(ch as DomainScope);
+    } else if (!ch && !tb) {
+      setDomainScope("all");
+    }
+    if (q !== null) {
+      setSearchInput(q);
+      setQueryText(q);
+    } else if (!q && queryText && !searchInput) {
+      setQueryText("");
+    }
+    setOffset(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const [curatedItems, setCuratedItems] = useState<CuratedFeedItem[]>([]);
   const [curatedScanned, setCuratedScanned] = useState(0);
@@ -500,13 +559,7 @@ export default function IntelligenceFeed() {
               >
                 ★ {watchOnly ? "仅看关注中" : "只看我关注的"}
               </button>
-              {(
-                [
-                  ["ai", "AI 与科技"],
-                  ["macroeconomics", "宏观政策"],
-                  ["all", "全部领域"],
-                ] as Array<[DomainScope, string]>
-              ).map(([sc, lbl]) => (
+              {DOMAIN_PILLS.map(([sc, lbl]) => (
                 <button
                   key={sc}
                   type="button"
@@ -628,16 +681,24 @@ export default function IntelligenceFeed() {
                       >
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                            <span
-                              className="px-2 py-0.5 rounded-md border truncate max-w-[60%]"
-                              style={{
-                                background: "var(--bg-surface-inset)",
-                                borderColor: "var(--border-subtle)",
-                                color: "var(--text-secondary)",
-                              }}
-                            >
-                              {sourceBadgeText(item)}
-                            </span>
+                            <div className="flex items-center gap-1.5 min-w-0 max-w-[64%]">
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10.5px] shrink-0"
+                                style={{ background: "rgba(240,242,246,0.08)", color: "var(--text-primary)" }}
+                              >
+                                {domainTagLabel(item.domain)}
+                              </span>
+                              <span
+                                className="px-2 py-0.5 rounded-md border truncate"
+                                style={{
+                                  background: "var(--bg-surface-inset)",
+                                  borderColor: "var(--border-subtle)",
+                                  color: "var(--text-secondary)",
+                                }}
+                              >
+                                {sourceBadgeText(item)}
+                              </span>
+                            </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <span
                                 className="px-2 py-0.5 rounded-md border text-[11px]"
@@ -821,16 +882,24 @@ export default function IntelligenceFeed() {
                           <div className="space-y-2.5">
                             {/* Source Attribution Header */}
                             <div className="flex items-center justify-between gap-2 text-[12px]">
-                              <span
-                                className="px-2 py-0.5 rounded-md border truncate max-w-[75%]"
-                                style={{
-                                  background: "var(--bg-surface-inset)",
-                                  borderColor: "var(--border-subtle)",
-                                  color: "var(--text-secondary)",
-                                }}
-                              >
-                                {sourceBadgeText(item)}
-                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0 max-w-[78%]">
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[10.5px] shrink-0"
+                                  style={{ background: "rgba(240,242,246,0.08)", color: "var(--text-primary)" }}
+                                >
+                                  {domainTagLabel(item.domain)}
+                                </span>
+                                <span
+                                  className="px-2 py-0.5 rounded-md border truncate"
+                                  style={{
+                                    background: "var(--bg-surface-inset)",
+                                    borderColor: "var(--border-subtle)",
+                                    color: "var(--text-secondary)",
+                                  }}
+                                >
+                                  {sourceBadgeText(item)}
+                                </span>
+                              </div>
                               <span className="text-[11.5px] technical shrink-0" style={{ color: "var(--text-dim)" }}>
                                 {time}
                               </span>

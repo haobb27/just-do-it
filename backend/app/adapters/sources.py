@@ -32,6 +32,17 @@ ALLOWED_FEED_HOSTS = {
     "www.marktechpost.com",
     "bair.berkeley.edu",
     "www.qbitai.com",
+    # Global Macroeconomics, Finance, Geopolitics, Energy & Chips
+    "search.cnbc.com",
+    "www.ft.com",
+    "www.bis.org",
+    "feeds.bbci.co.uk",
+    "news.un.org",
+    "www.theguardian.com",
+    "www.aljazeera.com",
+    "www.carbonbrief.org",
+    "www.canarymedia.com",
+    "semiengineering.com",
 }
 GOVUK_SEARCH_URL = "https://www.gov.uk/api/search.json"
 GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"

@@ -374,6 +374,7 @@ export interface CuratedFeedResponse {
   selected_date: string;
   is_today: boolean;
   available_dates: string[];
+  channel_counts?: Record<string, number>;
   total_scanned: number;
   total_selected: number;
   items: CuratedFeedItem[];
