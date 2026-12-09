@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import ReviewQueueWorkspace from "@/components/review-queue";
+import TeamGate from "@/components/team-gate";
 
 export const metadata: Metadata = {
-  title: "影响路径审核队列",
-  description: "集中核对事件影响传导路径、原文引文与证据缺口，完成严格人工准入裁决。",
+  title: "团队内部工作台",
+  robots: { index: false, follow: false },
 };
 
 export default function ReviewsPage() {
-  return <ReviewQueueWorkspace />;
+  return (
+    <TeamGate>
+      <ReviewQueueWorkspace />
+    </TeamGate>
+  );
 }

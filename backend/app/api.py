@@ -80,6 +80,14 @@ from app.services.scenarios import (
     present,
     update_scenario,
 )
+from app.services.team_auth import (
+    TeamKeyChangePayload,
+    TeamKeyPayload,
+    change_team_key,
+    setup_team_key,
+    team_status,
+    verify_team_key,
+)
 from app.services.translations import event_texts, news_translations, text_translations
 from app.services.world_graph import build_world_graph
 from app.services.world_workbench import (
@@ -406,6 +414,26 @@ def capture_news_provenance(news_id: UUID, db: DB):
 def capture_news_official_endpoint(news_id: UUID, db: DB, force: bool = False):
     news = find_news(db, news_id)
     return capture_news_official(db, news, get_settings(), force=force)
+
+
+@router.get("/team/status")
+def get_team_status(request: Request):
+    return team_status(request, get_settings())
+
+
+@router.post("/team/setup")
+def post_team_setup(body: TeamKeyPayload, request: Request):
+    return setup_team_key(request, get_settings(), body)
+
+
+@router.post("/team/verify")
+def post_team_verify(body: TeamKeyPayload):
+    return verify_team_key(get_settings(), body)
+
+
+@router.post("/team/change-key")
+def post_team_change_key(body: TeamKeyChangePayload):
+    return change_team_key(get_settings(), body)
 
 
 @router.get("/llm/presets")

@@ -55,18 +55,18 @@ export default function EntitiesStudio() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-            主体历史脉络
+            公司过往动态
           </h1>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-            追踪每家公司、产品与技术路线的前序动作与因果演进，点击任意节点进入 3D 推演
+            按时间线回顾每家公司、产品和技术以前干过的事，点开任意一条看它的后续走向
           </p>
         </div>
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="检索公司、人物、技术…"
-          aria-label="检索主体"
+          placeholder="搜公司、产品或技术…"
+          aria-label="搜公司或技术"
           className="px-3.5 py-1.5 rounded-full text-xs w-60"
         />
       </header>
@@ -81,7 +81,7 @@ export default function EntitiesStudio() {
           style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
         >
           <div className="px-4 py-3 border-b text-xs font-medium" style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}>
-            已索引主体（{entities.length}）
+            全部公司与技术（{entities.length}）
           </div>
           {loadingList ? (
             <div className="p-6 text-xs" style={{ color: "var(--text-dim)" }}>载入主体库…</div>
@@ -108,8 +108,8 @@ export default function EntitiesStudio() {
                       </div>
                     </div>
                     <div className="text-[11px] technical shrink-0 text-right" style={{ color: "var(--text-secondary)" }}>
-                      <div>{ent.event_count} 事件</div>
-                      <div style={{ color: "var(--text-dim)" }}>{ent.impact_count} 传导</div>
+                      <div>{ent.event_count} 条动态</div>
+                      <div style={{ color: "var(--text-dim)" }}>{ent.impact_count} 条影响</div>
                     </div>
                   </button>
                 );
@@ -138,7 +138,7 @@ export default function EntitiesStudio() {
                       {timeline.entity.name}
                     </h2>
                     <div className="text-xs mt-0.5 technical" style={{ color: "var(--text-secondary)" }}>
-                      {timeline.entity.event_count} 关联事件 · {timeline.entity.impact_count} 次因果传导 · {timeline.related_entities.length} 共现实体
+                      {timeline.entity.event_count} 条过往动态 · {timeline.entity.impact_count} 条相关影响 · {timeline.related_entities.length} 个常一起出现的对象
                     </div>
                   </div>
                 </div>
@@ -181,7 +181,7 @@ export default function EntitiesStudio() {
                           className="fl-feed-cta px-2.5 py-1 rounded-md text-[11px] border shrink-0"
                           style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
                         >
-                          3D 推演 →
+                          看走向 →
                         </Link>
                       </div>
                       <p className="fl-feed-summary line-clamp-2">{row.summary}</p>

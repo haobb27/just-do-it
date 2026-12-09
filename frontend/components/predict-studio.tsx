@@ -36,7 +36,7 @@ function buildLensGraph(
     nodes.push({
       id: "nexus",
       label: event.title,
-      subtitle: "核心事件透镜",
+      subtitle: "核心事件",
       kind: "nexus",
       layer: 0,
       x: 0,
@@ -123,7 +123,7 @@ function buildLensGraph(
       nodes.push({
         id: nid,
         label: imp.target,
-        subtitle: imp.direction === "positive" ? "一阶 · 正向" : imp.direction === "negative" ? "一阶 · 承压" : "一阶 · 博弈",
+        subtitle: imp.direction === "positive" ? "直接影响 · 利好" : imp.direction === "negative" ? "直接影响 · 承压" : "直接影响 · 有好有坏",
         kind,
         layer: 1,
         ...pos,
@@ -159,7 +159,7 @@ function buildLensGraph(
         nodes.push({
           id: nid,
           label: imp.target,
-          subtitle: "二阶深挖支线",
+          subtitle: "进一步连锁影响",
           kind,
           layer: 2,
           ...pos,
@@ -178,7 +178,7 @@ function buildLensGraph(
       nodes.push({
         id: fid,
         label: fc.definition.rule.metric,
-        subtitle: `M4 预测 · ${fc.status}`,
+        subtitle: "后续观察看点",
         kind: "forecast",
         layer: 3,
         x: Math.min(395, parentPos.x + 115),
@@ -232,12 +232,12 @@ function buildLensGraph(
       edges.push({ from: sid, to: "nexus" });
     });
     // Placeholder future horizon rays
-    ["待折射正向支线", "待折射博弈支线", "待折射承压支线"].forEach((lbl, i) => {
+    ["可能的利好变化", "多方拉扯变化", "潜在风险压力"].forEach((lbl, i) => {
       const pid = `ghost-${i}`;
       nodes.push({
         id: pid,
         label: lbl,
-        subtitle: "点击顶部启动推演",
+        subtitle: "点上方生成走向",
         kind: "history",
         layer: 1,
         x: 190,
@@ -277,12 +277,12 @@ function buildLensGraph(
       meta: { quote: previewNews.translation?.summary_zh || previewNews.summary, subtitle: previewNews.source_name },
     });
     edges.push({ from: "src-single", to: "nexus" });
-    ["一阶直接传导", "二阶链式扩散", "M4 可验证锚点"].forEach((lbl, i) => {
+    ["直接受影响方", "后续连锁反应", "未来观察看点"].forEach((lbl, i) => {
       const pid = `ghost-${i}`;
       nodes.push({
         id: pid,
         label: lbl,
-        subtitle: "推演后生成",
+        subtitle: "分析后自动长出",
         kind: "history",
         layer: 1,
         x: 195,
@@ -503,10 +503,10 @@ export default function PredictStudio() {
     if (!previewNews) return;
     setActionBusy("analyze");
     setError(null);
-    setStatusMessage("正在回溯历史脉络并调用模型生成五步因果与 3D 未来支线…");
+    setStatusMessage("正在结合过往动态，帮你梳理这件事的后续走向…");
     try {
       const ev = await api.analyze(previewNews.id);
-      setStatusMessage("推演完成，3D 未来支线已生成。");
+      setStatusMessage("分析完成，未来走向图已生成。");
       router.replace(`/predict?eventId=${encodeURIComponent(ev.id)}`);
       await loadEventBundle(ev.id);
     } catch (err) {
@@ -521,10 +521,10 @@ export default function PredictStudio() {
     if (!previewDossier) return;
     setActionBusy("dossier");
     setError(null);
-    setStatusMessage("正在自动抓录一手官方原文，并执行多源卷宗深度因果分析…");
+    setStatusMessage("正在补充读取官网原文，并综合多方报道生成走向…");
     try {
       const res = await v2Api.deepAnalyzeDossier(previewDossier.id, true);
-      setStatusMessage(`多源深度推演完成（融合 ${res.source_count} 源 · ${res.captured_pages} 篇一手原文 · ${res.prior_events_count} 条历史脉络）。`);
+      setStatusMessage(`分析完成（综合了 ${res.source_count} 家报道与 ${res.prior_events_count} 条过往相关动态）。`);
       router.replace(`/predict?eventId=${encodeURIComponent(res.event_id)}`);
       await loadEventBundle(res.event_id);
     } catch (err) {
@@ -539,7 +539,7 @@ export default function PredictStudio() {
     if (!event) return;
     setActionBusy("expand");
     setError(null);
-    setStatusMessage("正在向下一层深挖连锁传导支线小球…");
+    setStatusMessage("正在顺着这条线继续往后看…");
     try {
       const res = await v2Api.expandImpact(event.id, impactId, {
         focus_question: focusQuestion.trim() || undefined,
@@ -549,9 +549,9 @@ export default function PredictStudio() {
       setFocusQuestion("");
       if (res.created.length > 0) {
         setSelectedNodeId(`imp-${res.created[0].impact_id}`);
-        setStatusMessage(`已新增长出 ${res.created_count} 颗二阶未来支线小球。`);
+        setStatusMessage(`已沿着这条线展开 ${res.created_count} 个新的后续变化。`);
       } else {
-        setStatusMessage("当前方向未产生新的去重支线，可换一个追问焦点继续深挖。");
+        setStatusMessage("这个角度暂时没有新的延伸，可以换个关心的问题再试。");
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -565,12 +565,12 @@ export default function PredictStudio() {
     if (!event) return;
     setActionBusy("suggest");
     setError(null);
-    setStatusMessage("正在将可验证命题转化为结构化 M4 预测信标草案…");
+    setStatusMessage("正在帮你挑出后面最值得盯紧的几个看点…");
     try {
       const res = await v2Api.suggestForecastDrafts(event.id, { max_suggestions: 2, save_as_drafts: true });
       const latest = await forecastApi.list(event.id);
       setForecasts(latest);
-      setStatusMessage(`已生成并落盘 ${res.saved_count} 个 M4 预测信标草案（已挂接至 3D 支线末端，仍需人工 M2 审核发布）。`);
+      setStatusMessage(`已记下 ${res.saved_count} 条后续看点，直接挂在画布最右侧。`);
     } catch (err) {
       setError(errorMessage(err));
       setStatusMessage(null);
@@ -614,7 +614,7 @@ export default function PredictStudio() {
                 className="px-2 py-0.5 rounded text-[11px] shrink-0"
                 style={{ background: "rgba(240,242,246,0.10)", color: "var(--text-bright)" }}
               >
-                {event ? "3D 已推演" : previewDossier ? "多源卷宗" : "选新闻"}
+                {event ? "当前事件" : previewDossier ? "多方报道" : "选消息"}
               </span>
               <span className="text-xs sm:text-[13.5px] font-medium truncate" style={{ color: "var(--text-bright)" }}>
                 {currentHeading}
@@ -637,15 +637,15 @@ export default function PredictStudio() {
                   autoFocus
                   value={pickerQuery}
                   onChange={(e) => setPickerQuery(e.target.value)}
-                  placeholder="搜索已推演事件、多源卷宗或任意新闻…"
+                  placeholder="搜一条新闻或热议事件…"
                   className="w-full px-3 py-1.5 text-xs"
                 />
                 <div className="flex items-center gap-1.5 text-xs">
                   {(
                     [
-                      ["analyzed", "已建 3D 支线"],
-                      ["dossiers", "多源卷宗"],
-                      ["all_news", "全部新闻（点选即推演）"],
+                      ["analyzed", "已有走向"],
+                      ["dossiers", "多方热议"],
+                      ["all_news", "全部新闻（点选即看）"],
                     ] as Array<[PickerTab, string]>
                   ).map(([id, label]) => (
                     <button
@@ -746,7 +746,7 @@ export default function PredictStudio() {
                   color: whatIfEnabled ? "var(--tone-neg)" : "var(--text-primary)",
                 }}
               >
-                {whatIfEnabled ? "假设剪枝: 承压支线已虚化" : "假设反转推演"}
+                {whatIfEnabled ? "已隐藏高风险支线" : "换个前提试试"}
               </button>
               <button
                 type="button"
@@ -755,7 +755,7 @@ export default function PredictStudio() {
                 className="px-3 py-1.5 rounded-lg text-xs border transition hover:border-white/30"
                 style={{ background: "var(--tone-beacon-bg)", borderColor: "rgba(217,199,158,0.32)", color: "var(--tone-beacon)" }}
               >
-                {actionBusy === "suggest" ? "生成中…" : "+ 生成 M4 预测信标"}
+                {actionBusy === "suggest" ? "生成中…" : "+ 记一条后续看点"}
               </button>
             </>
           )}
@@ -767,7 +767,7 @@ export default function PredictStudio() {
               className="px-3.5 py-1.5 rounded-lg text-xs font-medium transition"
               style={{ background: "var(--text-bright)", color: "#111214" }}
             >
-              {actionBusy === "dossier" ? "抓录并推演中…" : "✦ 抓录一手原文 + 多源 3D 推演"}
+              {actionBusy === "dossier" ? "分析中…" : "✦ 综合多方报道看走向"}
             </button>
           )}
           {previewNews && !event && (
@@ -778,7 +778,7 @@ export default function PredictStudio() {
               className="px-3.5 py-1.5 rounded-lg text-xs font-medium transition"
               style={{ background: "var(--text-bright)", color: "#111214" }}
             >
-              {actionBusy === "analyze" ? "模型推演中…" : "✦ 启动 3D 因果推演"}
+              {actionBusy === "analyze" ? "分析中…" : "✦ 看看后续会怎样"}
             </button>
           )}
           <button
@@ -787,7 +787,7 @@ export default function PredictStudio() {
             className="px-2.5 py-1.5 rounded-lg text-xs border"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
           >
-            重置视角
+            复位视角
           </button>
           <button
             type="button"
@@ -795,7 +795,7 @@ export default function PredictStudio() {
             className="px-2.5 py-1.5 rounded-lg text-xs border"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
           >
-            {inspectorOpen ? "收起检视" : "展开检视"}
+            {inspectorOpen ? "收起详情" : "看详情"}
           </button>
         </div>
       </div>
@@ -837,36 +837,34 @@ export default function PredictStudio() {
           )}
         </div>
 
-        {/* Right Matte-Glass Inspector */}
+        {/* Right Matte-Glass Detail Panel (Zero internal "推理" / step-number leaks!) */}
         {inspectorOpen && (
           <aside
-            aria-label="节点深度推理检视面板"
+            aria-label="事件与走向详情面板"
             className="w-full lg:w-[370px] shrink-0 rounded-2xl border p-4 overflow-y-auto space-y-4"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
             {!selectedNode ? (
               <div className="text-xs py-8 text-center" style={{ color: "var(--text-dim)" }}>
-                点击 3D 画布上的任意小球查看推理逻辑
+                点击画布上的任意小球查看详情
               </div>
             ) : selectedNode.kind === "nexus" && event && analysis ? (
-              /* CORE NEXUS INSPECTOR: 5-Step Underlying Causal Framework */
               <div className="space-y-4">
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
-                    ◎ 核心事件透镜 · {event.model_name || "已存推演"}
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                    ◎ 这件事本身
                   </div>
-                  <h2 className="text-[15px] font-semibold mt-1 leading-snug" style={{ color: "var(--text-bright)" }}>
+                  <h2 className="text-[15.5px] font-semibold mt-1 leading-snug" style={{ color: "var(--text-bright)" }}>
                     {event.title}
                   </h2>
-                  <p className="text-xs mt-2 leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                  <p className="text-[13px] mt-2 leading-relaxed" style={{ color: "var(--text-primary)" }}>
                     {event.summary}
                   </p>
                 </div>
 
-                {/* Step 1: Background */}
                 {(analysis.analysis.background?.length || 0) > 0 && (
                   <div className="space-y-1.5 pt-3 border-t" style={{ borderColor: "var(--border-subtle)" }}>
-                    <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>1. 历史与主体背景</div>
+                    <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>发生前的情况</div>
                     {analysis.analysis.background!.map((b, i) => (
                       <p key={i} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                         • {b.description}
@@ -875,10 +873,9 @@ export default function PredictStudio() {
                   </div>
                 )}
 
-                {/* Step 2: Strategic Motive */}
                 {(analysis.analysis.significance?.length || 0) > 0 && (
                   <div className="space-y-1.5 pt-3 border-t" style={{ borderColor: "var(--border-subtle)" }}>
-                    <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>2. 为什么此时做这件事（底层动机）</div>
+                    <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>为什么要这么干</div>
                     {analysis.analysis.significance!.map((s, i) => (
                       <p key={i} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                         • {s.description}
@@ -887,9 +884,8 @@ export default function PredictStudio() {
                   </div>
                 )}
 
-                {/* Step 3: Concrete Changes */}
                 <div className="space-y-1.5 pt-3 border-t" style={{ borderColor: "var(--border-subtle)" }}>
-                  <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>3. 本次具体可检验变化</div>
+                  <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>这次具体变了什么</div>
                   {analysis.analysis.changes.map((c, i) => (
                     <p key={i} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                       • {c.description}
@@ -897,10 +893,9 @@ export default function PredictStudio() {
                   ))}
                 </div>
 
-                {/* Step 5: Verification Questions */}
                 {(analysis.analysis.verification_questions?.length || 0) > 0 && (
                   <div className="space-y-1.5 pt-3 border-t" style={{ borderColor: "var(--border-subtle)" }}>
-                    <div className="text-xs font-medium" style={{ color: "var(--tone-beacon)" }}>4. 后续可验证观察命题</div>
+                    <div className="text-xs font-medium" style={{ color: "var(--tone-beacon)" }}>接下来可以留意什么</div>
                     {analysis.analysis.verification_questions!.map((q, i) => (
                       <p key={i} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                         {i + 1}. {q}
@@ -908,31 +903,13 @@ export default function PredictStudio() {
                     ))}
                   </div>
                 )}
-
-                <div className="pt-3 border-t flex flex-wrap gap-2 text-xs" style={{ borderColor: "var(--border-subtle)" }}>
-                  <Link
-                    href={`/events/${event.id}/scenarios`}
-                    className="px-2.5 py-1 rounded-lg border hover:border-white/25"
-                    style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
-                  >
-                    M3 情景推演详情
-                  </Link>
-                  <Link
-                    href={`/events/${event.id}/forecasts`}
-                    className="px-2.5 py-1 rounded-lg border hover:border-white/25"
-                    style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
-                  >
-                    M4 预测管理
-                  </Link>
-                </div>
               </div>
             ) : selectedImpact ? (
-              /* FUTURE BRANCH SPHERE INSPECTOR + LIVE B1 NODE EXPANSION */
               <div className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
-                      {selectedImpact.level === "direct" ? "一阶未来支线" : "二阶深挖支线"}
+                    <span style={{ color: "var(--text-dim)" }}>
+                      {selectedImpact.level === "direct" ? "直接影响" : "延伸影响"}
                     </span>
                     <span
                       className="px-2 py-0.5 rounded-full"
@@ -952,38 +929,36 @@ export default function PredictStudio() {
                       }}
                     >
                       {selectedImpact.direction === "positive"
-                        ? "正向受益"
+                        ? "偏利好"
                         : selectedImpact.direction === "negative"
-                          ? "承压风险"
-                          : "双向博弈"}
+                          ? "有压力"
+                          : "有好有坏"}
                     </span>
                   </div>
-                  <h2 className="text-[15px] font-semibold mt-1" style={{ color: "var(--text-bright)" }}>
+                  <h2 className="text-[15.5px] font-semibold mt-1" style={{ color: "var(--text-bright)" }}>
                     {selectedImpact.target}
                   </h2>
-                  <p className="text-xs mt-1.5 leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                  <p className="text-[13px] mt-1.5 leading-relaxed" style={{ color: "var(--text-primary)" }}>
                     {selectedImpact.description}
                   </p>
                 </div>
 
-                {/* Causal Reasoning Formula */}
                 <div
                   className="p-3 rounded-xl border space-y-1"
                   style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
                 >
-                  <div className="text-[11px] font-medium" style={{ color: "var(--text-bright)" }}>
-                    底层传导机制（为什么这样推）
+                  <div className="text-[11.5px] font-medium" style={{ color: "var(--text-bright)" }}>
+                    为什么会有这个影响
                   </div>
                   <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                    {selectedImpact.reasoning || "基于事件变化与主体约束的传导推断。"}
+                    {selectedImpact.reasoning || "结合这件事的直接变化与行业现状得出的判断。"}
                   </p>
                 </div>
 
-                {/* Falsification Conditions */}
                 {selectedImpact.uncertainties.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>
-                      证伪与反转条件
+                      什么情况下可能不会发生
                     </div>
                     {selectedImpact.uncertainties.map((u, i) => (
                       <p key={i} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
@@ -993,19 +968,18 @@ export default function PredictStudio() {
                   </div>
                 )}
 
-                {/* B1 Live Deep Expansion Box */}
                 <div
                   className="p-3 rounded-xl border space-y-2.5"
                   style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-default)" }}
                 >
                   <div className="text-xs font-medium" style={{ color: "var(--text-bright)" }}>
-                    ✦ 向下一层深挖新支线小球
+                    ✦ 顺着这条继续往后看
                   </div>
                   <textarea
                     rows={2}
                     value={focusQuestion}
                     onChange={(e) => setFocusQuestion(e.target.value)}
-                    placeholder="可选追问焦点：如“会如何传导到上游硬件供应商或监管预算？”"
+                    placeholder="想重点看哪方面？（可不填，比如“对上游供应商或价格有什么影响？”）"
                     className="w-full px-2.5 py-1.5 text-xs resize-none"
                   />
                   <button
@@ -1015,15 +989,14 @@ export default function PredictStudio() {
                     className="w-full py-2 rounded-lg text-xs font-medium transition"
                     style={{ background: "var(--text-bright)", color: "#111214" }}
                   >
-                    {actionBusy === "expand" ? "正在推演二阶支线…" : "+ 深挖 2 颗二阶未来小球"}
+                    {actionBusy === "expand" ? "正在往下延伸…" : "+ 展开后续 2 个变化"}
                   </button>
                 </div>
               </div>
             ) : selectedForecast ? (
-              /* FORECAST BEACON INSPECTOR */
               <div className="space-y-3">
-                <div className="text-[11px] uppercase tracking-wider" style={{ color: "var(--tone-beacon)" }}>
-                  ◎ M4 可验证预测信标 · {selectedForecast.status}
+                <div className="text-[11px]" style={{ color: "var(--tone-beacon)" }}>
+                  ◎ 后续观察看点
                 </div>
                 <h2 className="text-sm font-semibold leading-snug" style={{ color: "var(--text-bright)" }}>
                   {selectedForecast.definition.rule.metric}
@@ -1035,23 +1008,22 @@ export default function PredictStudio() {
                   className="p-3 rounded-xl border space-y-1.5 text-xs technical"
                   style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
                 >
-                  <div>核验来源：{selectedForecast.definition.source_name}</div>
-                  <div>触发阈值：≥ {selectedForecast.definition.rule.threshold} {selectedForecast.definition.rule.unit}</div>
-                  <div>观察窗口：{selectedForecast.definition.rule.window_days} 天</div>
+                  <div>参考官方来源：{selectedForecast.definition.source_name}</div>
+                  <div>达到条件：≥ {selectedForecast.definition.rule.threshold} {selectedForecast.definition.rule.unit}</div>
+                  <div>观察时长：{selectedForecast.definition.rule.window_days} 天</div>
                 </div>
                 <Link
                   href="/forecasts"
                   className="block text-center py-2 rounded-lg text-xs font-medium border hover:border-white/30"
                   style={{ borderColor: "var(--border-default)", color: "var(--text-bright)" }}
                 >
-                  前往预测核验账本 →
+                  去预测记录里查看 →
                 </Link>
               </div>
             ) : selectedNode.kind === "history" && selectedNode.eventId ? (
-              /* PRIOR HISTORICAL EVENT SPHERE INSPECTOR */
               <div className="space-y-3">
-                <div className="text-[11px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
-                  ◷ 历史前序脉络球 · {String(selectedNode.meta?.date || "")}
+                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                  ◷ 以前发生过的相关事 · {String(selectedNode.meta?.date || "")}
                 </div>
                 <h2 className="text-sm font-semibold" style={{ color: "var(--text-bright)" }}>
                   {selectedNode.label}
@@ -1065,14 +1037,13 @@ export default function PredictStudio() {
                   className="w-full py-2 rounded-lg text-xs font-medium border hover:border-white/30"
                   style={{ borderColor: "var(--border-default)", color: "var(--text-bright)" }}
                 >
-                  切换到此历史事件的 3D 沙盘 →
+                  点开看那件事的走向 →
                 </button>
               </div>
             ) : (
-              /* SOURCE OR PREVIEW SPHERE INSPECTOR */
               <div className="space-y-3">
-                <div className="text-[11px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
-                  {selectedNode.subtitle || "情报输入球"}
+                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                  {selectedNode.subtitle || "消息来源"}
                 </div>
                 <h2 className="text-sm font-semibold" style={{ color: "var(--text-bright)" }}>
                   {selectedNode.label}
@@ -1093,7 +1064,7 @@ export default function PredictStudio() {
                     className="inline-block text-xs underline opacity-80 hover:opacity-100"
                     style={{ color: "var(--text-primary)" }}
                   >
-                    打开原始出处 ↗
+                    打开原始报道 ↗
                   </a>
                 )}
               </div>

@@ -98,14 +98,14 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-xs tracking-wider uppercase" style={{ color: "var(--text-dim)" }}>
-              MODEL ENGINE · BYOK
+            <div className="text-xs" style={{ color: "var(--text-dim)" }}>
+              AI 模型设置
             </div>
             <h2 className="text-lg font-semibold mt-0.5" style={{ color: "var(--text-bright)" }}>
-              自填模型 API 与多模型切换
+              切换自己的 AI 模型
             </h2>
-            <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-              使用自己的 API Key 或本机免费 Ollama，按需切换不同模型；密钥仅保存在当前浏览器本地，永不入库。
+            <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              填入自己的 API Key 或连本机免费的 Ollama 就能直接用；密钥只存在你当前浏览器里，不会上传保存。
             </p>
           </div>
           <button

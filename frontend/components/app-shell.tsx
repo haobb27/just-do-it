@@ -1,24 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { loadByokConfig, subscribeByokChange, type ByokConfig } from "@/lib/byok";
+import { clearTeamKey, loadTeamKey, subscribeTeamAuth } from "@/lib/team-auth";
 import { v2Api } from "@/lib/v2-api";
 import ByokModal from "./byok-modal";
 
+// Clean public navigation: ZERO internal review queue exposed to visitors!
 const NAV_LINKS = [
-  { href: "/", label: "情报全流", desc: "全日期精选 · 热点 · 多源", icon: "⚡" },
-  { href: "/entities", label: "主体历史脉络", desc: "公司与技术时间轴", icon: "◷" },
-  { href: "/forecasts", label: "预测与核验账本", desc: "到期核验 · 误差复盘", icon: "✓" },
-  { href: "/reviews", label: "人工审核队列", desc: "M2 因果路径准入", icon: "◈" },
+  { href: "/", label: "全部动态", icon: "⚡" },
+  { href: "/entities", label: "公司过往动态", icon: "◷" },
+  { href: "/forecasts", label: "预测记录", icon: "✓" },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [byokOpen, setByokOpen] = useState(false);
   const [byok, setByok] = useState<ByokConfig>(() => loadByokConfig());
+  const [teamUnlocked, setTeamUnlocked] = useState(false);
   const [stats, setStats] = useState<{ dossiers: number; forecasts: number; awaiting: number }>({
     dossiers: 0,
     forecasts: 0,
@@ -29,6 +32,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setByok(loadByokConfig());
     return subscribeByokChange(setByok);
   }, []);
+
+  useEffect(() => {
+    setTeamUnlocked(Boolean(loadTeamKey()));
+    return subscribeTeamAuth(setTeamUnlocked);
+  }, []);
+
+  // Hidden team shortcut: Alt + Shift + R jumps to /reviews
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.shiftKey && e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        router.push("/reviews");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,11 +90,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           className="px-2.5 py-1 rounded-lg text-xs font-medium"
           style={{ background: "rgba(240,242,246,0.12)", color: "var(--text-bright)" }}
         >
-          3D 预测
+          未来走向
         </Link>
       </div>
 
-      {/* Mobile Backdrop */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-30 md:hidden"
@@ -83,7 +102,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      {/* Left Sidebar (AIHOT-inspired + Prominent Prediction Stage Hero) */}
+      {/* Left Sidebar */}
       <aside className={`fl-sidebar ${mobileOpen ? "is-open" : ""}`} aria-label="侧边导航">
         {/* Brand */}
         <div className="flex items-center justify-between px-2 pb-4">
@@ -99,11 +118,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               ◎
             </span>
             <div>
-              <div className="text-[14.5px] font-semibold tracking-tight leading-none" style={{ color: "var(--text-bright)" }}>
+              <div className="text-[15px] font-semibold tracking-tight leading-none" style={{ color: "var(--text-bright)" }}>
                 FutureLens
               </div>
-              <div className="text-[11px] mt-1 leading-none" style={{ color: "var(--text-dim)" }}>
-                未来透镜 · 因果与预测
+              <div className="text-[11.5px] mt-1 leading-none" style={{ color: "var(--text-dim)" }}>
+                未来透镜 · 顺着消息看走向
               </div>
             </div>
           </Link>
@@ -117,18 +136,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        {/* PROMINENT PREDICTION STAGE HERO BLOCK (User's explicit request!) */}
+        {/* Prominent Prediction Hero Card */}
         <Link
           href="/predict"
           onClick={() => setMobileOpen(false)}
           className={`fl-predict-hero mb-4 ${isPredictActive ? "is-active" : ""}`}
         >
-          {/* Decorative mini 3D convergence SVG diagram */}
-          <svg
-            viewBox="0 0 210 56"
-            className="w-full h-12 mb-2.5 opacity-85"
-            aria-hidden="true"
-          >
+          <svg viewBox="0 0 210 56" className="w-full h-12 mb-2.5 opacity-85" aria-hidden="true">
             <g stroke="rgba(220,224,232,0.28)" strokeWidth="1" fill="none">
               <path d="M 18 12 C 52 12, 68 28, 102 28" />
               <path d="M 14 28 C 52 28, 68 28, 102 28" />
@@ -148,30 +162,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </svg>
 
           <div className="flex items-center justify-between">
-            <span className="text-[13.5px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-              未来预测沙盘
+            <span className="text-[14px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
+              未来走向图
             </span>
-            <span className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-primary)" }}>
-              3D 透镜 →
+            <span className="text-[11px] px-2 py-0.5 rounded" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-primary)" }}>
+              进入画板 →
             </span>
           </div>
-          <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-            多源信息聚球 → 核心合成 → 折射未来支线，支持画板内直接选新闻。
+          <p className="text-[12px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            把多方消息串在一起，直观看到接下来可能发生的变化。
           </p>
           <div className="flex items-center gap-3 mt-2.5 pt-2 border-t text-[11px] technical" style={{ borderColor: "rgba(255,255,255,0.07)", color: "var(--text-dim)" }}>
-            <span>多源卷宗 {stats.dossiers}</span>
+            <span>热议事件 {stats.dossiers}</span>
             <span>·</span>
-            <span>预测 {stats.forecasts}</span>
+            <span>预测记录 {stats.forecasts}</span>
             {stats.awaiting > 0 && (
               <>
                 <span>·</span>
-                <span style={{ color: "var(--tone-beacon)" }}>待核验 {stats.awaiting}</span>
+                <span style={{ color: "var(--tone-beacon)" }}>到期 {stats.awaiting}</span>
               </>
             )}
           </div>
         </Link>
 
-        {/* Primary Navigation */}
+        {/* Public Navigation */}
         <nav className="space-y-1 flex-1" aria-label="主导航">
           {NAV_LINKS.map((item) => {
             const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -189,9 +203,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+
+          {/* Only visible to unlocked team members in current session */}
+          {teamUnlocked && (
+            <div className="pt-2">
+              <div
+                className="flex items-center justify-between px-3 py-2 rounded-lg text-xs border"
+                style={{ borderColor: "var(--border-default)", background: "rgba(255,255,255,0.04)" }}
+              >
+                <Link href="/reviews" className="font-medium" style={{ color: "var(--text-bright)" }}>
+                  🔒 团队审核后台
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => clearTeamKey()}
+                  className="text-[11px] opacity-65 hover:opacity-100"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  退出
+                </button>
+              </div>
+            </div>
+          )}
         </nav>
 
-        {/* Bottom BYOK Model Engine Drawer Trigger */}
+        {/* Bottom AI Model Switcher + Compact Team Admin Toggle Plugin */}
         <div className="pt-3 mt-3 border-t space-y-2" style={{ borderColor: "var(--border-subtle)" }}>
           <button
             type="button"
@@ -200,25 +236,48 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium" style={{ color: "var(--text-bright)" }}>⚙ 模型引擎 (BYOK)</span>
+              <span className="font-medium" style={{ color: "var(--text-bright)" }}>⚙ 切换 AI 模型</span>
               <span
                 className="w-2 h-2 rounded-full"
                 style={{ background: byok.enabled ? "var(--tone-pos)" : "#6e7482" }}
-                title={byok.enabled ? "已启用自定义模型 API" : "使用服务端默认模型"}
+                title={byok.enabled ? "当前使用你自己填入的模型" : "当前使用系统默认模型"}
               />
             </div>
-            <div className="text-[11px] mt-1 truncate technical" style={{ color: "var(--text-secondary)" }}>
-              {byok.enabled ? `自填 · ${byok.model}` : "服务端默认 · 点击切换模型"}
+            <div className="text-[11.5px] mt-1 truncate technical" style={{ color: "var(--text-secondary)" }}>
+              {byok.enabled ? `我的模型 · ${byok.model}` : "默认模型 · 点击填入自己的 Key"}
             </div>
           </button>
-          <div className="px-2 flex items-center justify-between text-[11px]" style={{ color: "var(--text-dim)" }}>
-            <span>v2.0 哑光透镜</span>
-            <span>UTC+8</span>
+
+          <div className="flex items-center gap-1.5">
+            <Link
+              href="/reviews"
+              onClick={() => setMobileOpen(false)}
+              className="flex-1 flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition hover:border-white/20"
+              style={{
+                background: pathname.startsWith("/reviews") ? "rgba(240,242,246,0.08)" : "transparent",
+                borderColor: "var(--border-subtle)",
+                color: teamUnlocked ? "var(--text-bright)" : "var(--text-dim)",
+              }}
+              title="团队内部审核入口（需输入口令）"
+            >
+              <span>{teamUnlocked ? "🔓 团队审核 · 已解锁" : "🔒 团队后台"}</span>
+              <span className="text-[11px]">→</span>
+            </Link>
+            {teamUnlocked && (
+              <button
+                type="button"
+                onClick={() => clearTeamKey()}
+                className="px-2.5 py-2 rounded-xl border text-[11px] hover:border-white/25"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}
+                title="退出并锁定团队后台"
+              >
+                锁
+              </button>
+            )}
           </div>
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <main id="main-content" className="fl-main">
         {children}
       </main>

@@ -457,7 +457,7 @@ export default function Lens3DCanvas({
     >
       <canvas
         ref={canvasRef}
-        aria-label="3D 透镜因果汇聚与未来支线画布"
+        aria-label="3D 未来走向图画布"
         className="w-full h-full block cursor-grab active:cursor-grabbing"
         onPointerDown={(e) => {
           camRef.current.dragging = true;
@@ -512,9 +512,9 @@ export default function Lens3DCanvas({
         className="pointer-events-none absolute top-3.5 left-4 right-4 flex items-center justify-between text-[11.5px] tracking-wide"
         style={{ color: "var(--text-dim)" }}
       >
-        <span>← 多源情报球 &amp; 历史前序脉络</span>
-        <span style={{ color: "var(--text-primary)" }}>◎ 核心事件透镜</span>
-        <span>未来支线 &amp; M4 预测信标 →</span>
+        <span>← 消息来源 &amp; 以前的事</span>
+        <span style={{ color: "var(--text-primary)" }}>◎ 这件事本身</span>
+        <span>接下来可能发生的变化 →</span>
       </div>
 
       {/* Bottom Hint & Live Hover Readout */}
@@ -523,13 +523,13 @@ export default function Lens3DCanvas({
         style={{ color: "var(--text-dim)" }}
       >
         <span className="truncate" style={{ color: hoveredLabel ? "var(--text-bright)" : "var(--text-dim)" }}>
-          {hoveredLabel || "拖拽旋转 3D 视差 · 滚轮缩放 · 点击任意小球查看五步推理或继续深挖"}
+          {hoveredLabel || "拖动可转动视角 · 滚轮缩放 · 点击任意小球查看详情或继续往下看"}
         </span>
         <div className="flex items-center gap-3 shrink-0">
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#c6cbd4" }} />情报/历史</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#9bbfb3" }} />正向支线</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#c99b8e" }} />承压支线</span>
-          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#d9c79e" }} />预测锚点</span>
+          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#c6cbd4" }} />来源/过往</span>
+          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#9bbfb3" }} />利好方向</span>
+          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#c99b8e" }} />风险压力</span>
+          <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#d9c79e" }} />后续看点</span>
         </div>
       </div>
 

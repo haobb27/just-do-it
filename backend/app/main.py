@@ -34,7 +34,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().allowed_origins,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-LLM-Base-URL", "X-LLM-API-Key", "X-LLM-Model"],
+    allow_headers=["Content-Type", "X-LLM-Base-URL", "X-LLM-API-Key", "X-LLM-Model", "X-Team-Key"],
     allow_credentials=False,
 )
 

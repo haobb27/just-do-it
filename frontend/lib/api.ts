@@ -5,6 +5,7 @@ import type {
 
 import type { Scenario, ScenarioCondition, ScenarioSummary, ConditionInput, VersionSummary, ScenarioVersion, VersionComparison } from "./scenario-types";
 import { getByokHeaders } from "./byok";
+import { getTeamHeaders } from "./team-auth";
 
 const API_ROOT = "/api/v1";
 
@@ -41,6 +42,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
         ...getByokHeaders(),
+        ...getTeamHeaders(),
         ...(init.headers as Record<string, string> | undefined),
       },
     });

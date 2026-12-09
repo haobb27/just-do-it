@@ -300,6 +300,47 @@ export interface ForecastOverviewResponse {
 }
 
 export const v2Api = {
+  teamStatus: (signal?: AbortSignal) =>
+    request<{ configured: boolean; unlocked: boolean }>("/team/status", { signal }),
+  teamSetup: (key: string) =>
+    request<{ configured: boolean; unlocked: boolean }>("/team/setup", {
+      method: "POST",
+      body: JSON.stringify({ key }),
+    }),
+  teamVerify: (key: string) =>
+    request<{ configured: boolean; unlocked: boolean }>("/team/verify", {
+      method: "POST",
+      body: JSON.stringify({ key }),
+    }),
+  teamChangeKey: (old_key: string, new_key: string) =>
+    request<{ configured: boolean; unlocked: boolean; changed: boolean }>("/team/change-key", {
+      method: "POST",
+      body: JSON.stringify({ old_key, new_key }),
+    }),
+  newsReading: (newsId: string, signal?: AbortSignal) =>
+    request<{
+      news: import("./types").NewsOut;
+      state: string;
+      excerpts: Array<{ original: string; zh: string | null }>;
+      event_dossiers?: {
+        dossiers: Array<{ id: string; title: string; summary_zh: string | null; category: string; existed: boolean }>;
+      };
+    }>(`/news/${encodeURIComponent(newsId)}/reading`, { signal }),
+  dossierDetail: (dossierId: string, signal?: AbortSignal) =>
+    request<{
+      id: string;
+      title: string;
+      summary_zh: string | null;
+      sources: Array<{
+        news_id: string;
+        title: string;
+        summary: string;
+        source: string;
+        url: string;
+        published_at: string | null;
+        fetched_at: string;
+      }>;
+    }>(`/dossiers/${encodeURIComponent(dossierId)}`, { signal }),
   dossiers: (params: { min_sources?: number; q?: string; has_analysis?: boolean; limit?: number } = {}, signal?: AbortSignal) => {
     const sp = new URLSearchParams();
     if (params.min_sources) sp.set("min_sources", String(params.min_sources));

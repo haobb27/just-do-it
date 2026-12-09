@@ -375,3 +375,26 @@ def test_outcome_verification_assistant_and_error_retrospective_loop(client, db_
     listed = client.get(f"/api/v1/forecasts/retrospectives?forecast_id={forecast_id}").json()
     assert listed["total"] == 1
     assert listed["summary"]["by_error_category"]["accurate"] == 1
+
+
+def test_team_passcode_setup_verify_change_and_review_gate(client, tmp_path, settings, monkeypatch):
+    key_file = tmp_path / "team_admin.json"
+    cfg = settings.model_copy(update={"team_key_file": key_file})
+    monkeypatch.setattr("app.api.get_settings", lambda: cfg)
+    monkeypatch.setattr("app.forecast_api.get_settings", lambda: cfg)
+
+    assert client.get("/api/v1/team/status").json() == {"configured": False, "unlocked": False}
+    setup = client.post("/api/v1/team/setup", json={"key": "initpass99"})
+    assert setup.status_code == 200 and setup.json()["configured"] is True
+
+    # Without X-Team-Key, internal review queue returns 401
+    assert client.get("/api/v1/review-queue").status_code == 401
+    assert client.post("/api/v1/team/verify", json={"key": "wrong-pass"}).status_code == 401
+    assert client.post("/api/v1/team/verify", json={"key": "initpass99"}).status_code == 200
+    assert client.get("/api/v1/review-queue", headers={"X-Team-Key": "initpass99"}).status_code == 200
+
+    # Change passcode cleanly
+    chg = client.post("/api/v1/team/change-key", json={"old_key": "initpass99", "new_key": "nextpass88"})
+    assert chg.status_code == 200 and chg.json()["changed"] is True
+    assert client.get("/api/v1/review-queue", headers={"X-Team-Key": "initpass99"}).status_code == 401
+    assert client.get("/api/v1/review-queue", headers={"X-Team-Key": "nextpass88"}).status_code == 200

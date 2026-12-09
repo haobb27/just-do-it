@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     demo_access_username: str = ""
     demo_access_password: SecretStr = SecretStr("")
     demo_allowed_hosts: list[str] = ["localhost", "127.0.0.1", "[::1]"]
+    team_admin_key: SecretStr = SecretStr("")
+    team_key_file: Path | None = ROOT / ".local" / "team_admin.json"
 
     @property
     def demo_access_configured(self) -> bool:

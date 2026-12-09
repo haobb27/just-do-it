@@ -49,6 +49,7 @@ from app.services.impact_reviews import ReviewInput, append_review, review_detai
 from app.services.llm_byok import resolve_request_llm_settings
 from app.services.review_queue import build_review_queue
 from app.services.scenario_forecasts import revision_context
+from app.services.team_auth import require_team_if_configured
 from app.services.translations import dataset_texts, text_translations
 from app.translation_models import TextTranslationsOut
 from app.world_schemas import DOMAINS
@@ -59,11 +60,13 @@ DB = Annotated[Session, Depends(get_db)]
 
 @router.get("/review-queue")
 def get_review_queue(
+    request: Request,
     db: DB,
     status: Literal["pending", "reviewed", "all"] = Query("pending"),
     domain: str | None = Query(None),
     include_demo: bool = Query(False),
 ):
+    require_team_if_configured(request, get_settings())
     return build_review_queue(db, status_filter=status, domain=domain, include_demo=include_demo)
 
 
@@ -96,7 +99,8 @@ def post_check_forecast_outcome(forecast_id: UUID, db: DB):
 
 
 @router.post("/forecasts/{forecast_id}/retrospectives", status_code=201)
-def post_forecast_retrospective(forecast_id: UUID, body: RetrospectiveCreate, db: DB):
+def post_forecast_retrospective(forecast_id: UUID, body: RetrospectiveCreate, request: Request, db: DB):
+    require_team_if_configured(request, get_settings())
     result = create_retrospective(db, forecast_id, body)
     db.commit()
     return result
@@ -132,7 +136,8 @@ def impact_history(event_id: UUID, impact_id: UUID, db: DB):
 
 
 @router.post("/events/{event_id}/impacts/{impact_id}/reviews", status_code=201)
-def decide_impact(event_id: UUID, impact_id: UUID, body: ReviewInput, db: DB):
+def decide_impact(event_id: UUID, impact_id: UUID, body: ReviewInput, request: Request, db: DB):
+    require_team_if_configured(request, get_settings())
     result = append_review(db, event_id, impact_id, body)
     db.commit()
     return result
@@ -226,7 +231,8 @@ def post_version(event_id: UUID, forecast_id: UUID, body: ForecastVersionCreate,
 
 
 @router.post("/events/{event_id}/forecasts/{forecast_id}/reviews", response_model=ForecastOut, status_code=201)
-def post_review(event_id: UUID, forecast_id: UUID, body: OutcomeReviewCreate, db: DB):
+def post_review(event_id: UUID, forecast_id: UUID, body: OutcomeReviewCreate, request: Request, db: DB):
+    require_team_if_configured(request, get_settings())
     forecast_event(db, event_id)
     result = review_forecast(db, find_forecast(db, event_id, forecast_id, lock=True), body)
     db.commit()

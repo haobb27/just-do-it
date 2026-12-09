@@ -59,6 +59,7 @@ def settings():
         demo_access_username="test-user",
         demo_access_password="TEST_ONLY_ACCESS_PASSWORD_32_CHARACTERS",
         demo_allowed_hosts=["testserver", "localhost", "127.0.0.1", "[::1]"],
+        team_key_file=None,
         log_level="WARNING",
     )
 
@@ -210,7 +211,9 @@ def api_app(settings, monkeypatch):
     monkeypatch.setattr(config, "get_settings", lambda: settings)
     main = importlib.import_module("app.main")
     api = importlib.import_module("app.api")
+    forecast_api = importlib.import_module("app.forecast_api")
     monkeypatch.setattr(api, "get_settings", lambda: settings)
+    monkeypatch.setattr(forecast_api, "get_settings", lambda: settings)
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(database, "get_settings", lambda: settings)
 

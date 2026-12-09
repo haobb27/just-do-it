@@ -122,19 +122,19 @@ export default function ForecastsLedger() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-            预测与核验账本
+            预测记录
           </h1>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-            跟踪全站可验证 M4 预测信标 · 官方来源自动核查助手 · 结算后误差归因复盘
+            记下每一条对未来的判断，到期后对照真实官方消息看看准不准
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {[
             ["", "全部"],
-            ["draft", "草案"],
+            ["draft", "待确认"],
             ["open", "观察中"],
-            ["awaiting_review", "待到期核验"],
-            ["resolved", "已结算"],
+            ["awaiting_review", "到期可对账"],
+            ["resolved", "已出结果"],
           ].map(([val, label]) => (
             <button
               key={val}
@@ -161,10 +161,10 @@ export default function ForecastsLedger() {
         <section className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {[
             { label: "预测总数", val: overview.summary.total },
-            { label: "草案 / 待审核", val: overview.summary.draft },
+            { label: "待确认", val: overview.summary.draft },
             { label: "观察中", val: overview.summary.open },
-            { label: "待到期核验", val: overview.summary.awaiting_review, accent: overview.summary.awaiting_review > 0 },
-            { label: "平均 Brier", val: overview.summary.mean_brier_score ?? "—" },
+            { label: "到期可对账", val: overview.summary.awaiting_review, accent: overview.summary.awaiting_review > 0 },
+            { label: "准确度得分", val: overview.summary.mean_brier_score ?? "—" },
           ].map((m) => (
             <div
               key={m.label}
@@ -247,13 +247,13 @@ export default function ForecastsLedger() {
       {/* Forecast Items List */}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold" style={{ color: "var(--text-bright)" }}>
-          预测命题清单（{overview?.items.length ?? 0}）
+          全部看点清单（{overview?.items.length ?? 0}）
         </h2>
         {loading ? (
-          <div className="text-xs p-6" style={{ color: "var(--text-dim)" }}>载入预测账本…</div>
+          <div className="text-xs p-6" style={{ color: "var(--text-dim)" }}>载入预测记录…</div>
         ) : !overview || overview.items.length === 0 ? (
           <div className="rounded-2xl border p-8 text-center text-xs" style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}>
-            当前暂无符合条件的预测记录，可在 3D 预测沙盘点击「+ 生成 M4 预测信标」创建。
+            暂时还没有预测记录，可以在“未来走向图”里点「+ 记一条后续看点」添加。
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -279,7 +279,7 @@ export default function ForecastsLedger() {
                       className="px-2.5 py-1 rounded-lg border text-[11.5px] hover:border-white/25"
                       style={{ borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
                     >
-                      3D 沙盘 →
+                      看走向图 →
                     </Link>
                     {(item.status === "open" || item.status === "awaiting_review") && (
                       <button
@@ -289,7 +289,7 @@ export default function ForecastsLedger() {
                         className="px-2.5 py-1 rounded-lg text-[11.5px] border"
                         style={{ background: "var(--tone-beacon-bg)", borderColor: "rgba(217,199,158,0.35)", color: "var(--tone-beacon)" }}
                       >
-                        {checkingId === item.id ? "核查中…" : "自动核查结果"}
+                        {checkingId === item.id ? "核对中…" : "看看准不准"}
                       </button>
                     )}
                     {(item.status === "resolved" || item.status === "undeterminable") && (
@@ -299,7 +299,7 @@ export default function ForecastsLedger() {
                         className="px-2.5 py-1 rounded-lg text-[11.5px] border"
                         style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
                       >
-                        记录误差复盘
+                        写复盘小结
                       </button>
                     )}
                   </div>

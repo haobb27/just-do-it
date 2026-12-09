@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ByokModal from "@/components/byok-modal";
 import EntitiesStudio from "@/components/entities-studio";
 import IntelligenceFeed from "@/components/intelligence-feed";
+import NewsArticleDetail from "@/components/news-article-detail";
 import PredictStudio from "@/components/predict-studio";
 import { api } from "@/lib/api";
 import { clearByokConfig, getByokHeaders } from "@/lib/byok";
@@ -84,11 +85,33 @@ describe("FutureLens v2.0 frontend redesign", () => {
     });
 
     render(<IntelligenceFeed />);
-    expect(await screen.findByRole("heading", { name: "情报全流" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "全部动态" })).toBeInTheDocument();
     expect(await screen.findByText("九巨头联署后量子密码迁移声明")).toBeInTheDocument();
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
-    expect(screen.getByText(/3 源印证/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "打开 3D 推演 →" })).toHaveAttribute("href", `/predict?eventId=${event.id}`);
+    expect(screen.getByText(/3 家报道/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看未来走向 →" })).toHaveAttribute("href", `/predict?eventId=${event.id}`);
+    expect(screen.getByRole("link", { name: newsItem.title })).toHaveAttribute("href", `/news/${newsItem.id}`);
+  });
+
+  it("renders NewsArticleDetail with clean brief, source, original link, and related follow-ups", async () => {
+    vi.spyOn(v2Api, "newsReading").mockResolvedValue({
+      news: newsItem,
+      state: "new",
+      excerpts: [],
+      event_dossiers: { dossiers: [] },
+    });
+    vi.spyOn(api, "news").mockResolvedValue({
+      items: [{ ...newsItem, id: "other-1", title: "关联后续报道测试标题" }],
+      total: 1,
+      limit: 8,
+      offset: 0,
+    });
+
+    render(<NewsArticleDetail id={newsItem.id} />);
+    expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
+    expect(screen.getByText("简要导读")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "阅读原文 ↗" })).toHaveAttribute("href", newsItem.url);
+    expect(await screen.findByText("关联后续报道测试标题")).toBeInTheDocument();
   });
 
   it("renders PredictStudio with 3D canvas, built-in news switcher, and B3 forecast draft trigger", async () => {
@@ -107,15 +130,15 @@ describe("FutureLens v2.0 frontend redesign", () => {
     });
 
     render(<PredictStudio />);
-    expect(await screen.findByLabelText("3D 透镜因果汇聚与未来支线画布")).toBeInTheDocument();
-    expect(await screen.findByText("3. 本次具体可检验变化")).toBeInTheDocument();
+    expect(await screen.findByLabelText("3D 未来走向图画布")).toBeInTheDocument();
+    expect(await screen.findByText("这次具体变了什么")).toBeInTheDocument();
 
     // Open built-in news switcher right inside Prediction Studio
     fireEvent.click(screen.getByRole("button", { name: /切换新闻/ }));
-    expect(await screen.findByPlaceholderText("搜索已推演事件、多源卷宗或任意新闻…")).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText("搜一条新闻或热议事件…")).toBeInTheDocument();
 
     // Trigger AI forecast draft suggestion
-    fireEvent.click(screen.getByRole("button", { name: "+ 生成 M4 预测信标" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ 记一条后续看点" }));
     await waitFor(() => expect(suggestSpy).toHaveBeenCalledWith(event.id, { max_suggestions: 2, save_as_drafts: true }));
   });
 

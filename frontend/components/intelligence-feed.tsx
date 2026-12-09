@@ -11,11 +11,11 @@ import { v2Api, type DossierListItem, type EntityListItem } from "@/lib/v2-api";
 type FeedTab = "all" | "official" | "dossier" | "analyzed" | "pending";
 
 const FEED_TABS: Array<{ id: FeedTab; label: string }> = [
-  { id: "all", label: "全部情报" },
-  { id: "official", label: "一手官方" },
-  { id: "dossier", label: "多源卷宗" },
-  { id: "analyzed", label: "已建支线" },
-  { id: "pending", label: "待推演" },
+  { id: "all", label: "全部" },
+  { id: "official", label: "官方一手" },
+  { id: "dossier", label: "多方报道" },
+  { id: "analyzed", label: "已有走向" },
+  { id: "pending", label: "还没看" },
 ];
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
@@ -45,15 +45,15 @@ function displayTitle(item: NewsOut): string {
 }
 
 function displaySummary(item: NewsOut): string {
-  return item.translation?.summary_zh || item.summary || "暂无摘要，点击进入推演台抓取一手原文。";
+  return item.translation?.summary_zh || item.summary || "暂无简介，点开即可查看原文和后续走向。";
 }
 
 function sourceTag(item: NewsOut): string {
-  if (item.source_kind === "official") return "一手官方";
-  if (item.source_kind === "aggregator") return "精选热点";
-  if (item.source_kind === "research") return "前沿研究";
-  if (item.source_kind === "media" || item.source_kind === "publisher") return "深度媒体";
-  return "公开情报";
+  if (item.source_kind === "official") return "官方发布";
+  if (item.source_kind === "aggregator") return "热门精选";
+  if (item.source_kind === "research") return "研究机构";
+  if (item.source_kind === "media" || item.source_kind === "publisher") return "媒体报道";
+  return "公开消息";
 }
 
 export default function IntelligenceFeed() {
@@ -164,10 +164,10 @@ export default function IntelligenceFeed() {
     setBanner(null);
     try {
       const res = await api.ingest();
-      setBanner(`已同步公开情报源：新增 ${res.inserted} 条资讯。`);
+      setBanner(`刷新完成：新拉取 ${res.inserted} 条消息。`);
       await loadData();
     } catch (err) {
-      setBanner(`同步失败：${errorMessage(err)}`);
+      setBanner(`刷新失败：${errorMessage(err)}`);
     } finally {
       setBusyAction(null);
     }
@@ -178,10 +178,10 @@ export default function IntelligenceFeed() {
     setBanner(null);
     try {
       const res = await v2Api.autoCluster({ days: 30 });
-      setBanner(`多源聚类完成：扫描 ${res.scanned} 条，发现 ${res.clusters_found} 个多源簇（新建 ${res.dossiers_created} 个卷宗）。`);
+      setBanner(`整理完成：从 ${res.scanned} 条消息里合并了 ${res.clusters_found} 件多方热议大事。`);
       await loadData();
     } catch (err) {
-      setBanner(`聚类失败：${errorMessage(err)}`);
+      setBanner(`合并失败：${errorMessage(err)}`);
     } finally {
       setBusyAction(null);
     }
@@ -192,10 +192,10 @@ export default function IntelligenceFeed() {
     setBanner(null);
     try {
       const res = await v2Api.autoAnalyzeNews({ max_items: 3 });
-      setBanner(`高信号批量推演完成：选中 ${res.selected} 条，成功生成 ${res.analyzed} 条因果推演${res.failed ? `（失败 ${res.failed} 条）` : ""}。`);
+      setBanner(`批量分析完成：处理了 ${res.selected} 条重要消息，成功生成 ${res.analyzed} 条未来走向${res.failed ? `（${res.failed} 条未完成）` : ""}。`);
       await loadData();
     } catch (err) {
-      setBanner(`批量推演未完成：${errorMessage(err)}`);
+      setBanner(`批量分析未完成：${errorMessage(err)}`);
     } finally {
       setBusyAction(null);
     }
@@ -254,7 +254,7 @@ export default function IntelligenceFeed() {
             </div>
 
             <div className="text-xs technical flex items-center gap-2" style={{ color: "var(--text-dim)" }}>
-              <span>共 {total} 条情报</span>
+              <span>共 {total} 条动态</span>
               {queryText && (
                 <button
                   type="button"
@@ -286,14 +286,14 @@ export default function IntelligenceFeed() {
                   >
                     <div className="flex items-center justify-between gap-3 text-xs mb-2">
                       <span className="technical" style={{ color: "var(--text-dim)" }}>
-                        多源卷宗 #{idx + 1} · {d.category}
+                        热议大事 #{idx + 1}
                       </span>
                       <div className="flex items-center gap-2 technical">
                         <span className="px-2.5 py-0.5 rounded-full border" style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}>
-                          {d.source_count} 源交叉印证
+                          {d.source_count} 家报道
                         </span>
                         {d.captured_page_count > 0 && (
-                          <span style={{ color: "var(--text-secondary)" }}>{d.captured_page_count} 篇一手原文</span>
+                          <span style={{ color: "var(--text-secondary)" }}>含 {d.captured_page_count} 篇官网原文</span>
                         )}
                       </div>
                     </div>
@@ -348,6 +348,7 @@ export default function IntelligenceFeed() {
                   {/* Timeline Spine + Spacious Spotlight Hover Cards */}
                   <div className="fl-timeline-group space-y-4">
                     {group.items.map(({ item, time }) => {
+                      const detailHref = `/news/${encodeURIComponent(item.id)}`;
                       const predictHref = item.event_id
                         ? `/predict?eventId=${encodeURIComponent(item.event_id)}`
                         : `/predict?newsId=${encodeURIComponent(item.id)}`;
@@ -371,7 +372,7 @@ export default function IntelligenceFeed() {
 
                           <div
                             className="fl-feed-card cursor-pointer"
-                            onClick={() => router.push(predictHref)}
+                            onClick={() => router.push(detailHref)}
                           >
                             {/* Top Meta Row */}
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[12.5px]">
@@ -403,7 +404,7 @@ export default function IntelligenceFeed() {
                                     color: hasEvent ? "var(--tone-pos)" : "var(--text-dim)",
                                   }}
                                 >
-                                  {hasEvent ? "● 已建 3D 支线" : "○ 待推演"}
+                                  {hasEvent ? "● 已有走向" : "○ 点击看走向"}
                                 </span>
                                 {outUrl && (
                                   <a
@@ -413,7 +414,7 @@ export default function IntelligenceFeed() {
                                     onClick={(e) => e.stopPropagation()}
                                     className="px-1.5 py-0.5 rounded text-[11.5px] hover:bg-white/10 transition"
                                     style={{ color: "var(--text-dim)" }}
-                                    title="查看原始出处"
+                                    title="查看原始报道"
                                   >
                                     原文 ↗
                                   </a>
@@ -421,9 +422,9 @@ export default function IntelligenceFeed() {
                               </div>
                             </div>
 
-                            {/* Upscaled Crisp Title */}
+                            {/* Upscaled Crisp Title -> Opens clean reading detail page */}
                             <h3 className="fl-feed-title">
-                              <Link href={predictHref} onClick={(e) => e.stopPropagation()}>
+                              <Link href={detailHref} onClick={(e) => e.stopPropagation()}>
                                 {displayTitle(item)}
                               </Link>
                             </h3>
@@ -440,10 +441,10 @@ export default function IntelligenceFeed() {
                             >
                               <span className="truncate flex-1 min-w-[180px]" style={{ color: "var(--text-dim)" }}>
                                 {item.related_sources && item.related_sources.length > 0
-                                  ? `交叉印证源：${item.related_sources.join(" · ")}`
+                                  ? `相关报道：${item.related_sources.join(" · ")}`
                                   : hasEvent
-                                    ? "已完成五步底层因果与历史脉络绑定，可在 3D 沙盘继续深挖二阶支线"
-                                    : "点击载入 3D 未来透镜，自动回溯历史脉络并推演未来支线"}
+                                    ? "已梳理来龙去脉与后续可能变化，点开继续往下看"
+                                    : "点开即可串起过往动态，看看接下来会怎么发展"}
                               </span>
                               <Link
                                 href={predictHref}
@@ -451,7 +452,7 @@ export default function IntelligenceFeed() {
                                 className="fl-feed-cta px-3 py-1 rounded-lg text-xs font-medium border shrink-0"
                                 style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
                               >
-                                {hasEvent ? "打开 3D 推演 →" : "推演未来支线 →"}
+                                {hasEvent ? "查看未来走向 →" : "看看后续影响 →"}
                               </Link>
                             </div>
                           </div>
@@ -499,7 +500,7 @@ export default function IntelligenceFeed() {
           aria-label="情报全流控制台与多源焦点"
           className="xl:col-span-4 xl:sticky xl:top-7 space-y-5 order-1 xl:order-2"
         >
-          {/* Panel 1: 情报全流 Control Card */}
+          {/* Panel 1: 全部动态 Control Card */}
           <div
             className="rounded-2xl border p-5 space-y-4"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
@@ -507,14 +508,14 @@ export default function IntelligenceFeed() {
             <div>
               <div className="flex items-center justify-between gap-2">
                 <h1 className="text-[20px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-                  情报全流
+                  全部动态
                 </h1>
                 <span className="text-xs technical" style={{ color: "var(--text-dim)" }}>
-                  {total} 条 · {dossierTotal} 卷宗
+                  {total} 条 · {dossierTotal} 件大事
                 </span>
               </div>
               <p className="text-[12.5px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                跨日期全量高信号聚合 · 左侧悬浮聚焦阅读 · 点击任一卡片直达 3D 未来支线沙盘
+                按时间汇总值得关注的重要消息，点开任意一条即可看它的来龙去脉与后续影响
               </p>
             </div>
 
@@ -531,8 +532,8 @@ export default function IntelligenceFeed() {
                     setOffset(0);
                   }
                 }}
-                placeholder="搜索标题、摘要、公司…"
-                aria-label="搜索情报"
+                placeholder="搜标题、公司或关键词…"
+                aria-label="搜索动态"
                 className="w-full pl-3.5 pr-9 py-2 text-[13px] rounded-xl border transition focus:border-white/30"
                 style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
               />
@@ -553,7 +554,7 @@ export default function IntelligenceFeed() {
                 className="px-2.5 py-2 rounded-xl text-xs border transition hover:border-white/25 text-center"
                 style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
               >
-                {busyAction === "sync" ? "同步中…" : "↻ 同步情报"}
+                {busyAction === "sync" ? "刷新中…" : "↻ 刷新消息"}
               </button>
               <button
                 type="button"
@@ -562,7 +563,7 @@ export default function IntelligenceFeed() {
                 className="px-2.5 py-2 rounded-xl text-xs border transition hover:border-white/25 text-center"
                 style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
               >
-                {busyAction === "cluster" ? "聚类中…" : "◎ 多源聚卷"}
+                {busyAction === "cluster" ? "整理中…" : "◎ 合并同题"}
               </button>
               <button
                 type="button"
@@ -570,14 +571,14 @@ export default function IntelligenceFeed() {
                 onClick={handleBatchAutoAnalyze}
                 className="px-2.5 py-2 rounded-xl text-xs border transition hover:border-white/30 text-center font-medium"
                 style={{ background: "rgba(240,242,246,0.09)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
-                title="按当前配置模型（支持 BYOK 自填 API）自动分析前 3 条高信号未推演资讯"
+                title="自动分析最近 3 条还没看过的重要消息"
               >
-                {busyAction === "analyze" ? "推演中…" : "✦ 批推 (3)"}
+                {busyAction === "analyze" ? "分析中…" : "✦ 自动分析 3 条"}
               </button>
             </div>
 
             <label className="flex items-center justify-between pt-1 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
-              <span>高信号降噪（自动过滤目录与补丁）</span>
+              <span>只看重要消息（隐藏琐碎更新）</span>
               <input
                 type="checkbox"
                 checked={highSignalOnly}
@@ -616,7 +617,7 @@ export default function IntelligenceFeed() {
                 <div className="flex items-center gap-2">
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--text-bright)" }} />
                   <h2 className="text-[13px] font-medium" style={{ color: "var(--text-bright)" }}>
-                    多源推演焦点
+                    近期热议大事
                   </h2>
                 </div>
                 <Link
@@ -624,7 +625,7 @@ export default function IntelligenceFeed() {
                   className="text-xs transition opacity-75 hover:opacity-100"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  进入 3D 沙盘 →
+                  看未来走向 →
                 </Link>
               </div>
 
@@ -649,14 +650,14 @@ export default function IntelligenceFeed() {
                       </div>
                       <div className="flex items-center justify-between pl-6 text-[11.5px] technical">
                         <span style={{ color: "var(--text-dim)" }}>
-                          {d.source_count} 源印证{d.captured_page_count > 0 ? ` · ${d.captured_page_count} 原文` : ""}
+                          {d.source_count} 家报道{d.captured_page_count > 0 ? ` · ${d.captured_page_count} 篇原文` : ""}
                         </span>
                         <span
                           style={{
                             color: d.has_analysis ? "var(--tone-pos)" : "var(--text-secondary)",
                           }}
                         >
-                          {d.has_analysis ? "3D 支线 →" : "去推演 →"}
+                          {d.has_analysis ? "看走向 →" : "去分析 →"}
                         </span>
                       </div>
                     </Link>
@@ -669,16 +670,16 @@ export default function IntelligenceFeed() {
           {/* Panel 3: High-Frequency Tracked Entities Quick Filter */}
           {topEntities.length > 0 && (
             <section
-              aria-label="高频追踪主体"
+              aria-label="常提到的公司与技术"
               className="rounded-2xl border p-4 space-y-3"
               style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
               <div className="flex items-center justify-between">
                 <h2 className="text-[13px] font-medium" style={{ color: "var(--text-bright)" }}>
-                  高频因果主体
+                  常提到的公司与技术
                 </h2>
                 <Link href="/entities" className="text-xs opacity-75 hover:opacity-100" style={{ color: "var(--text-secondary)" }}>
-                  完整脉络 →
+                  过往动态 →
                 </Link>
               </div>
               <div className="flex flex-wrap gap-1.5">
