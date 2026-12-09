@@ -209,6 +209,9 @@ def build_byok_settings(
             "llm_api_key": SecretStr(cleaned_key),
             # User brings their own key / local Ollama, so do not block on server-billed 0-call limit
             "llm_max_calls": max(base_settings.llm_max_calls, 10_000),
+            # Give thinking-capable models (e.g. deepseek-flash / deepseek-v4-pro / gemini-4) generous output & timeout budget
+            "llm_max_tokens": max(base_settings.llm_max_tokens, 8192),
+            "llm_timeout_seconds": max(base_settings.llm_timeout_seconds, 90.0),
             "catalog_analysis_enabled": True,
         }
     )

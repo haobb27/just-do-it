@@ -1133,6 +1133,57 @@ export default function PredictStudio() {
             className="w-full lg:w-[370px] shrink-0 rounded-2xl border p-4 overflow-y-auto space-y-4"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
           >
+            {/* Always-Visible Mapped Global Market Assets Live Strip (Q1 Quant Anchor) */}
+            {event && marketAssets.length > 0 && (
+              <div
+                aria-label="相关全球资产实时行情"
+                className="p-3 rounded-xl border space-y-2"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+              >
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <span className="font-medium" style={{ color: "var(--text-bright)" }}>
+                    📈 相关全球资产实时行情
+                  </span>
+                  <span style={{ color: "var(--text-dim)" }}>近 1 日涨跌</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {marketAssets.slice(0, 4).map((a) => {
+                    const chg = a.change_1d_pct;
+                    const color =
+                      typeof chg === "number" && chg > 0
+                        ? "var(--tone-pos)"
+                        : typeof chg === "number" && chg < 0
+                          ? "var(--tone-neg)"
+                          : "var(--text-secondary)";
+                    return (
+                      <div
+                        key={a.ticker}
+                        className="px-2.5 py-1.5 rounded-lg border text-[11px] technical flex items-center justify-between gap-1.5"
+                        style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate" style={{ color: "var(--text-bright)" }}>
+                            {a.ticker}
+                          </div>
+                          <div className="text-[10px] truncate" style={{ color: "var(--text-dim)" }}>
+                            {a.name_zh}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div style={{ color: "var(--text-primary)" }}>
+                            {a.price !== null ? `$${a.price}` : "--"}
+                          </div>
+                          <div style={{ color }}>
+                            {typeof chg === "number" ? (chg >= 0 ? `+${chg}%` : `${chg}%`) : "--"}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {!selectedNode ? (
               <div className="text-xs py-8 text-center" style={{ color: "var(--text-dim)" }}>
                 点击画布上的任意小球查看详情
@@ -1291,43 +1342,6 @@ export default function PredictStudio() {
                         </button>
                       </div>
                     )}
-                  </div>
-                )}
-
-                {/* Mapped Global Market Assets Live Strip (Q1 Quant Bridge) */}
-                {marketAssets.length > 0 && (
-                  <div
-                    className="p-3 rounded-xl border space-y-2"
-                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
-                  >
-                    <div className="text-[11.5px] font-medium" style={{ color: "var(--text-bright)" }}>
-                      相关全球资产行情参考
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {marketAssets.map((a) => {
-                        const chg = a.change_1d_pct;
-                        const color =
-                          typeof chg === "number" && chg > 0
-                            ? "var(--tone-pos)"
-                            : typeof chg === "number" && chg < 0
-                              ? "var(--tone-neg)"
-                              : "var(--text-secondary)";
-                        return (
-                          <div
-                            key={a.ticker}
-                            className="px-2 py-1 rounded-lg border text-[11px] technical flex items-center gap-1.5"
-                            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-                          >
-                            <span style={{ color: "var(--text-bright)" }}>{a.ticker}</span>
-                            <span style={{ color: "var(--text-dim)" }}>{a.name_zh}</span>
-                            {a.price !== null && <span style={{ color: "var(--text-primary)" }}>${a.price}</span>}
-                            {typeof chg === "number" && (
-                              <span style={{ color }}>{chg >= 0 ? `+${chg}%` : `${chg}%`}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
                   </div>
                 )}
 

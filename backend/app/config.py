@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = ""
-    llm_timeout_seconds: float = Field(default=60, ge=1, le=180)
-    llm_max_tokens: int = Field(default=4000, ge=500, le=16000)
+    llm_timeout_seconds: float = Field(default=90, ge=1, le=240)
+    llm_max_tokens: int = Field(default=8192, ge=500, le=32000)
     llm_max_calls: int = Field(default=0, ge=0, le=1_000_000)
     local_translation_dir: Path | None = None
     feed_timeout_seconds: float = Field(default=20, ge=1, le=60)

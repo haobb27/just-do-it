@@ -37,17 +37,39 @@ _QUOTE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL_SECONDS = 300.0
 
 
-def map_text_to_tickers(*texts: str, limit: int = 3) -> list[dict[str, str]]:
-    """Deterministically map news/event/impact text to relevant global market tickers."""
+DOMAIN_FALLBACK_TICKERS: dict[str, list[str]] = {
+    "ai": ["NVDA", "QQQ", "SMH"],
+    "technology_policy": ["SMH", "NVDA", "QQQ"],
+    "macroeconomics": ["SPY", "TLT", "GLD"],
+    "finance": ["SPY", "TLT", "BTC-USD"],
+    "geopolitics": ["GLD", "USO", "ITA"],
+    "international_politics": ["GLD", "USO", "SPY"],
+    "policy_regulation": ["QQQ", "SPY", "TLT"],
+    "energy_climate": ["USO", "XLE", "GLD"],
+}
+
+
+def map_text_to_tickers(*texts: str, domain: str | None = None, limit: int = 3) -> list[dict[str, str]]:
+    """Deterministically map news/event/impact text to relevant global market tickers (with domain benchmark fallback)."""
     combined = " ".join(t for t in texts if t)
-    if not combined.strip():
-        return []
     hits: list[dict[str, str]] = []
-    for ticker, name_zh, sector, regex in _COMPILED_ASSETS:
-        if regex.search(combined):
-            hits.append({"ticker": ticker, "name_zh": name_zh, "sector": sector})
-            if len(hits) >= limit:
-                break
+    seen: set[str] = set()
+    if combined.strip():
+        for ticker, name_zh, sector, regex in _COMPILED_ASSETS:
+            if regex.search(combined):
+                hits.append({"ticker": ticker, "name_zh": name_zh, "sector": sector})
+                seen.add(ticker)
+                if len(hits) >= limit:
+                    return hits
+    if domain and len(hits) < min(2, limit):
+        by_ticker = {a["ticker"]: a for a in ASSET_CATALOG}
+        for tk in DOMAIN_FALLBACK_TICKERS.get(domain, ["SPY", "QQQ"]):
+            if tk not in seen and tk in by_ticker:
+                info = by_ticker[tk]
+                hits.append({"ticker": tk, "name_zh": info["name_zh"], "sector": info["sector"]})
+                seen.add(tk)
+                if len(hits) >= min(2, limit):
+                    break
     return hits
 
 

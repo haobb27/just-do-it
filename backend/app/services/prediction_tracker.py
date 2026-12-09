@@ -293,7 +293,7 @@ def _call_verify_llm(
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ],
         "temperature": 0,
-        "max_tokens": 500,
+        "max_tokens": min(settings.llm_max_tokens, 2400),
         "response_format": {"type": "json_object"},
     }
     if client is not None:

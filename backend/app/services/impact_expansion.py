@@ -137,7 +137,7 @@ class ExpansionModelAdapter:
                         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
                     ],
                     "temperature": 0,
-                    "max_tokens": min(self.settings.llm_max_tokens, 3000),
+                    "max_tokens": min(self.settings.llm_max_tokens, 8192),
                     "response_format": {"type": "json_object"},
                 },
             ) as response:

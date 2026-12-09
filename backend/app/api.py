@@ -553,7 +553,7 @@ def market_quotes(tickers: str = Query(..., min_length=1, max_length=120)):
 def event_market_context(event_id: UUID, db: DB):
     event = find_event(db, event_id)
     settings = get_settings()
-    mapped = map_text_to_tickers(event.title, event.summary, limit=4)
+    mapped = map_text_to_tickers(event.title, event.summary, domain=event.domain, limit=4)
     quotes = []
     for item in mapped:
         q = fetch_yahoo_quote(item["ticker"], settings)
