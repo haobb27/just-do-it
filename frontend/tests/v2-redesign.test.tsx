@@ -54,6 +54,7 @@ beforeEach(() => {
 
 describe("FutureLens v2.0 frontend redesign", () => {
   it("renders IntelligenceFeed with multi-source focus leaderboard and spotlight timeline cards", async () => {
+    vi.spyOn(v2Api, "entities").mockResolvedValue({ total: 0, limit: 10, offset: 0, items: [] });
     vi.spyOn(api, "news").mockResolvedValue({
       items: [{ ...newsItem, event_id: event.id, related_sources: ["TechCrunch"] }],
       total: 1,
@@ -83,9 +84,10 @@ describe("FutureLens v2.0 frontend redesign", () => {
     });
 
     render(<IntelligenceFeed />);
+    expect(await screen.findByRole("heading", { name: "情报全流" })).toBeInTheDocument();
     expect(await screen.findByText("九巨头联署后量子密码迁移声明")).toBeInTheDocument();
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
-    expect(screen.getByText("3 源印证")).toBeInTheDocument();
+    expect(screen.getByText(/3 源印证/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "打开 3D 推演 →" })).toHaveAttribute("href", `/predict?eventId=${event.id}`);
   });
 

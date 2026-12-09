@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import { safeUrl } from "@/lib/format";
 import type { NewsOut } from "@/lib/types";
-import { v2Api, type DossierListItem } from "@/lib/v2-api";
+import { v2Api, type DossierListItem, type EntityListItem } from "@/lib/v2-api";
 
 type FeedTab = "all" | "official" | "dossier" | "analyzed" | "pending";
 
@@ -25,7 +25,6 @@ function toBeijingParts(iso: string | null): { dateKey: string; dateLabel: strin
   if (Number.isNaN(d.getTime())) {
     return { dateKey: "unknown", dateLabel: "近期", weekday: "", time: "--:--" };
   }
-  // Convert to UTC+8 reliably
   const utcMs = d.getTime() + d.getTimezoneOffset() * 60_000;
   const bj = new Date(utcMs + 8 * 3600_000);
   const y = bj.getFullYear();
@@ -71,13 +70,14 @@ export default function IntelligenceFeed() {
   const [news, setNews] = useState<NewsOut[]>([]);
   const [total, setTotal] = useState(0);
   const [dossiers, setDossiers] = useState<DossierListItem[]>([]);
+  const [dossierTotal, setDossierTotal] = useState(0);
+  const [topEntities, setTopEntities] = useState<EntityListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
-  // `/` keyboard shortcut to focus search (just like AIHOT)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
@@ -87,6 +87,15 @@ export default function IntelligenceFeed() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    v2Api
+      .entities({ limit: 10 }, controller.signal)
+      .then((res) => setTopEntities(res.items))
+      .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
@@ -108,11 +117,12 @@ export default function IntelligenceFeed() {
           },
           signal,
         ),
-        v2Api.dossiers({ min_sources: 2, q: queryText || undefined, limit: tab === "dossier" ? 20 : 5 }, signal),
+        v2Api.dossiers({ min_sources: 2, q: queryText || undefined, limit: tab === "dossier" ? 24 : 8 }, signal),
       ]);
       setNews(newsPage.items);
       setTotal(newsPage.total);
       setDossiers(dossierPage.items);
+      setDossierTotal(dossierPage.total);
     } catch (err) {
       if (signal?.aborted) return;
       setError(errorMessage(err));
@@ -197,251 +207,146 @@ export default function IntelligenceFeed() {
     setQueryText(searchInput.trim());
   };
 
+  const applyQuickQuery = (term: string) => {
+    const next = queryText === term ? "" : term;
+    setSearchInput(next);
+    setQueryText(next);
+    setOffset(0);
+  };
+
   return (
-    <div className="max-w-4xl mx-auto px-5 sm:px-8 pt-7 pb-20 space-y-6">
-      {/* Top Header */}
-      <header className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-              今日情报全流
-            </h1>
-            <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-              全量高信号呈现 · 悬浮聚焦 · 点击任意一条即可进入 3D 未来支线推演
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={handleSyncFeeds}
-              className="px-3 py-1.5 rounded-lg text-xs border transition hover:border-white/25"
-              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
-            >
-              {busyAction === "sync" ? "同步中…" : "↻ 同步情报"}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={handleAutoCluster}
-              className="px-3 py-1.5 rounded-lg text-xs border transition hover:border-white/25"
-              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
-            >
-              {busyAction === "cluster" ? "聚类中…" : "◎ 多源聚卷"}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={handleBatchAutoAnalyze}
-              className="px-3 py-1.5 rounded-lg text-xs border transition hover:border-white/30"
-              style={{ background: "rgba(240,242,246,0.08)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
-              title="按当前配置模型（支持 BYOK 自填 API）自动分析前 3 条高信号未推演资讯"
-            >
-              {busyAction === "analyze" ? "推演中…" : "✦ 高信号批推 (3)"}
-            </button>
-          </div>
-        </div>
-
-        {/* Filter Pills + Search Box (AIHOT-inspired clean horizontal toolbar) */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="情报筛选">
-            {FEED_TABS.map((t) => {
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => {
-                    setTab(t.id);
-                    setOffset(0);
-                  }}
-                  className="px-3 py-1.5 rounded-full text-xs transition border"
-                  style={{
-                    background: active ? "rgba(240,242,246,0.12)" : "transparent",
-                    borderColor: active ? "rgba(240,242,246,0.24)" : "transparent",
-                    color: active ? "var(--text-bright)" : "var(--text-secondary)",
-                    fontWeight: active ? 550 : 400,
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <form onSubmit={submitSearch} className="relative flex-1 min-w-[210px] max-w-[290px]">
-            <input
-              ref={searchRef}
-              type="search"
-              value={searchInput}
-              onChange={(e) => {
-                setSearchInput(e.target.value);
-                if (!e.target.value.trim() && queryText) {
-                  setQueryText("");
-                  setOffset(0);
-                }
-              }}
-              placeholder="搜索标题、摘要、公司…"
-              aria-label="搜索情报"
-              className="w-full pl-3 pr-8 py-1.5 text-xs rounded-full border transition focus:border-white/30"
-              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
-            />
-            <span
-              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] px-1.5 py-0.5 rounded border technical"
-              style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}
-            >
-              /
-            </span>
-          </form>
-        </div>
-
-        {banner && (
+    <div className="max-w-[1480px] mx-auto px-6 lg:px-10 pt-7 pb-20">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+        {/* ====================================================================
+            LEFT MAIN COLUMN (8 cols / ~67%): Chronological Timeline & Cards
+            ==================================================================== */}
+        <section aria-label="时间轴情报主阅读区" className="xl:col-span-8 min-w-0 space-y-6 order-2 xl:order-1">
+          {/* Clean Top Filter Pill Strip */}
           <div
-            className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs"
-            style={{ background: "var(--bg-surface)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
-          >
-            <span>{banner}</span>
-            <button type="button" onClick={() => setBanner(null)} className="text-[11px] opacity-60 hover:opacity-100">
-              收起
-            </button>
-          </div>
-        )}
-        {error && <div className="error-banner">{error}</div>}
-      </header>
-
-      {/* Top Band: Multi-Source Dossier Focus Leaderboard (Differentiated from AIHOT Hot List) */}
-      {dossiers.length > 0 && (
-        <section
-          aria-label="今日多源推演焦点"
-          className="rounded-2xl border overflow-hidden"
-          style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-        >
-          <div
-            className="flex items-center justify-between px-4 py-3 border-b"
+            className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--text-bright)" }} />
-              <h2 className="text-xs font-medium tracking-wide" style={{ color: "var(--text-bright)" }}>
-                {tab === "dossier" ? `全部多源汇聚卷宗（${dossiers.length}）` : "多源推演焦点 · 已交叉印证事件"}
-              </h2>
+            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="情报筛选">
+              {FEED_TABS.map((t) => {
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      setTab(t.id);
+                      setOffset(0);
+                    }}
+                    className="px-3.5 py-1.5 rounded-full text-[13px] transition border"
+                    style={{
+                      background: active ? "rgba(240,242,246,0.12)" : "transparent",
+                      borderColor: active ? "rgba(240,242,246,0.25)" : "transparent",
+                      color: active ? "var(--text-bright)" : "var(--text-secondary)",
+                      fontWeight: active ? 560 : 420,
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
-            <Link
-              href="/predict"
-              className="text-xs transition hover:opacity-100 opacity-70"
-              style={{ color: "var(--text-primary)" }}
-            >
-              进入 3D 沙盘 →
-            </Link>
-          </div>
 
-          <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-            {dossiers.map((d, idx) => {
-              const targetHref = d.latest_analysis_event_id
-                ? `/predict?eventId=${encodeURIComponent(d.latest_analysis_event_id)}`
-                : `/predict?dossierId=${encodeURIComponent(d.id)}`;
-              return (
-                <Link
-                  key={d.id}
-                  href={targetHref}
-                  className="fl-hot-row flex items-center justify-between gap-4 px-4 py-2.5"
+            <div className="text-xs technical flex items-center gap-2" style={{ color: "var(--text-dim)" }}>
+              <span>共 {total} 条情报</span>
+              {queryText && (
+                <button
+                  type="button"
+                  onClick={() => applyQuickQuery(queryText)}
+                  className="px-2 py-0.5 rounded-full border hover:border-white/25"
+                  style={{ borderColor: "var(--border-default)", color: "var(--text-bright)" }}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-4 text-xs technical text-right shrink-0" style={{ color: idx < 3 ? "var(--text-primary)" : "var(--text-dim)" }}>
-                      {idx + 1}
-                    </span>
-                    <span className="fl-hot-title text-[13.5px] truncate transition" style={{ color: "var(--text-primary)" }}>
-                      {d.title}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5 shrink-0 text-[11.5px] technical">
-                    <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}>
-                      {d.source_count} 源印证
-                    </span>
-                    {d.captured_page_count > 0 && (
-                      <span className="hidden sm:inline" style={{ color: "var(--text-dim)" }}>
-                        {d.captured_page_count} 原文
-                      </span>
-                    )}
-                    <span
-                      className="px-2 py-0.5 rounded-full"
-                      style={{
-                        background: d.has_analysis ? "var(--tone-pos-bg)" : "rgba(255,255,255,0.05)",
-                        color: d.has_analysis ? "var(--tone-pos)" : "var(--text-secondary)",
-                      }}
-                    >
-                      {d.has_analysis ? "查看 3D 支线" : "多源推演 →"}
-                    </span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Main Chronological Timeline Feed (Unless user explicitly chose Dossiers-only tab) */}
-      {tab !== "dossier" && (
-        <section aria-label="时间轴情报全流" className="space-y-6">
-          {/* Sub-header controls */}
-          <div className="flex items-center justify-between">
-            <div className="text-xs technical" style={{ color: "var(--text-dim)" }}>
-              共 {total} 条真实情报{queryText ? ` · 检索 “${queryText}”` : ""}
+                  “{queryText}” ✕
+                </button>
+              )}
             </div>
-            <label className="inline-flex items-center gap-2 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
-              <input
-                type="checkbox"
-                checked={highSignalOnly}
-                onChange={(e) => {
-                  setHighSignalOnly(e.target.checked);
-                  setOffset(0);
-                }}
-                className="accent-zinc-300"
-              />
-              高信号降噪（过滤目录与补丁）
-            </label>
           </div>
 
-          {loading ? (
-            <div className="space-y-3">
+          {error && <div className="error-banner">{error}</div>}
+
+          {/* Dedicated Multi-Source Dossiers View when tab === "dossier" */}
+          {tab === "dossier" ? (
+            <div className="space-y-3.5">
+              {dossiers.map((d, idx) => {
+                const targetHref = d.latest_analysis_event_id
+                  ? `/predict?eventId=${encodeURIComponent(d.latest_analysis_event_id)}`
+                  : `/predict?dossierId=${encodeURIComponent(d.id)}`;
+                return (
+                  <Link
+                    key={d.id}
+                    href={targetHref}
+                    className="block rounded-2xl border p-5 transition hover:-translate-y-0.5 hover:border-white/25"
+                    style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="flex items-center justify-between gap-3 text-xs mb-2">
+                      <span className="technical" style={{ color: "var(--text-dim)" }}>
+                        多源卷宗 #{idx + 1} · {d.category}
+                      </span>
+                      <div className="flex items-center gap-2 technical">
+                        <span className="px-2.5 py-0.5 rounded-full border" style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}>
+                          {d.source_count} 源交叉印证
+                        </span>
+                        {d.captured_page_count > 0 && (
+                          <span style={{ color: "var(--text-secondary)" }}>{d.captured_page_count} 篇一手原文</span>
+                        )}
+                      </div>
+                    </div>
+                    <h3 className="text-[16.5px] font-semibold leading-snug" style={{ color: "var(--text-bright)" }}>
+                      {d.title}
+                    </h3>
+                    {d.summary_zh && (
+                      <p className="text-sm mt-2 line-clamp-2" style={{ color: "var(--text-secondary)" }}>
+                        {d.summary_zh}
+                      </p>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          ) : loading ? (
+            <div className="space-y-4">
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
-                  className="h-28 rounded-xl border animate-pulse"
+                  className="h-36 rounded-2xl border animate-pulse"
                   style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
                 />
               ))}
             </div>
           ) : groupedByDay.length === 0 ? (
             <div
-              className="rounded-2xl border p-10 text-center space-y-2"
+              className="rounded-2xl border p-12 text-center space-y-2.5"
               style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
             >
-              <div className="text-sm font-medium" style={{ color: "var(--text-bright)" }}>
+              <div className="text-base font-medium" style={{ color: "var(--text-bright)" }}>
                 当前筛选条件下暂无匹配情报
               </div>
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                可切换上方筛选胶囊、关闭高信号过滤，或点击右上角“同步情报”。
+                可切换上方筛选胶囊、清除搜索词，或在右侧控制台点击“同步情报”。
               </p>
             </div>
           ) : (
-            <div className="space-y-7">
+            <div className="space-y-8">
               {groupedByDay.map((group) => (
-                <div key={group.key} className="space-y-3">
-                  {/* Date Section Header */}
-                  <div className="flex items-baseline gap-2.5 pl-1">
-                    <h2 className="text-base font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
+                <div key={group.key} className="space-y-4">
+                  {/* Date Header */}
+                  <div className="flex items-baseline gap-3 pl-1">
+                    <h2 className="text-[18px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
                       {group.dateLabel}
                     </h2>
-                    <span className="text-xs" style={{ color: "var(--text-dim)" }}>
+                    <span className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
                       {group.weekday} · {group.items.length} 条
                     </span>
                   </div>
 
-                  {/* Timeline Spine + Spotlight Hover Cards */}
-                  <div className="fl-timeline-group space-y-3">
+                  {/* Timeline Spine + Spacious Spotlight Hover Cards */}
+                  <div className="fl-timeline-group space-y-4">
                     {group.items.map(({ item, time }) => {
                       const predictHref = item.event_id
                         ? `/predict?eventId=${encodeURIComponent(item.event_id)}`
@@ -451,41 +356,38 @@ export default function IntelligenceFeed() {
 
                       return (
                         <article key={item.id} className="fl-feed-row">
-                          {/* Timestamp */}
-                          <div className="pt-4 text-right text-xs technical" style={{ color: "var(--text-dim)" }}>
+                          <div className="pt-5 text-right text-[12.5px] technical" style={{ color: "var(--text-dim)" }}>
                             {time}
                           </div>
 
-                          {/* Vertical Hairline Spine + Glowing Dot */}
                           <div className="relative flex justify-center">
                             <div
                               className="absolute top-0 bottom-0 w-px"
                               style={{ background: "var(--border-subtle)" }}
                               aria-hidden="true"
                             />
-                            <div className="fl-feed-dot relative mt-[19px] z-10" aria-hidden="true" />
+                            <div className="fl-feed-dot relative mt-[23px] z-10" aria-hidden="true" />
                           </div>
 
-                          {/* Interactive Monochrome Card */}
                           <div
                             className="fl-feed-card cursor-pointer"
                             onClick={() => router.push(predictHref)}
                           >
                             {/* Top Meta Row */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[12.5px]">
                               <div className="flex flex-wrap items-center gap-2 min-w-0">
                                 <span className="font-medium truncate" style={{ color: "var(--text-secondary)" }}>
                                   {item.source_name}
                                 </span>
                                 <span
-                                  className="px-1.5 py-0.5 rounded text-[10.5px] border"
+                                  className="px-2 py-0.5 rounded text-[11px] border"
                                   style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}
                                 >
                                   {sourceTag(item)}
                                 </span>
                                 {item.related_sources && item.related_sources.length > 0 && (
                                   <span
-                                    className="px-1.5 py-0.5 rounded text-[10.5px]"
+                                    className="px-2 py-0.5 rounded text-[11px]"
                                     style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-primary)" }}
                                   >
                                     +{item.related_sources.length} 同题来源
@@ -493,9 +395,9 @@ export default function IntelligenceFeed() {
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex items-center gap-2.5 shrink-0">
                                 <span
-                                  className="px-2 py-0.5 rounded-full text-[11px]"
+                                  className="px-2.5 py-0.5 rounded-full text-[11.5px]"
                                   style={{
                                     background: hasEvent ? "var(--tone-pos-bg)" : "rgba(255,255,255,0.04)",
                                     color: hasEvent ? "var(--tone-pos)" : "var(--text-dim)",
@@ -509,7 +411,7 @@ export default function IntelligenceFeed() {
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="px-1.5 py-0.5 rounded text-[11px] hover:bg-white/10 transition"
+                                    className="px-1.5 py-0.5 rounded text-[11.5px] hover:bg-white/10 transition"
                                     style={{ color: "var(--text-dim)" }}
                                     title="查看原始出处"
                                   >
@@ -519,24 +421,24 @@ export default function IntelligenceFeed() {
                               </div>
                             </div>
 
-                            {/* Title (Brightens smoothly on hover!) */}
+                            {/* Upscaled Crisp Title */}
                             <h3 className="fl-feed-title">
                               <Link href={predictHref} onClick={(e) => e.stopPropagation()}>
                                 {displayTitle(item)}
                               </Link>
                             </h3>
 
-                            {/* Summary */}
-                            <p className="fl-feed-summary mt-1.5 line-clamp-2">
+                            {/* Upscaled Readable Summary */}
+                            <p className="fl-feed-summary mt-2 line-clamp-2">
                               {displaySummary(item)}
                             </p>
 
-                            {/* Differentiated Bottom Inset Bar: Lens Entry + Predict CTA */}
+                            {/* Bottom Lens Entry Bar */}
                             <div
-                              className="mt-3 px-3 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs"
+                              className="mt-3.5 px-3.5 py-2.5 rounded-xl flex flex-wrap items-center justify-between gap-2.5 text-[12.5px]"
                               style={{ background: "var(--bg-surface-inset)", border: "1px solid var(--border-subtle)" }}
                             >
-                              <span className="truncate flex-1 min-w-[160px]" style={{ color: "var(--text-dim)" }}>
+                              <span className="truncate flex-1 min-w-[180px]" style={{ color: "var(--text-dim)" }}>
                                 {item.related_sources && item.related_sources.length > 0
                                   ? `交叉印证源：${item.related_sources.join(" · ")}`
                                   : hasEvent
@@ -546,7 +448,7 @@ export default function IntelligenceFeed() {
                               <Link
                                 href={predictHref}
                                 onClick={(e) => e.stopPropagation()}
-                                className="fl-feed-cta px-2.5 py-1 rounded-md text-[11.5px] font-medium border shrink-0"
+                                className="fl-feed-cta px-3 py-1 rounded-lg text-xs font-medium border shrink-0"
                                 style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
                               >
                                 {hasEvent ? "打开 3D 推演 →" : "推演未来支线 →"}
@@ -562,14 +464,14 @@ export default function IntelligenceFeed() {
             </div>
           )}
 
-          {/* Clean Pagination */}
-          {total > limit && (
-            <div className="flex items-center justify-between pt-4 border-t text-xs" style={{ borderColor: "var(--border-subtle)" }}>
+          {/* Pagination */}
+          {tab !== "dossier" && total > limit && (
+            <div className="flex items-center justify-between pt-5 border-t text-xs" style={{ borderColor: "var(--border-subtle)" }}>
               <button
                 type="button"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - limit))}
-                className="px-3.5 py-1.5 rounded-lg border transition"
+                className="px-4 py-2 rounded-xl border transition"
                 style={{ borderColor: "var(--border-default)", color: "var(--text-primary)", background: "var(--bg-surface)" }}
               >
                 ← 上一页
@@ -581,7 +483,7 @@ export default function IntelligenceFeed() {
                 type="button"
                 disabled={offset + limit >= total}
                 onClick={() => setOffset(offset + limit)}
-                className="px-3.5 py-1.5 rounded-lg border transition"
+                className="px-4 py-2 rounded-xl border transition"
                 style={{ borderColor: "var(--border-default)", color: "var(--text-primary)", background: "var(--bg-surface)" }}
               >
                 下一页 →
@@ -589,7 +491,223 @@ export default function IntelligenceFeed() {
             </div>
           )}
         </section>
-      )}
+
+        {/* ====================================================================
+            RIGHT STICKY RAIL (4 cols / ~33%): Console, Multi-Source Focus & Entities
+            ==================================================================== */}
+        <aside
+          aria-label="情报全流控制台与多源焦点"
+          className="xl:col-span-4 xl:sticky xl:top-7 space-y-5 order-1 xl:order-2"
+        >
+          {/* Panel 1: 情报全流 Control Card */}
+          <div
+            className="rounded-2xl border p-5 space-y-4"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <h1 className="text-[20px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
+                  情报全流
+                </h1>
+                <span className="text-xs technical" style={{ color: "var(--text-dim)" }}>
+                  {total} 条 · {dossierTotal} 卷宗
+                </span>
+              </div>
+              <p className="text-[12.5px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                跨日期全量高信号聚合 · 左侧悬浮聚焦阅读 · 点击任一卡片直达 3D 未来支线沙盘
+              </p>
+            </div>
+
+            {/* Search Input */}
+            <form onSubmit={submitSearch} className="relative">
+              <input
+                ref={searchRef}
+                type="search"
+                value={searchInput}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  if (!e.target.value.trim() && queryText) {
+                    setQueryText("");
+                    setOffset(0);
+                  }
+                }}
+                placeholder="搜索标题、摘要、公司…"
+                aria-label="搜索情报"
+                className="w-full pl-3.5 pr-9 py-2 text-[13px] rounded-xl border transition focus:border-white/30"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+              />
+              <span
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10.5px] px-1.5 py-0.5 rounded border technical"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}
+              >
+                /
+              </span>
+            </form>
+
+            {/* Quick Action Buttons */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleSyncFeeds}
+                className="px-2.5 py-2 rounded-xl text-xs border transition hover:border-white/25 text-center"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              >
+                {busyAction === "sync" ? "同步中…" : "↻ 同步情报"}
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleAutoCluster}
+                className="px-2.5 py-2 rounded-xl text-xs border transition hover:border-white/25 text-center"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              >
+                {busyAction === "cluster" ? "聚类中…" : "◎ 多源聚卷"}
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleBatchAutoAnalyze}
+                className="px-2.5 py-2 rounded-xl text-xs border transition hover:border-white/30 text-center font-medium"
+                style={{ background: "rgba(240,242,246,0.09)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+                title="按当前配置模型（支持 BYOK 自填 API）自动分析前 3 条高信号未推演资讯"
+              >
+                {busyAction === "analyze" ? "推演中…" : "✦ 批推 (3)"}
+              </button>
+            </div>
+
+            <label className="flex items-center justify-between pt-1 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
+              <span>高信号降噪（自动过滤目录与补丁）</span>
+              <input
+                type="checkbox"
+                checked={highSignalOnly}
+                onChange={(e) => {
+                  setHighSignalOnly(e.target.checked);
+                  setOffset(0);
+                }}
+                className="accent-zinc-300"
+              />
+            </label>
+
+            {banner && (
+              <div
+                className="flex items-start justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+              >
+                <span>{banner}</span>
+                <button type="button" onClick={() => setBanner(null)} className="text-[11px] opacity-60 hover:opacity-100 shrink-0">
+                  ✕
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Panel 2: Multi-Source Focus Leaderboard */}
+          {dossiers.length > 0 && (
+            <section
+              aria-label="多源推演焦点"
+              className="rounded-2xl border overflow-hidden"
+              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              <div
+                className="flex items-center justify-between px-4 py-3.5 border-b"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--text-bright)" }} />
+                  <h2 className="text-[13px] font-medium" style={{ color: "var(--text-bright)" }}>
+                    多源推演焦点
+                  </h2>
+                </div>
+                <Link
+                  href="/predict"
+                  className="text-xs transition opacity-75 hover:opacity-100"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  进入 3D 沙盘 →
+                </Link>
+              </div>
+
+              <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                {dossiers.slice(0, 8).map((d, idx) => {
+                  const targetHref = d.latest_analysis_event_id
+                    ? `/predict?eventId=${encodeURIComponent(d.latest_analysis_event_id)}`
+                    : `/predict?dossierId=${encodeURIComponent(d.id)}`;
+                  return (
+                    <Link
+                      key={d.id}
+                      href={targetHref}
+                      className="fl-hot-row block px-4 py-3 space-y-1.5"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <span className="w-4 text-xs technical shrink-0 pt-0.5" style={{ color: idx < 3 ? "var(--text-bright)" : "var(--text-dim)" }}>
+                          {idx + 1}
+                        </span>
+                        <span className="fl-hot-title text-[13.5px] leading-snug line-clamp-2 transition" style={{ color: "var(--text-primary)" }}>
+                          {d.title}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between pl-6 text-[11.5px] technical">
+                        <span style={{ color: "var(--text-dim)" }}>
+                          {d.source_count} 源印证{d.captured_page_count > 0 ? ` · ${d.captured_page_count} 原文` : ""}
+                        </span>
+                        <span
+                          style={{
+                            color: d.has_analysis ? "var(--tone-pos)" : "var(--text-secondary)",
+                          }}
+                        >
+                          {d.has_analysis ? "3D 支线 →" : "去推演 →"}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Panel 3: High-Frequency Tracked Entities Quick Filter */}
+          {topEntities.length > 0 && (
+            <section
+              aria-label="高频追踪主体"
+              className="rounded-2xl border p-4 space-y-3"
+              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-[13px] font-medium" style={{ color: "var(--text-bright)" }}>
+                  高频因果主体
+                </h2>
+                <Link href="/entities" className="text-xs opacity-75 hover:opacity-100" style={{ color: "var(--text-secondary)" }}>
+                  完整脉络 →
+                </Link>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {topEntities.map((ent) => {
+                  const active = queryText.toLowerCase() === ent.name.toLowerCase();
+                  return (
+                    <button
+                      key={ent.id}
+                      type="button"
+                      onClick={() => applyQuickQuery(ent.name)}
+                      className="px-2.5 py-1 rounded-lg text-xs border transition hover:border-white/25"
+                      style={{
+                        background: active ? "rgba(240,242,246,0.13)" : "var(--bg-surface-inset)",
+                        borderColor: active ? "rgba(240,242,246,0.3)" : "var(--border-subtle)",
+                        color: active ? "var(--text-bright)" : "var(--text-primary)",
+                      }}
+                    >
+                      {ent.name}
+                      <span className="ml-1.5 text-[11px] technical" style={{ color: "var(--text-dim)" }}>
+                        {ent.event_count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

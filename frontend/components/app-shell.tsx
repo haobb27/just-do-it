@@ -8,7 +8,7 @@ import { v2Api } from "@/lib/v2-api";
 import ByokModal from "./byok-modal";
 
 const NAV_LINKS = [
-  { href: "/", label: "今日情报全流", desc: "精选 · 热点 · 多源", icon: "⚡" },
+  { href: "/", label: "情报全流", desc: "全日期精选 · 热点 · 多源", icon: "⚡" },
   { href: "/entities", label: "主体历史脉络", desc: "公司与技术时间轴", icon: "◷" },
   { href: "/forecasts", label: "预测与核验账本", desc: "到期核验 · 误差复盘", icon: "✓" },
   { href: "/reviews", label: "人工审核队列", desc: "M2 因果路径准入", icon: "◈" },
