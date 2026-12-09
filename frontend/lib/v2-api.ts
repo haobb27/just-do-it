@@ -1,6 +1,6 @@
 /** FutureLens v2.0 API client covering B1 (entities/expansion/world graph), B2 (dossiers/capture/deep analysis), B3 (forecast drafts/check/retrospectives) & BYOK. */
 import { request } from "./api";
-import type { ImpactGraph } from "./types";
+import type { ImpactGraph, NewsOut } from "./types";
 
 export interface DossierSourcePreview {
   news_id: string;
@@ -361,7 +361,33 @@ export interface SynthesizeMultiNewsResponse {
   prior_events_count: number;
 }
 
+export interface CuratedFeedItem {
+  importance_score: number;
+  reason_tag: string;
+  reason_note: string;
+  dossier_id: string | null;
+  dossier_source_count: number;
+  news: NewsOut;
+}
+
+export interface CuratedFeedResponse {
+  total_scanned: number;
+  total_selected: number;
+  items: CuratedFeedItem[];
+}
+
 export const v2Api = {
+  feedCurated: (
+    params: { domain?: string; exclude_aggregators?: boolean; q?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const sp = new URLSearchParams();
+    if (params.domain) sp.set("domain", params.domain);
+    if (params.exclude_aggregators !== undefined) sp.set("exclude_aggregators", String(params.exclude_aggregators));
+    if (params.q) sp.set("q", params.q);
+    if (params.limit) sp.set("limit", String(params.limit));
+    return request<CuratedFeedResponse>(`/feed/curated${sp.toString() ? `?${sp}` : ""}`, { signal });
+  },
   feedHighlights: (limit = 3, signal?: AbortSignal) =>
     request<{ items: FeedHighlightItem[] }>(`/feed/highlights?limit=${limit}`, { signal }),
   translateBatch: (body: { limit?: number; exclude_aggregators?: boolean } = {}) =>

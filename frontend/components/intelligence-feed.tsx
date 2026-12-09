@@ -9,6 +9,7 @@ import type { NewsOut } from "@/lib/types";
 import {
   v2Api,
   type AutoPipelineStatusResponse,
+  type CuratedFeedItem,
   type DossierListItem,
   type EntityListItem,
   type FeedHighlightItem,
@@ -21,10 +22,11 @@ import {
   subscribeWatchlist,
 } from "@/lib/watchlist";
 
-type FeedTab = "all" | "official" | "dossier" | "analyzed" | "pending";
+type FeedTab = "curated" | "all" | "official" | "dossier" | "analyzed" | "pending";
 type DomainScope = "ai" | "all" | "macroeconomics";
 
 const FEED_TABS: Array<{ id: FeedTab; label: string }> = [
+  { id: "curated", label: "✦ 精选" },
   { id: "all", label: "全部" },
   { id: "official", label: "官方一手" },
   { id: "dossier", label: "多方报道" },
@@ -72,7 +74,7 @@ export default function IntelligenceFeed() {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<FeedTab>("all");
+  const [tab, setTab] = useState<FeedTab>("curated");
   const [domainScope, setDomainScope] = useState<DomainScope>("ai");
   const [directOnly, setDirectOnly] = useState(true);
   const [highSignalOnly, setHighSignalOnly] = useState(true);
@@ -81,6 +83,8 @@ export default function IntelligenceFeed() {
   const [offset, setOffset] = useState(0);
   const limit = 24;
 
+  const [curatedItems, setCuratedItems] = useState<CuratedFeedItem[]>([]);
+  const [curatedScanned, setCuratedScanned] = useState(0);
   const [news, setNews] = useState<NewsOut[]>([]);
   const [total, setTotal] = useState(0);
   const [highlights, setHighlights] = useState<FeedHighlightItem[]>([]);
@@ -140,6 +144,28 @@ export default function IntelligenceFeed() {
     setLoading(true);
     setError(null);
     try {
+      if (tab === "curated") {
+        const [curatedPage, dossierPage] = await Promise.all([
+          v2Api.feedCurated(
+            {
+              domain: domainScope === "all" ? "all" : domainScope,
+              exclude_aggregators: directOnly,
+              q: queryText || undefined,
+              limit: 18,
+            },
+            signal,
+          ),
+          v2Api.dossiers({ min_sources: 2, q: queryText || undefined, limit: 6 }, signal),
+        ]);
+        setCuratedItems(curatedPage.items);
+        setCuratedScanned(curatedPage.total_scanned);
+        setNews(curatedPage.items.map((c) => c.news));
+        setTotal(curatedPage.total_selected);
+        setDossiers(dossierPage.items);
+        setDossierTotal(dossierPage.total);
+        return;
+      }
+
       const [newsPage, dossierPage] = await Promise.all([
         api.news(
           {
@@ -176,6 +202,16 @@ export default function IntelligenceFeed() {
     loadData(controller.signal);
     return () => controller.abort();
   }, [loadData]);
+
+  const visibleCurated = useMemo(() => {
+    if (!watchOnly || watchlist.length === 0) return curatedItems;
+    return curatedItems.filter(({ news: n }) =>
+      matchesWatchlist(
+        `${n.title} ${n.summary} ${n.translation?.title_zh || ""} ${n.translation?.summary_zh || ""} ${n.source_name}`,
+        watchlist,
+      ),
+    );
+  }, [curatedItems, watchOnly, watchlist]);
 
   const visibleNews = useMemo(() => {
     let list = news;
@@ -324,7 +360,7 @@ export default function IntelligenceFeed() {
       {/* ====================================================================
           FUTURELENS SIGNATURE TOP BAND: 关键走向聚焦 (Unique to FutureLens!)
           ==================================================================== */}
-      {highlights.length > 0 && !queryText && tab === "all" && (
+      {highlights.length > 0 && !queryText && (tab === "curated" || tab === "all") && (
         <section aria-label="关键走向聚焦" className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -479,7 +515,183 @@ export default function IntelligenceFeed() {
 
           {error && <div className="error-banner">{error}</div>}
 
-          {tab === "dossier" ? (
+          {tab === "curated" ? (
+            loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div
+                    key={n}
+                    className="h-48 rounded-2xl border animate-pulse"
+                    style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                  />
+                ))}
+              </div>
+            ) : visibleCurated.length === 0 ? (
+              <div
+                className="rounded-2xl border p-12 text-center space-y-2.5"
+                style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+              >
+                <div className="text-base font-medium" style={{ color: "var(--text-bright)" }}>
+                  当前筛选下暂无精选条目
+                </div>
+                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  可以关闭「只看我关注的」、清除搜索词，或切换到「全部」查看完整动态。
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs"
+                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    已从近期 <strong style={{ color: "var(--text-bright)" }}>{curatedScanned}</strong> 条一手动态中，自动筛出最值得关注的{" "}
+                    <strong style={{ color: "var(--text-bright)" }}>{visibleCurated.length}</strong> 条（已去重并过滤教程与琐碎案例）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("all");
+                      setOffset(0);
+                    }}
+                    className="underline opacity-80 hover:opacity-100 shrink-0"
+                    style={{ color: "var(--text-bright)" }}
+                  >
+                    查看全部动态 →
+                  </button>
+                </div>
+
+                <div className="fl-signal-grid grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {visibleCurated.map((entry) => {
+                    const item = entry.news;
+                    const detailHref = `/news/${encodeURIComponent(item.id)}`;
+                    const predictHref = item.event_id
+                      ? `/predict?eventId=${encodeURIComponent(item.event_id)}`
+                      : entry.dossier_id
+                        ? `/predict?dossierId=${encodeURIComponent(entry.dossier_id)}`
+                        : `/predict?newsId=${encodeURIComponent(item.id)}`;
+                    const outUrl = safeUrl(item.official_url || item.url);
+                    const hasEvent = Boolean(item.event_id);
+                    const inFusion = fusionItems.some((f) => f.id === item.id);
+                    const parts = toBeijingParts(item.published_at || item.fetched_at);
+
+                    return (
+                      <article
+                        key={item.id}
+                        className="fl-signal-card cursor-pointer justify-between gap-3.5"
+                        style={inFusion ? { borderColor: "rgba(217,199,158,0.48)" } : undefined}
+                        onClick={() => router.push(detailHref)}
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                            <span
+                              className="px-2 py-0.5 rounded-md border truncate max-w-[60%]"
+                              style={{
+                                background: "var(--bg-surface-inset)",
+                                borderColor: "var(--border-subtle)",
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              {sourceBadgeText(item)}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span
+                                className="px-2 py-0.5 rounded-md border text-[11px]"
+                                style={{
+                                  background: "var(--tone-beacon-bg)",
+                                  borderColor: "rgba(217,199,158,0.28)",
+                                  color: "var(--tone-beacon)",
+                                }}
+                              >
+                                {entry.reason_tag}
+                              </span>
+                              <span className="technical text-[11px]" style={{ color: "var(--text-dim)" }}>
+                                {entry.importance_score}分
+                              </span>
+                            </div>
+                          </div>
+
+                          <h3 className="fl-feed-title">
+                            <Link href={detailHref} onClick={(e) => e.stopPropagation()}>
+                              {displayTitle(item)}
+                            </Link>
+                          </h3>
+
+                          <p className="fl-feed-summary line-clamp-3">{displaySummary(item)}</p>
+
+                          <div
+                            className="text-[11.5px] px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2"
+                            style={{ background: "var(--bg-surface-inset)", color: "var(--text-secondary)" }}
+                          >
+                            <span className="truncate">
+                              <strong style={{ color: "var(--text-primary)" }}>值得看：</strong>
+                              {entry.reason_note}
+                            </span>
+                            <span className="technical text-[11px] shrink-0" style={{ color: "var(--text-dim)" }}>
+                              {parts.dateLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          className="pt-3 border-t flex items-center justify-between gap-2 text-xs"
+                          style={{ borderColor: "var(--border-subtle)" }}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="inline-flex items-center gap-1 text-[11.5px]"
+                              style={{ color: hasEvent ? "var(--tone-pos)" : "var(--text-dim)" }}
+                            >
+                              {hasEvent ? "● 已有走向" : "○ 未分析"}
+                            </span>
+                            {outUrl && (
+                              <a
+                                href={outUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-[11.5px] hover:underline"
+                                style={{ color: "var(--text-dim)" }}
+                              >
+                                原文 ↗
+                              </a>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleFusionItem(item);
+                              }}
+                              className="px-2 py-1 rounded-lg text-[11px] border transition"
+                              style={{
+                                background: inFusion ? "var(--tone-beacon-bg)" : "transparent",
+                                borderColor: inFusion ? "rgba(217,199,158,0.45)" : "var(--border-subtle)",
+                                color: inFusion ? "var(--tone-beacon)" : "var(--text-dim)",
+                              }}
+                              title="选 2~4 条新闻合流到同一张 3D 走向图里交叉推演"
+                            >
+                              {inFusion ? "✓ 已选合流" : "+ 合流"}
+                            </button>
+                            <Link
+                              href={predictHref}
+                              onClick={(e) => e.stopPropagation()}
+                              className="fl-feed-cta px-2.5 py-1 rounded-lg text-[11.5px] font-medium border shrink-0"
+                              style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
+                            >
+                              {hasEvent ? "查看未来走向 →" : "看看后续影响 →"}
+                            </Link>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )
+          ) : tab === "dossier" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 fl-signal-grid">
               {dossiers.map((d, idx) => {
                 const targetHref = d.latest_analysis_event_id
@@ -656,7 +868,7 @@ export default function IntelligenceFeed() {
           )}
 
           {/* Pagination */}
-          {tab !== "dossier" && total > limit && (
+          {tab !== "curated" && tab !== "dossier" && total > limit && (
             <div className="flex items-center justify-between pt-5 border-t text-xs" style={{ borderColor: "var(--border-subtle)" }}>
               <button
                 type="button"
@@ -695,14 +907,16 @@ export default function IntelligenceFeed() {
             <div>
               <div className="flex items-center justify-between gap-2">
                 <h1 className="text-[20px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-                  全部动态
+                  {tab === "curated" ? "每日精选" : "全部动态"}
                 </h1>
                 <span className="text-xs technical" style={{ color: "var(--text-dim)" }}>
-                  {total} 条 · {dossierTotal} 件大事
+                  {tab === "curated" ? `精选 ${visibleCurated.length} 条 · ${dossierTotal} 件大事` : `${total} 条 · ${dossierTotal} 件大事`}
                 </span>
               </div>
               <p className="text-[12.5px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                直采海外一手官网与外媒并译为中文，每条都标明原始出处，点开即可看导读或后续走向
+                {tab === "curated"
+                  ? "自动过滤琐碎教程与重复报道，只保留最值得跟踪的全球一手大事件与重点变化"
+                  : "直采海外一手官网与外媒并译为中文，每条都标明原始出处，点开即可看导读或后续走向"}
               </p>
             </div>
 

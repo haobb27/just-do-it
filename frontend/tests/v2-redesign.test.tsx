@@ -84,6 +84,18 @@ describe("FutureLens v2.0 frontend redesign", () => {
         }],
       }],
     });
+    vi.spyOn(v2Api, "feedCurated").mockResolvedValue({
+      total_scanned: 120,
+      total_selected: 1,
+      items: [{
+        importance_score: 88,
+        reason_tag: "多方都在报",
+        reason_note: "3 家来源同时报道 · 涉及监管、安全或行业边界变化",
+        dossier_id: "dos-1",
+        dossier_source_count: 3,
+        news: { ...newsItem, event_id: event.id, related_sources: ["TechCrunch"] },
+      }],
+    });
     vi.spyOn(api, "news").mockResolvedValue({
       items: [{ ...newsItem, event_id: event.id, related_sources: ["TechCrunch"] }],
       total: 1,
@@ -113,10 +125,12 @@ describe("FutureLens v2.0 frontend redesign", () => {
     });
 
     render(<IntelligenceFeed />);
-    expect(await screen.findByRole("heading", { name: "全部动态" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "每日精选" })).toBeInTheDocument();
     expect(await screen.findByText(/关键走向聚焦/)).toBeInTheDocument();
     expect(await screen.findByText("云基础设施厂商")).toBeInTheDocument();
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
+    expect(screen.getByText("多方都在报")).toBeInTheDocument();
+    expect(screen.getByText(/值得看：/)).toBeInTheDocument();
     expect(screen.getByText("★ 我的关注雷达")).toBeInTheDocument();
     expect(screen.getByText(`来自 ${newsItem.source_name}`)).toBeInTheDocument();
     expect(screen.getByText(/3 家报道/)).toBeInTheDocument();
@@ -174,6 +188,18 @@ describe("FutureLens v2.0 frontend redesign", () => {
   });
 
   it("renders PredictStudio with 3D canvas, built-in news switcher, and B3 forecast draft trigger", async () => {
+    vi.spyOn(v2Api, "feedCurated").mockResolvedValue({
+      total_scanned: 120,
+      total_selected: 1,
+      items: [{
+        importance_score: 88,
+        reason_tag: "多方都在报",
+        reason_note: "3 家来源同时报道 · 涉及监管、安全或行业边界变化",
+        dossier_id: "dos-1",
+        dossier_source_count: 3,
+        news: { ...newsItem, event_id: event.id, related_sources: ["TechCrunch"] },
+      }],
+    });
     vi.spyOn(api, "news").mockResolvedValue({ items: [{ ...newsItem, event_id: event.id }], total: 1, limit: 80, offset: 0 });
     vi.spyOn(v2Api, "dossiers").mockResolvedValue({ total: 0, limit: 30, offset: 0, items: [] });
     vi.spyOn(api, "event").mockResolvedValue(event);

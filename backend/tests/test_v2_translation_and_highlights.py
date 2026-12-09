@@ -365,3 +365,55 @@ def test_auto_pipeline_status_and_multi_news_synthesis(client, db_session, llm_s
     assert res2["event_id"] == res1["event_id"]
 
 
+def test_curated_feed_ranks_high_impact_and_filters_fluff(client, db_session):
+    src = Source(
+        name=f"TEST_CURATED TechCrunch {uuid4().hex[:6]}",
+        adapter_type="rss",
+        feed_url="https://techcrunch.com/category/artificial-intelligence/feed/",
+        website_url="https://techcrunch.com",
+        source_kind="media",
+        usage_notes="curated test source",
+        enabled=True,
+    )
+    db_session.add(src)
+    db_session.flush()
+
+    now = datetime.now(timezone.utc)
+    high_impact = NewsItem(
+        source=src,
+        source_id=src.id,
+        external_id=uuid4().hex,
+        title="Microsoft calls for new AI legislation as autonomous agents expand",
+        summary="Microsoft published an AI safety policy blueprint urging Congress to regulate autonomous AI agents and chip export security.",
+        url="https://techcrunch.com/2026/12/09/ms-ai-law-test",
+        published_at=now,
+        domain="ai",
+        is_demo=False,
+    )
+    fluff = NewsItem(
+        source=src,
+        source_id=src.id,
+        external_id=uuid4().hex,
+        title="Fun fact: how a small startup built a quick tutorial webinar",
+        summary="A light fun fact case study walkthrough showing best practices for a small startup workshop.",
+        url="https://techcrunch.com/2026/12/09/fun-fact-tutorial-test",
+        published_at=now,
+        domain="ai",
+        is_demo=False,
+    )
+    db_session.add_all([high_impact, fluff])
+    db_session.flush()
+
+    resp = client.get("/api/v1/feed/curated", params={"domain": "ai", "limit": 20})
+    assert resp.status_code == 200
+    data = resp.json()
+    ids = [item["news"]["id"] for item in data["items"]]
+    assert str(high_impact.id) in ids
+    assert str(fluff.id) not in ids
+    matched = next(item for item in data["items"] if item["news"]["id"] == str(high_impact.id))
+    assert matched["importance_score"] >= 50
+    assert matched["reason_tag"]
+    assert matched["reason_note"]
+
+
+

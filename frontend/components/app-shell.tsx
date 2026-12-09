@@ -10,7 +10,7 @@ import ByokModal from "./byok-modal";
 
 // Clean public navigation: ZERO internal review queue exposed to visitors!
 const NAV_LINKS = [
-  { href: "/", label: "全部动态", icon: "⚡" },
+  { href: "/", label: "精选与动态", icon: "✦" },
   { href: "/entities", label: "公司过往动态", icon: "◷" },
   { href: "/forecasts", label: "预测记录", icon: "✓" },
 ];

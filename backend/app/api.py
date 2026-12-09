@@ -47,6 +47,7 @@ from app.services.auto_pipeline import (
     run_auto_pipeline_once,
     set_auto_pipeline_enabled,
 )
+from app.services.curated_feed import get_curated_feed
 from app.services.dossiers import article_view
 from app.services.entity_timeline import get_entity_timeline, list_entities
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
@@ -536,6 +537,42 @@ def _crisp_headline(raw_title: str, news_title_zh: str | None, dossier_title: st
         if sep in base and 12 <= base.index(sep) <= 38:
             return base[: base.index(sep)]
     return base if len(base) <= 38 else base[:37] + "…"
+
+
+@router.get("/feed/curated")
+def feed_curated(
+    db: DB,
+    domain: str | None = "ai",
+    exclude_aggregators: bool = True,
+    q: str | None = None,
+    limit: int = Query(18, ge=4, le=40),
+):
+    data = get_curated_feed(
+        db,
+        domain=domain,
+        exclude_aggregators=exclude_aggregators,
+        q=q,
+        limit=limit,
+    )
+    items = []
+    for score, item, tr, tag, note, d_id, d_cnt, merged in data["rows"]:
+        out = news_out(item, tr)
+        if merged:
+            out.related_sources = merged
+        out.analysis_state = "分析完成" if item.event else "尚未分析"
+        items.append({
+            "importance_score": score,
+            "reason_tag": tag,
+            "reason_note": note,
+            "dossier_id": d_id,
+            "dossier_source_count": d_cnt,
+            "news": out.model_dump(mode="json"),
+        })
+    return {
+        "total_scanned": data["total_scanned"],
+        "total_selected": len(items),
+        "items": items,
+    }
 
 
 @router.get("/feed/highlights")
