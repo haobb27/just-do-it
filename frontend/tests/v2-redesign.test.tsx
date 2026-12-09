@@ -54,17 +54,36 @@ beforeEach(() => {
 });
 
 describe("FutureLens v2.0 frontend redesign", () => {
-  it("renders IntelligenceFeed with multi-source focus leaderboard and spotlight timeline cards", async () => {
+  it("renders IntelligenceFeed with FutureLens highlights hero and direct-source signal cards", async () => {
     vi.spyOn(v2Api, "entities").mockResolvedValue({ total: 0, limit: 10, offset: 0, items: [] });
+    vi.spyOn(v2Api, "feedHighlights").mockResolvedValue({
+      items: [{
+        event_id: event.id,
+        news_id: newsItem.id,
+        dossier_id: "dos-1",
+        title: "九巨头联署后量子密码迁移声明",
+        summary: "跨源印证摘要",
+        source_name: "OpenAI News",
+        source_count: 3,
+        prior_count: 1,
+        created_at: event.created_at,
+        impacts_preview: [{
+          impact_id: "imp-1",
+          target: "云基础设施厂商",
+          direction: "positive",
+          description: "加速密码学升级需求",
+        }],
+      }],
+    });
     vi.spyOn(api, "news").mockResolvedValue({
       items: [{ ...newsItem, event_id: event.id, related_sources: ["TechCrunch"] }],
       total: 1,
-      limit: 30,
+      limit: 24,
       offset: 0,
     });
     vi.spyOn(v2Api, "dossiers").mockResolvedValue({
       total: 1,
-      limit: 5,
+      limit: 6,
       offset: 0,
       items: [{
         id: "dos-1",
@@ -86,20 +105,38 @@ describe("FutureLens v2.0 frontend redesign", () => {
 
     render(<IntelligenceFeed />);
     expect(await screen.findByRole("heading", { name: "全部动态" })).toBeInTheDocument();
-    expect(await screen.findByText("九巨头联署后量子密码迁移声明")).toBeInTheDocument();
+    expect(await screen.findByText(/关键走向聚焦/)).toBeInTheDocument();
+    expect(await screen.findByText("云基础设施厂商")).toBeInTheDocument();
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
+    expect(screen.getByText(`来自 ${newsItem.source_name}`)).toBeInTheDocument();
     expect(screen.getByText(/3 家报道/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "查看未来走向 →" })).toHaveAttribute("href", `/predict?eventId=${event.id}`);
     expect(screen.getByRole("link", { name: newsItem.title })).toHaveAttribute("href", `/news/${newsItem.id}`);
   });
 
-  it("renders NewsArticleDetail with clean brief, source, original link, and related follow-ups", async () => {
+  it("renders NewsArticleDetail with Chinese translation toggle, source, original link, and impact preview", async () => {
+    const translatedNews = {
+      ...newsItem,
+      event_id: event.id,
+      title: "OpenAI launches GPT-6 research preview",
+      summary: "Official English summary of GPT-6 preview.",
+      translation: {
+        status: "translated" as const,
+        source_language: "en",
+        source_hash: "hash-test-1",
+        title_zh: "OpenAI 发布 GPT-6 研究预览版",
+        summary_zh: "官方正式公布 GPT-6 研究预览版核心进展。",
+        method: "llm:deepseek-chat",
+        updated_at: event.created_at,
+      },
+    };
     vi.spyOn(v2Api, "newsReading").mockResolvedValue({
-      news: newsItem,
-      state: "new",
+      news: translatedNews,
+      state: "completed",
       excerpts: [],
       event_dossiers: { dossiers: [] },
     });
+    vi.spyOn(api, "impacts").mockResolvedValue(mockGraph);
     vi.spyOn(api, "news").mockResolvedValue({
       items: [{ ...newsItem, id: "other-1", title: "关联后续报道测试标题" }],
       total: 1,
@@ -107,11 +144,19 @@ describe("FutureLens v2.0 frontend redesign", () => {
       offset: 0,
     });
 
-    render(<NewsArticleDetail id={newsItem.id} />);
-    expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
+    render(<NewsArticleDetail id={translatedNews.id} />);
+    expect(await screen.findByText("OpenAI 发布 GPT-6 研究预览版")).toBeInTheDocument();
     expect(screen.getByText("简要导读")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "阅读原文 ↗" })).toHaveAttribute("href", newsItem.url);
+    expect(screen.getByText("中文译文")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "阅读原文 ↗" })).toHaveAttribute("href", translatedNews.url);
     expect(await screen.findByText("关联后续报道测试标题")).toBeInTheDocument();
+    expect(await screen.findByText("这件事可能影响谁")).toBeInTheDocument();
+    expect(screen.getByText("测试主体")).toBeInTheDocument();
+
+    // Toggle back to English original
+    fireEvent.click(screen.getByRole("button", { name: "对照英文原文" }));
+    expect(screen.getByText("OpenAI launches GPT-6 research preview")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "切回中文译文" })).toBeInTheDocument();
   });
 
   it("renders PredictStudio with 3D canvas, built-in news switcher, and B3 forecast draft trigger", async () => {

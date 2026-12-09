@@ -299,7 +299,40 @@ export interface ForecastOverviewResponse {
   items: ForecastOverviewItem[];
 }
 
+export interface FeedHighlightItem {
+  event_id: string;
+  news_id: string;
+  dossier_id: string | null;
+  title: string;
+  summary: string;
+  source_name: string;
+  source_count: number;
+  prior_count: number;
+  created_at: string | null;
+  impacts_preview: Array<{
+    impact_id: string;
+    target: string;
+    direction: string;
+    description: string;
+  }>;
+}
+
+export interface TranslateBatchResponse {
+  scanned: number;
+  pending_found: number;
+  translated: number;
+  model: string | null;
+  items: Array<{ news_id: string; source: string; title_zh: string }>;
+}
+
 export const v2Api = {
+  feedHighlights: (limit = 3, signal?: AbortSignal) =>
+    request<{ items: FeedHighlightItem[] }>(`/feed/highlights?limit=${limit}`, { signal }),
+  translateBatch: (body: { limit?: number; exclude_aggregators?: boolean } = {}) =>
+    request<TranslateBatchResponse>("/news/translate-batch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   teamStatus: (signal?: AbortSignal) =>
     request<{ configured: boolean; unlocked: boolean }>("/team/status", { signal }),
   teamSetup: (key: string) =>

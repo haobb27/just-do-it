@@ -204,6 +204,65 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); }
 /* ==========================================================================
    Signature Intelligence Feed — Spotlight Hover Lift & Subtle Monochrome Focus
    ========================================================================== */
+/* ==========================================================================
+   Signature FutureLens Signal Matrix — Spotlight Hover Lift (No AIHOT Spine!)
+   ========================================================================== */
+.fl-signal-grid:hover .fl-signal-card:not(:hover) {
+  opacity: 0.68;
+}
+
+.fl-signal-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 16px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 220ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 240ms ease;
+  will-change: transform;
+}
+
+.fl-signal-card:hover {
+  transform: translate3d(0, -3px, 0) scale(1.01);
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.72);
+  z-index: 2;
+}
+
+.fl-signal-card:hover .fl-feed-title {
+  color: var(--text-bright);
+}
+.fl-signal-card:hover .fl-feed-summary {
+  color: #a9b0bc;
+}
+.fl-signal-card:hover .fl-feed-cta {
+  opacity: 1;
+  background: rgba(240, 242, 246, 0.12);
+  color: var(--text-bright);
+  border-color: rgba(240, 242, 246, 0.28);
+}
+
+.fl-highlight-card {
+  position: relative;
+  border-radius: 14px;
+  background: radial-gradient(120% 100% at 95% 0%, rgba(240, 242, 246, 0.06) 0%, var(--bg-surface) 62%);
+  border: 1px solid var(--border-default);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
+}
+.fl-highlight-card:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--border-strong);
+  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.72);
+}
+
 .fl-timeline-group:hover .fl-feed-row:not(:hover) {
   opacity: 0.66;
 }

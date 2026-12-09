@@ -58,6 +58,7 @@ from app.services.llm_byok import (
     check_llm_connection,
     resolve_request_llm_settings,
 )
+from app.services.llm_translate import TranslateBatchRequest, translate_news_batch
 from app.services.official_capture import capture_news_official
 from app.services.page_capture import can_capture_url, capture_page
 from app.services.provenance import (
@@ -236,12 +237,15 @@ def news_list(
     q: str | None = None,
     signal: Literal["all", "high"] = "all",
     dedup: bool = False,
+    exclude_aggregators: bool = False,
     source_kind: Literal["official", "publisher", "research", "community", "index"] | None = None,
     order: Literal["recent", "published"] = "recent",
 ):
     conditions = [NewsItem.domain == "ai"] if scope == "ai" else []
     if domain:
         conditions.append(NewsItem.domain == domain)
+    if exclude_aggregators:
+        conditions.append(~NewsItem.source.has(Source.source_kind == "aggregator"))
     if q and q.strip():
         pattern = f"%{q.strip()}%"
         conditions.append(or_(NewsItem.title.ilike(pattern), NewsItem.summary.ilike(pattern)))
@@ -453,6 +457,71 @@ def llm_presets():
 @router.post("/llm/test-connection")
 def llm_test_connection(body: LLMConnectionTestRequest):
     return check_llm_connection(get_settings(), body)
+
+
+@router.post("/news/translate-batch")
+def translate_news_batch_endpoint(request: Request, db: DB, body: TranslateBatchRequest | None = None):
+    req = body or TranslateBatchRequest()
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return translate_news_batch(
+        db,
+        settings,
+        limit=req.limit,
+        exclude_aggregators=req.exclude_aggregators,
+    )
+
+
+@router.get("/feed/highlights")
+def feed_highlights(db: DB, limit: int = Query(4, ge=1, le=8)):
+    from app.models import ImpactRelation
+
+    events = list(
+        db.scalars(
+            select(Event)
+            .options(joinedload(Event.news).joinedload(NewsItem.source))
+            .where(Event.is_demo.is_(False))
+            .order_by(Event.analysis_dossier_id.is_(None).asc(), Event.created_at.desc(), Event.id)
+            .limit(limit)
+        ).unique().all()
+    )
+    if not events:
+        return {"items": []}
+
+    ev_ids = [ev.id for ev in events]
+    impacts_by_event: dict[UUID, list[dict]] = {eid: [] for eid in ev_ids}
+    for imp in db.scalars(
+        select(ImpactRelation)
+        .where(ImpactRelation.event_id.in_(ev_ids))
+        .order_by(ImpactRelation.created_at.asc(), ImpactRelation.id)
+    ):
+        if len(impacts_by_event[imp.event_id]) < 4:
+            impacts_by_event[imp.event_id].append({
+                "impact_id": str(imp.id),
+                "target": imp.target,
+                "direction": imp.direction,
+                "description": imp.description,
+            })
+
+    translations = news_translations(db, [ev.news for ev in events if ev.news])
+    items = []
+    for ev in events:
+        tr = translations.get(ev.news_item_id)
+        snap = ev.input_snapshot or {}
+        src_count = len(snap.get("evidence_sources") or []) or 1
+        prior_count = len(snap.get("prior_events_context") or [])
+        items.append({
+            "event_id": str(ev.id),
+            "news_id": str(ev.news_item_id),
+            "dossier_id": str(ev.analysis_dossier_id) if ev.analysis_dossier_id else None,
+            "title": (tr.title_zh if tr and tr.title_zh and ev.title == ev.news.title else ev.title),
+            "summary": ev.summary[:220],
+            "source_name": ev.news.source.name if ev.news and ev.news.source else "官方来源",
+            "source_count": src_count,
+            "prior_count": prior_count,
+            "created_at": ev.created_at.isoformat() if ev.created_at else None,
+            "impacts_preview": impacts_by_event.get(ev.id, []),
+        })
+    return {"items": items}
 
 
 @router.post("/news/auto-analyze")

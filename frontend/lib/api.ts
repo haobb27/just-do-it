@@ -81,6 +81,7 @@ export interface NewsQuery {
   q?: string;
   signal?: "all" | "high";
   dedup?: boolean;
+  exclude_aggregators?: boolean;
   order?: "published";
   limit?: number;
   offset?: number;
@@ -102,6 +103,7 @@ export const api = {
     if (query.q) params.set("q", query.q);
     if (query.signal) params.set("signal", query.signal);
     if (query.dedup) params.set("dedup", "true");
+    if (query.exclude_aggregators) params.set("exclude_aggregators", "true");
     if (query.order) params.set("order", query.order);
     if (query.source_kind) params.set("source_kind", query.source_kind);
     if (query.source_id) params.set("source_id", query.source_id);
