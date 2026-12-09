@@ -1,5 +1,5 @@
-import NewsDashboard from "@/components/news-dashboard";
+import IntelligenceFeed from "@/components/intelligence-feed";
 
 export default function HomePage() {
-  return <NewsDashboard />;
+  return <IntelligenceFeed />;
 }

@@ -1,0 +1,273 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { clearByokConfig, loadByokConfig, saveByokConfig, type ByokConfig } from "@/lib/byok";
+import { v2Api, type ConnectionTestResponse, type LlmPresetsResponse, type ModelPreset } from "@/lib/v2-api";
+
+interface ByokModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export default function ByokModal({ open, onClose }: ByokModalProps) {
+  const [presetsData, setPresetsData] = useState<LlmPresetsResponse | null>(null);
+  const [draft, setDraft] = useState<ByokConfig>(() => loadByokConfig());
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<ConnectionTestResponse | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft(loadByokConfig());
+    setTestResult(null);
+    setSavedNotice(null);
+    const controller = new AbortController();
+    v2Api.llmPresets(controller.signal).then(setPresetsData).catch(() => {});
+    return () => controller.abort();
+  }, [open]);
+
+  if (!open) return null;
+
+  const applyPreset = (preset: ModelPreset) => {
+    setDraft((prev) => ({
+      ...prev,
+      presetId: preset.id,
+      label: preset.label,
+      baseUrl: preset.base_url,
+      model: preset.model,
+      enabled: true,
+    }));
+    setTestResult(null);
+    setSavedNotice(null);
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await v2Api.testLlmConnection({
+        base_url: draft.baseUrl.trim(),
+        model: draft.model.trim(),
+        api_key: draft.apiKey.trim(),
+      });
+      setTestResult(res);
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        model: draft.model,
+        base_url: draft.baseUrl,
+        latency_ms: 0,
+        detail: err instanceof Error ? err.message : "连接测试失败，请检查地址与密钥。",
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleSave = () => {
+    saveByokConfig({
+      ...draft,
+      baseUrl: draft.baseUrl.trim(),
+      model: draft.model.trim(),
+      apiKey: draft.apiKey.trim(),
+    });
+    setSavedNotice(draft.enabled ? `已启用自填模型：${draft.model}` : "已切换回服务端默认模型");
+    setTimeout(() => onClose(), 450);
+  };
+
+  const handleReset = () => {
+    clearByokConfig();
+    setDraft(loadByokConfig());
+    setTestResult(null);
+    setSavedNotice("已清除本地 API Key，恢复服务端默认模型。");
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "rgba(7, 8, 10, 0.78)", backdropFilter: "blur(8px)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="模型引擎配置（BYOK）"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl rounded-2xl border p-6 space-y-5 shadow-2xl"
+        style={{ background: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-xs tracking-wider uppercase" style={{ color: "var(--text-dim)" }}>
+              MODEL ENGINE · BYOK
+            </div>
+            <h2 className="text-lg font-semibold mt-0.5" style={{ color: "var(--text-bright)" }}>
+              自填模型 API 与多模型切换
+            </h2>
+            <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
+              使用自己的 API Key 或本机免费 Ollama，按需切换不同模型；密钥仅保存在当前浏览器本地，永不入库。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-2.5 py-1 rounded-lg text-xs border transition"
+            style={{ borderColor: "var(--border-default)", color: "var(--text-secondary)" }}
+          >
+            关闭
+          </button>
+        </div>
+
+        {/* Mode toggle */}
+        <div
+          className="flex items-center justify-between px-4 py-3 rounded-xl border"
+          style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+        >
+          <div className="text-xs space-y-0.5">
+            <div className="font-medium" style={{ color: "var(--text-bright)" }}>
+              {draft.enabled ? "当前：优先使用自填模型 API" : "当前：使用服务端默认模型"}
+            </div>
+            <div style={{ color: "var(--text-secondary)" }}>
+              服务端默认：{presetsData?.server_default.configured ? `${presetsData.server_default.model}` : "未配置"}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDraft((prev) => ({ ...prev, enabled: !prev.enabled }))}
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border transition"
+            style={{
+              background: draft.enabled ? "rgba(240,242,246,0.14)" : "transparent",
+              borderColor: draft.enabled ? "rgba(240,242,246,0.34)" : "var(--border-default)",
+              color: draft.enabled ? "var(--text-bright)" : "var(--text-secondary)",
+            }}
+          >
+            {draft.enabled ? "已开启自填 API" : "开启自填 API"}
+          </button>
+        </div>
+
+        {/* Presets grid */}
+        {presetsData && presetsData.presets.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              快捷模型预设（点击一键填充）
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
+              {presetsData.presets.map((preset) => {
+                const active = draft.enabled && draft.presetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className="text-left p-2.5 rounded-xl border transition"
+                    style={{
+                      background: active ? "rgba(240,242,246,0.10)" : "var(--bg-surface-inset)",
+                      borderColor: active ? "rgba(240,242,246,0.34)" : "var(--border-subtle)",
+                    }}
+                  >
+                    <div className="text-xs font-medium truncate" style={{ color: active ? "var(--text-bright)" : "var(--text-primary)" }}>
+                      {preset.label}
+                    </div>
+                    <div className="text-[11px] truncate mt-0.5" style={{ color: "var(--text-dim)" }}>
+                      {preset.provider_name}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Fields */}
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>Base URL（OpenAI 兼容）</span>
+              <input
+                type="text"
+                value={draft.baseUrl}
+                onChange={(e) => setDraft((prev) => ({ ...prev, baseUrl: e.target.value, enabled: true, presetId: "custom" }))}
+                placeholder="https://api.deepseek.com/v1"
+                className="w-full px-3 py-2 text-xs technical"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>模型名称（Model）</span>
+              <input
+                type="text"
+                value={draft.model}
+                onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value, enabled: true, label: e.target.value }))}
+                placeholder="deepseek-chat"
+                className="w-full px-3 py-2 text-xs technical"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+              API Key（本机 Ollama 可留空；远端 HTTPS 必填）
+            </span>
+            <input
+              type="password"
+              autoComplete="off"
+              value={draft.apiKey}
+              onChange={(e) => setDraft((prev) => ({ ...prev, apiKey: e.target.value, enabled: true }))}
+              placeholder="sk-..."
+              className="w-full px-3 py-2 text-xs technical"
+            />
+          </label>
+        </div>
+
+        {/* Test result / Notice */}
+        {testResult && (
+          <div
+            className="px-3.5 py-2.5 rounded-xl border text-xs"
+            style={{
+              background: testResult.ok ? "var(--tone-pos-bg)" : "var(--error-surface)",
+              borderColor: testResult.ok ? "rgba(155,191,179,0.35)" : "rgba(216,143,143,0.35)",
+              color: testResult.ok ? "var(--tone-pos)" : "#f0b8b8",
+            }}
+          >
+            {testResult.ok ? `✓ 连接成功（${testResult.latency_ms}ms）· ${testResult.detail}` : `✕ ${testResult.detail}`}
+          </div>
+        )}
+        {savedNotice && (
+          <div className="text-xs px-3 py-2 rounded-lg" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-bright)" }}>
+            {savedNotice}
+          </div>
+        )}
+
+        {/* Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="px-3 py-1.5 rounded-lg text-xs border transition"
+            style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)" }}
+          >
+            清除本地 Key
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={testing || !draft.baseUrl.trim() || !draft.model.trim()}
+              onClick={handleTest}
+              className="px-3.5 py-1.5 rounded-lg text-xs border transition"
+              style={{ borderColor: "var(--border-default)", color: "var(--text-primary)", background: "var(--bg-surface-inset)" }}
+            >
+              {testing ? "测试中…" : "测试连通性"}
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="px-4 py-1.5 rounded-lg text-xs font-medium transition"
+              style={{ background: "var(--text-bright)", color: "#111214" }}
+            >
+              保存并生效
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

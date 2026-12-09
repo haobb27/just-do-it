@@ -4,6 +4,7 @@ import type {
 } from "./types";
 
 import type { Scenario, ScenarioCondition, ScenarioSummary, ConditionInput, VersionSummary, ScenarioVersion, VersionComparison } from "./scenario-types";
+import { getByokHeaders } from "./byok";
 
 const API_ROOT = "/api/v1";
 
@@ -36,7 +37,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       ...init,
       signal,
       cache: "no-store",
-      headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
+      headers: {
+        Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...getByokHeaders(),
+        ...(init.headers as Record<string, string> | undefined),
+      },
     });
     let payload: unknown;
     try {

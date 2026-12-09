@@ -1,0 +1,381 @@
+/** FutureLens v2.0 API client covering B1 (entities/expansion/world graph), B2 (dossiers/capture/deep analysis), B3 (forecast drafts/check/retrospectives) & BYOK. */
+import { request } from "./api";
+import type { ImpactGraph } from "./types";
+
+export interface DossierSourcePreview {
+  news_id: string;
+  source: string;
+  role: string;
+  origin: string | null;
+  url: string;
+  published_at: string | null;
+  has_page_excerpt: boolean;
+}
+
+export interface DossierListItem {
+  id: string;
+  title: string;
+  summary_zh: string | null;
+  category: string;
+  entities: string[];
+  occurred_at: string | null;
+  first_seen_at: string | null;
+  source_count: number;
+  independent_origins: number;
+  captured_page_count: number;
+  existing_event_id: string | null;
+  latest_analysis_event_id: string | null;
+  has_analysis: boolean;
+  sources_preview: DossierSourcePreview[];
+}
+
+export interface DossierListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: DossierListItem[];
+}
+
+export interface AutoClusterResponse {
+  scanned: number;
+  clusters_found: number;
+  dossiers_created: number;
+  dossiers_updated: number;
+  articles_linked: number;
+  dry_run: boolean;
+  dossiers: Array<{
+    dossier_id: string | null;
+    title: string;
+    category: string;
+    source_count: number;
+    signals: string[];
+  }>;
+}
+
+export interface CaptureOfficialResponse {
+  dossier_id?: string;
+  total_members?: number;
+  captured: number | boolean;
+  cached?: number;
+  unsupported?: number;
+  failed?: number;
+  status?: string;
+  excerpt_length?: number;
+}
+
+export interface DeepDossierAnalyzeResponse {
+  dossier_id: string;
+  event_id: string;
+  reused: boolean;
+  source_count: number;
+  captured_pages: number;
+  prior_events_count: number;
+}
+
+export interface ExpandImpactResponse {
+  parent_impact_id: string;
+  created_count: number;
+  created: Array<{
+    impact_id: string;
+    target: string;
+    target_entity_type: string;
+    description: string;
+    direction: string;
+    kind: string;
+    reasoning: string;
+    uncertainties: string[];
+    verification_question: string;
+  }>;
+  graph: ImpactGraph;
+}
+
+export interface EntityListItem {
+  id: string;
+  name: string;
+  entity_type: string;
+  domain: string;
+  event_count: number;
+  impact_count: number;
+  latest_event_at: string | null;
+}
+
+export interface EntityListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: EntityListItem[];
+}
+
+export interface EntityTimelineResponse {
+  entity: EntityListItem;
+  timeline: Array<{
+    event_id: string;
+    title: string;
+    summary: string;
+    domain: string;
+    published_at: string | null;
+    source_name: string | null;
+    source_url: string | null;
+    changes: Array<{ description: string; kind: string }>;
+    impacts_on_entity: Array<{
+      impact_id: string;
+      description: string;
+      direction: string;
+      kind: string;
+      reasoning: string | null;
+    }>;
+  }>;
+  related_entities: Array<{
+    id: string;
+    name: string;
+    entity_type: string;
+    co_occurrences: number;
+  }>;
+}
+
+export interface ModelPreset {
+  id: string;
+  label: string;
+  provider_name: string;
+  base_url: string;
+  model: string;
+  requires_api_key: boolean;
+  recommended_for: string;
+}
+
+export interface LlmPresetsResponse {
+  server_default: {
+    configured: boolean;
+    provider: string;
+    model: string | null;
+  };
+  byok_headers: string[];
+  presets: ModelPreset[];
+}
+
+export interface ConnectionTestResponse {
+  ok: boolean;
+  model: string;
+  base_url: string;
+  latency_ms: number;
+  error_code?: string;
+  detail: string;
+}
+
+export interface AutoAnalyzeResponse {
+  dry_run: boolean;
+  model: string | null;
+  byok?: boolean;
+  selected: number;
+  analyzed: number;
+  failed: number;
+  candidates?: Array<{
+    news_id: string;
+    source: string;
+    domain: string;
+    title: string;
+    published_at: string | null;
+  }>;
+  results: Array<{
+    news_id: string;
+    title: string;
+    status: "succeeded" | "failed";
+    event_id?: string;
+    error_code?: string;
+    detail?: string;
+  }>;
+}
+
+export interface ForecastSuggestionResponse {
+  event_id: string;
+  version: string;
+  suggestions_count: number;
+  saved_count: number;
+  suggestions: Array<{
+    impact_id: string;
+    impact_target: string;
+    source_id: string;
+    source_name: string;
+    source_website: string;
+    rule: { metric: string; unit: string; threshold: string; window_days: number };
+    rationale: string;
+    falsification_note: string;
+    draft_id: string | null;
+    saved: boolean;
+  }>;
+}
+
+export interface CheckOutcomeResponse {
+  forecast_id: string;
+  event_id: string;
+  status: string;
+  is_due: boolean;
+  horizon_start: string;
+  deadline: string;
+  source_name: string;
+  source_website: string;
+  rule: { metric: string; unit: string; threshold: string; window_days: number };
+  window_total_items: number;
+  matched_count: number;
+  matched_official_items: Array<{
+    news_id: string;
+    title: string;
+    url: string;
+    published_at: string;
+    matched_terms: string[];
+    relevance_score: number;
+    excerpt: string;
+  }>;
+  suggested_outcome: string;
+  suggested_value: string;
+  suggested_rationale: string;
+  suggested_review_payload: {
+    expected_review: number;
+    reviewer: string;
+    rationale: string;
+    reports: Array<{
+      report_url: string;
+      excerpt: string;
+      period_start: string;
+      period_end: string;
+      available_at: string;
+      value: string;
+    }>;
+    replace_previous: boolean;
+    unavailable: boolean;
+  };
+}
+
+export interface RetrospectiveItem {
+  id: string;
+  forecast_id: string;
+  event_id: string | null;
+  event_title: string | null;
+  proposition: string | null;
+  outcome: string;
+  brier_score: number | null;
+  error_category: string;
+  reviewer: string;
+  root_cause: string;
+  lesson_learned: string;
+  created_at: string | null;
+}
+
+export interface RetrospectivesResponse {
+  total: number;
+  summary: {
+    avg_brier_score: number | null;
+    scored_count: number;
+    by_error_category: Record<string, number>;
+  };
+  items: RetrospectiveItem[];
+}
+
+export interface ForecastOverviewItem {
+  id: string;
+  event_id: string;
+  event_title: string;
+  domain: string;
+  proposition: string;
+  status: string;
+  probability: number | null;
+  brier_score: number | null;
+  outcome: string | null;
+  horizon_start: string;
+  horizon_end: string;
+  source_name: string | null;
+}
+
+export interface ForecastOverviewResponse {
+  summary: {
+    total: number;
+    open: number;
+    awaiting_review: number;
+    resolved: number;
+    draft: number;
+    avg_brier: number | null;
+    scored_count: number;
+  };
+  items: ForecastOverviewItem[];
+}
+
+export const v2Api = {
+  dossiers: (params: { min_sources?: number; q?: string; has_analysis?: boolean; limit?: number } = {}, signal?: AbortSignal) => {
+    const sp = new URLSearchParams();
+    if (params.min_sources) sp.set("min_sources", String(params.min_sources));
+    if (params.q) sp.set("q", params.q);
+    if (params.has_analysis !== undefined) sp.set("has_analysis", String(params.has_analysis));
+    if (params.limit) sp.set("limit", String(params.limit));
+    return request<DossierListResponse>(`/dossiers${sp.toString() ? `?${sp}` : ""}`, { signal });
+  },
+  autoCluster: (body: { days?: number; dry_run?: boolean } = {}) =>
+    request<AutoClusterResponse>("/dossiers/auto-cluster", { method: "POST", body: JSON.stringify(body) }),
+  captureDossierOfficial: (dossierId: string, force = false) =>
+    request<CaptureOfficialResponse>(`/dossiers/${encodeURIComponent(dossierId)}/capture-official`, {
+      method: "POST",
+      body: JSON.stringify({ force }),
+    }),
+  captureNewsOfficial: (newsId: string, force = false) =>
+    request<CaptureOfficialResponse>(`/news/${encodeURIComponent(newsId)}/capture-official?force=${force}`, {
+      method: "POST",
+    }),
+  deepAnalyzeDossier: (dossierId: string, captureOfficial = true) =>
+    request<DeepDossierAnalyzeResponse>(`/dossiers/${encodeURIComponent(dossierId)}/deep-analyze`, {
+      method: "POST",
+      body: JSON.stringify({ capture_official: captureOfficial }),
+    }),
+  expandImpact: (eventId: string, impactId: string, body: { focus_question?: string; max_children?: number }) =>
+    request<ExpandImpactResponse>(`/events/${encodeURIComponent(eventId)}/impacts/${encodeURIComponent(impactId)}/expand`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  entities: (params: { q?: string; entity_type?: string; limit?: number } = {}, signal?: AbortSignal) => {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    if (params.entity_type) sp.set("entity_type", params.entity_type);
+    if (params.limit) sp.set("limit", String(params.limit));
+    return request<EntityListResponse>(`/entities${sp.toString() ? `?${sp}` : ""}`, { signal });
+  },
+  entityTimeline: (entityId: string, signal?: AbortSignal) =>
+    request<EntityTimelineResponse>(`/entities/${encodeURIComponent(entityId)}/timeline`, { signal }),
+  llmPresets: (signal?: AbortSignal) => request<LlmPresetsResponse>("/llm/presets", { signal }),
+  testLlmConnection: (body: { base_url: string; model: string; api_key: string }) =>
+    request<ConnectionTestResponse>("/llm/test-connection", { method: "POST", body: JSON.stringify(body) }),
+  autoAnalyzeNews: (body: { max_items?: number; domain?: string; dry_run?: boolean } = {}) =>
+    request<AutoAnalyzeResponse>("/news/auto-analyze", { method: "POST", body: JSON.stringify(body) }),
+  suggestForecastDrafts: (eventId: string, body: { max_suggestions?: number; save_as_drafts?: boolean } = {}) =>
+    request<ForecastSuggestionResponse>(`/events/${encodeURIComponent(eventId)}/forecast-drafts/suggest`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  forecastsOverview: (params: { status?: string; domain?: string } = {}, signal?: AbortSignal) => {
+    const sp = new URLSearchParams();
+    if (params.status) sp.set("status", params.status);
+    if (params.domain) sp.set("domain", params.domain);
+    return request<ForecastOverviewResponse>(`/forecasts/overview${sp.toString() ? `?${sp}` : ""}`, { signal });
+  },
+  checkForecastOutcome: (forecastId: string) =>
+    request<CheckOutcomeResponse>(`/forecasts/${encodeURIComponent(forecastId)}/check-outcome`, { method: "POST" }),
+  retrospectives: (forecastId?: string, signal?: AbortSignal) =>
+    request<RetrospectivesResponse>(
+      `/forecasts/retrospectives${forecastId ? `?forecast_id=${encodeURIComponent(forecastId)}` : ""}`,
+      { signal },
+    ),
+  createRetrospective: (
+    forecastId: string,
+    body: { reviewer: string; error_category: string; root_cause: string; lesson_learned: string },
+  ) =>
+    request<RetrospectiveItem>(`/forecasts/${encodeURIComponent(forecastId)}/retrospectives`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  submitOutcomeReview: (
+    eventId: string,
+    forecastId: string,
+    body: CheckOutcomeResponse["suggested_review_payload"],
+  ) =>
+    request(`/events/${encodeURIComponent(eventId)}/forecasts/${encodeURIComponent(forecastId)}/reviews`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+};
