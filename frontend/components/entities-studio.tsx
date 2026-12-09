@@ -165,7 +165,7 @@ export default function EntitiesStudio() {
                 {timeline.timeline.map((row) => (
                   <article key={row.event_id} className="fl-feed-row">
                     <div className="pt-4 text-right text-[11px] technical" style={{ color: "var(--text-dim)" }}>
-                      {row.published_at ? row.published_at.slice(5, 10) : "--"}
+                      {(row.date || row.published_at) ? (row.date || row.published_at || "").slice(5, 10) : "--"}
                     </div>
                     <div className="relative flex justify-center">
                       <div className="absolute top-0 bottom-0 w-px" style={{ background: "var(--border-subtle)" }} />
@@ -187,8 +187,12 @@ export default function EntitiesStudio() {
                       <p className="fl-feed-summary line-clamp-2">{row.summary}</p>
                       {row.impacts_on_entity.length > 0 && (
                         <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: "var(--border-subtle)" }}>
-                          {row.impacts_on_entity.map((imp) => (
-                            <div key={imp.impact_id} className="text-xs px-3 py-2 rounded-lg" style={{ background: "var(--bg-surface-inset)" }}>
+                          {row.impacts_on_entity.map((imp, idx) => (
+                            <div
+                              key={imp.id || imp.impact_id || `${row.event_id}-imp-${idx}`}
+                              className="text-xs px-3 py-2 rounded-lg"
+                              style={{ background: "var(--bg-surface-inset)" }}
+                            >
                               <span
                                 className="mr-2 font-medium"
                                 style={{
@@ -200,7 +204,7 @@ export default function EntitiesStudio() {
                                         : "var(--text-primary)",
                                 }}
                               >
-                                [{imp.direction === "positive" ? "正向" : imp.direction === "negative" ? "承压" : "博弈"}]
+                                [{imp.direction === "positive" ? "利好" : imp.direction === "negative" ? "有压力" : "有好有坏"}]
                               </span>
                               <span style={{ color: "var(--text-primary)" }}>{imp.description}</span>
                             </div>

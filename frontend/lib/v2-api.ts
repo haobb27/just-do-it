@@ -113,12 +113,14 @@ export interface EntityTimelineResponse {
     title: string;
     summary: string;
     domain: string;
-    published_at: string | null;
+    date?: string | null;
+    published_at?: string | null;
     source_name: string | null;
     source_url: string | null;
-    changes: Array<{ description: string; kind: string }>;
+    changes: Array<{ id?: string; description: string; kind: string }>;
     impacts_on_entity: Array<{
-      impact_id: string;
+      id?: string;
+      impact_id?: string;
       description: string;
       direction: string;
       kind: string;
