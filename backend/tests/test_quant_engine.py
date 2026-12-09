@@ -484,11 +484,27 @@ def test_v35_batch_verify_evolution_lessons_local_worker_and_brief(
     assert r_les.status_code == 200
     assert r_les.json()["total"] >= 1
 
+    # Seed a fresh today English news item so curated_rows is non-empty during /brief/today test
+    today_news = NewsItem(
+        source=source,
+        source_id=source.id,
+        external_id=uuid4().hex,
+        title="OpenAI launches frontier model update for global developers",
+        summary="OpenAI released an official update expanding reasoning and API throughput for developers worldwide.",
+        url=f"https://example.invalid/{uuid4().hex}",
+        published_at=datetime.now(timezone.utc),
+        domain="ai",
+    )
+    db_session.add(today_news)
+    db_session.commit()
+
     monkeypatch.setattr(quant_engine, "_fetch_histories_map", lambda *a, **kw: {})
     r_brief = client.get("/api/v1/brief/today")
     assert r_brief.status_code == 200
     body = r_brief.json()
     assert "feed" in body
+    assert body["feed"]["curated_total"] >= 1
+    assert body["feed"]["untranslated_count"] >= 1
     assert "portfolio" in body
     assert "accuracy" in body
     assert body["accuracy"]["lessons_count"] >= 1

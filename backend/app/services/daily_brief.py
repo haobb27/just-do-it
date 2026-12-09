@@ -41,15 +41,14 @@ def build_daily_brief(
     # 1. Today's curated feed stats
     curated = get_curated_feed(db, target_date=bj_date, domain="all", limit=30)
     curated_rows = curated.get("rows") or []
-    curated_news = [row[3] for row in curated_rows]
-    curated_tr = news_translations(db, curated_news) if curated_news else {}
     untranslated_count = 0
     analyzed_today_count = 0
-    for news_obj in curated_news:
+    for row in curated_rows:
+        news_obj = row[1]
+        tr = row[2]
         if news_obj.event is not None:
             analyzed_today_count += 1
         title = str(news_obj.title or "")
-        tr = curated_tr.get(news_obj.id)
         has_zh_chars = any("\u4e00" <= ch <= "\u9fff" for ch in title)
         if not has_zh_chars and not (tr and tr.title_zh):
             untranslated_count += 1
@@ -108,7 +107,7 @@ def build_daily_brief(
         "as_of": now.isoformat(),
         "date": bj_date,
         "feed": {
-            "curated_total": len(curated_news),
+            "curated_total": len(curated_rows),
             "untranslated_count": untranslated_count,
             "analyzed_today_count": analyzed_today_count,
             "channel_counts": curated.get("channel_counts") or {},
