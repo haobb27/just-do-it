@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export type LensNodeKind =
   | "source"
@@ -16,7 +16,7 @@ export interface LensNode {
   label: string;
   subtitle?: string;
   kind: LensNodeKind;
-  layer: number; // -2: sources, -1: history, 0: nexus, 1: 1st-order, 2: 2nd-order+, 3: forecast beacon
+  layer: number; // -2: sources, -1: history, 0: nexus, 1: 1st-order, 2+: 2nd/3rd-order, terminal: forecast beacon
   x: number;
   y: number;
   z: number;
@@ -42,6 +42,7 @@ interface Lens3DCanvasProps {
   removedImpactIds?: Set<string>;
   emptyMessage?: string;
   resetSignal?: number;
+  focusSignal?: number;
 }
 
 interface ProjectedNode {
@@ -88,48 +89,36 @@ export default function Lens3DCanvas({
   removedImpactIds,
   emptyMessage,
   resetSignal = 0,
+  focusSignal = 0,
 }: Lens3DCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const projectedRef = useRef<ProjectedNode[]>([]);
   const hoveredRef = useRef<string | null>(null);
   const spawnMapRef = useRef<Map<string, number>>(new Map());
+  const scaleRef = useRef({ fitScale: 1, yScale: 1 });
 
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
+  const [dragMode, setDragMode] = useState<"pan" | "orbit">("pan");
 
   // Camera state stored in refs for silky 60fps loop without React re-renders
   const camRef = useRef({
-    rotY: -0.15,
-    rotX: 0.06,
-    targetRotY: -0.15,
-    targetRotX: 0.06,
+    panX: 0,
+    panY: 0,
+    targetPanX: 0,
+    targetPanY: 0,
+    rotY: -0.10,
+    rotX: 0.05,
+    targetRotY: -0.10,
+    targetRotX: 0.05,
     zoom: 1,
     targetZoom: 1,
     dragging: false,
+    activeAction: "pan" as "pan" | "orbit",
     moved: false,
     lastX: 0,
     lastY: 0,
   });
-
-  useEffect(() => {
-    camRef.current.targetRotY = -0.15;
-    camRef.current.targetRotX = 0.06;
-    camRef.current.targetZoom = 1;
-  }, [resetSignal]);
-
-  // Trigger smooth bloom animation for newly added nodes (e.g. B1 expanded children!)
-  useEffect(() => {
-    const map = spawnMapRef.current;
-    const currentIds = new Set(nodes.map((n) => n.id));
-    for (const id of Array.from(map.keys())) {
-      if (!currentIds.has(id)) map.delete(id);
-    }
-    for (const n of nodes) {
-      if (!map.has(n.id)) {
-        map.set(n.id, 0.08);
-      }
-    }
-  }, [nodes]);
 
   // Precompute upstream + downstream connected chain for active focus highlighting
   const adjacency = useMemo(() => {
@@ -143,6 +132,123 @@ export default function Lens3DCanvas({
     }
     return { forward, backward };
   }, [edges]);
+
+  const nodeMap = useMemo(() => {
+    const map = new Map<string, LensNode>();
+    for (const n of nodes) map.set(n.id, n);
+    return map;
+  }, [nodes]);
+
+  const focusOnNode = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      const target = nodeMap.get(id);
+      if (!target) return;
+      const cam = camRef.current;
+
+      if (target.id === "nexus") {
+        cam.targetPanX = 0;
+        cam.targetPanY = 0;
+        return;
+      }
+
+      // If this node has outgoing children, frame both the node and its immediate downstream children cleanly
+      const childIds = adjacency.forward.get(target.id) || [];
+      const children = childIds.map((cid) => nodeMap.get(cid)).filter((n): n is LensNode => Boolean(n));
+
+      if (children.length > 0 && target.layer >= 1) {
+        const xs = [target.x, ...children.map((c) => c.x)];
+        const ys = [target.y, ...children.map((c) => c.y)];
+        const midX = (Math.min(...xs) + Math.max(...xs)) / 2 + 28;
+        const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+        cam.targetPanX = midX;
+        cam.targetPanY = midY;
+      } else {
+        // Shift slightly toward label direction so Chinese label stays comfortably inside canvas
+        const labelOffsetX = target.layer < 0 ? -36 : 44;
+        cam.targetPanX = target.x + labelOffsetX;
+        cam.targetPanY = target.y;
+      }
+      // Keep node comfortably readable without shrinking everything down
+      if (cam.targetZoom < 0.88) {
+        cam.targetZoom = 1.0;
+      }
+    },
+    [nodeMap, adjacency],
+  );
+
+  const fitAllNodes = useCallback(() => {
+    const container = containerRef.current;
+    if (!container || nodes.length === 0) return;
+    const rect = container.getBoundingClientRect();
+    const w = Math.max(320, rect.width);
+    const h = Math.max(360, rect.height);
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const n of nodes) {
+      // Reserve horizontal breathing room for left/right labels
+      const padLeft = n.layer < 0 ? 150 : 40;
+      const padRight = n.layer >= 0 ? 175 : 40;
+      minX = Math.min(minX, n.x - padLeft);
+      maxX = Math.max(maxX, n.x + padRight);
+      minY = Math.min(minY, n.y - 55);
+      maxY = Math.max(maxY, n.y + 55);
+    }
+
+    const spanX = Math.max(260, maxX - minX);
+    const spanY = Math.max(220, maxY - minY);
+    const baseFit = Math.min(1.08, Math.max(0.52, w / 860));
+    const baseY = Math.min(1.05, Math.max(0.65, h / 520));
+
+    const neededZoomX = (w * 0.88) / (spanX * baseFit);
+    const neededZoomY = (h * 0.82) / (spanY * baseY);
+    const targetZoom = Math.max(0.35, Math.min(1.18, Math.min(neededZoomX, neededZoomY)));
+
+    const cam = camRef.current;
+    cam.targetPanX = (minX + maxX) / 2;
+    cam.targetPanY = (minY + maxY) / 2;
+    cam.targetRotY = -0.06;
+    cam.targetRotX = 0.04;
+    cam.targetZoom = targetZoom;
+  }, [nodes]);
+
+  const resetCamera = useCallback(() => {
+    const cam = camRef.current;
+    cam.targetPanX = 0;
+    cam.targetPanY = 0;
+    cam.targetRotY = -0.10;
+    cam.targetRotX = 0.05;
+    cam.targetZoom = 1;
+  }, []);
+
+  // Reset camera when parent requests reset
+  useEffect(() => {
+    if (resetSignal > 0) resetCamera();
+  }, [resetSignal, resetCamera]);
+
+  // Smoothly auto-follow whenever selectedId changes (e.g., clicking a branch or expanding downstream nodes!)
+  useEffect(() => {
+    if (selectedId) {
+      focusOnNode(selectedId);
+    }
+  }, [selectedId, focusSignal, focusOnNode]);
+
+  // Trigger smooth bloom animation for newly added nodes (e.g. expanded 2nd/3rd-order children)
+  useEffect(() => {
+    const map = spawnMapRef.current;
+    const currentIds = new Set(nodes.map((n) => n.id));
+    for (const id of Array.from(map.keys())) {
+      if (!currentIds.has(id)) map.delete(id);
+    }
+    for (const n of nodes) {
+      if (!map.has(n.id)) {
+        map.set(n.id, 0.12);
+      }
+    }
+  }, [nodes]);
 
   const getPathSet = useMemo(() => {
     return (focusId: string | null) => {
@@ -204,9 +310,11 @@ export default function Lens3DCanvas({
     const draw = () => {
       tick += 0.015;
       const cam = camRef.current;
-      cam.rotY += (cam.targetRotY - cam.rotY) * 0.085;
-      cam.rotX += (cam.targetRotX - cam.rotX) * 0.085;
-      cam.zoom += (cam.targetZoom - cam.zoom) * 0.1;
+      cam.panX += (cam.targetPanX - cam.panX) * 0.11;
+      cam.panY += (cam.targetPanY - cam.panY) * 0.11;
+      cam.rotY += (cam.targetRotY - cam.rotY) * 0.10;
+      cam.rotX += (cam.targetRotX - cam.rotX) * 0.10;
+      cam.zoom += (cam.targetZoom - cam.zoom) * 0.11;
 
       const rect = container.getBoundingClientRect();
       const w = Math.max(320, rect.width);
@@ -215,55 +323,60 @@ export default function Lens3DCanvas({
       ctx!.clearRect(0, 0, w, h);
 
       // Soft matte obsidian radial atmosphere
-      const bg = ctx!.createRadialGradient(w * 0.46, h * 0.5, 24, w * 0.46, h * 0.5, Math.max(w, h) * 0.68);
+      const bg = ctx!.createRadialGradient(w * 0.48, h * 0.5, 24, w * 0.48, h * 0.5, Math.max(w, h) * 0.72);
       bg.addColorStop(0, "#191b20");
       bg.addColorStop(0.55, "#131418");
       bg.addColorStop(1, "#0e0f12");
       ctx!.fillStyle = bg;
       ctx!.fillRect(0, 0, w, h);
 
-      // Hairline spatial dot grid
-      ctx!.fillStyle = "rgba(255,255,255,0.032)";
-      const step = 30;
-      for (let gx = 20; gx < w; gx += step) {
-        for (let gy = 20; gy < h; gy += step) {
+      const baseFit = Math.min(1.08, Math.max(0.52, w / 860));
+      const fitScale = baseFit * cam.zoom;
+      const yScale = Math.min(1.05, Math.max(0.65, h / 520)) * cam.zoom;
+      scaleRef.current = { fitScale, yScale };
+
+      // Pan-responsive hairline spatial dot grid so panning gives tangible spatial feedback!
+      ctx!.fillStyle = "rgba(255,255,255,0.036)";
+      const step = 32;
+      const offX = ((-cam.panX * fitScale) % step + step) % step;
+      const offY = ((-cam.panY * yScale) % step + step) % step;
+      for (let gx = offX; gx < w; gx += step) {
+        for (let gy = offY; gy < h; gy += step) {
           ctx!.fillRect(gx, gy, 1, 1);
         }
       }
 
-      // Subtle vertical axis dividers for Past/Sources | Nexus | Future Branches
-      const centerX = w * 0.46;
-      const centerY = h * 0.51;
-      const fitScale = Math.min(1.08, Math.max(0.52, w / 860)) * cam.zoom;
+      const centerX = w * 0.47;
+      const centerY = h * 0.50;
 
       const cosY = Math.cos(cam.rotY);
       const sinY = Math.sin(cam.rotY);
       const cosX = Math.cos(cam.rotX);
       const sinX = Math.sin(cam.rotX);
-      const fov = 720;
+      const fov = 780;
 
       const byId = new Map<string, ProjectedNode>();
       const projected: ProjectedNode[] = nodes.map((n, idx) => {
         const curSpawn = spawnMapRef.current.get(n.id) ?? 1;
-        const nextSpawn = curSpawn < 1 ? Math.min(1, curSpawn + 0.055) : 1;
+        const nextSpawn = curSpawn < 1 ? Math.min(1, curSpawn + 0.065) : 1;
         spawnMapRef.current.set(n.id, nextSpawn);
 
-        const breath = n.kind === "nexus" ? 0 : Math.sin(tick * 1.35 + idx * 1.1) * 3.0;
-        const lx = n.x * fitScale * nextSpawn;
-        const ly = (n.y * Math.min(1.05, Math.max(0.65, h / 520)) + breath) * nextSpawn;
-        const lz = n.z * fitScale * nextSpawn;
+        const breath = n.kind === "nexus" ? 0 : Math.sin(tick * 1.35 + idx * 1.1) * 2.6;
+        const lx = (n.x - cam.panX) * fitScale;
+        const ly = (n.y - cam.panY) * yScale + breath;
+        const lz = n.z * fitScale;
 
         const x1 = lx * cosY - lz * sinY;
         const z1 = lx * sinY + lz * cosY;
         const y2 = ly * cosX - z1 * sinX;
         const z2 = ly * sinX + z1 * cosX;
 
-        const scale = fov / (fov + z2 + 160);
+        const scale = fov / Math.max(180, fov + z2 + 150);
         const item: ProjectedNode = {
           node: n,
           sx: centerX + x1 * scale,
           sy: centerY + y2 * scale,
-          sr: n.radius * scale * Math.max(0.84, Math.min(1.15, fitScale)),
+          sr: n.radius * scale * Math.max(0.76, Math.min(1.22, fitScale)) * (0.45 + 0.55 * nextSpawn),
           z: z2,
           scale,
         };
@@ -322,15 +435,15 @@ export default function Lens3DCanvas({
         } else if (inChain) {
           ctx!.strokeStyle =
             b.node.kind === "branch_pos"
-              ? "rgba(155,191,179,0.68)"
+              ? "rgba(155,191,179,0.72)"
               : b.node.kind === "branch_neg"
-                ? "rgba(201,155,142,0.65)"
+                ? "rgba(201,155,142,0.68)"
                 : b.node.kind === "forecast"
-                  ? "rgba(217,199,158,0.72)"
-                  : "rgba(232,236,244,0.62)";
-          ctx!.lineWidth = 1.75;
+                  ? "rgba(217,199,158,0.75)"
+                  : "rgba(232,236,244,0.65)";
+          ctx!.lineWidth = 1.8;
         } else {
-          ctx!.strokeStyle = "rgba(170,176,190,0.17)";
+          ctx!.strokeStyle = "rgba(170,176,190,0.18)";
           ctx!.lineWidth = 1.05;
         }
         ctx!.stroke();
@@ -355,14 +468,14 @@ export default function Lens3DCanvas({
 
       for (const p of sorted) {
         const n = p.node;
+        const spawn = spawnMapRef.current.get(n.id) ?? 1;
         const invalidated = Boolean(removedImpactIds && n.impactId && removedImpactIds.has(n.impactId));
         const isFocus = n.id === focusId;
         const inChain = activeChain.size === 0 || activeChain.has(n.id);
         const pal = spherePalette(n.kind, invalidated);
 
-        // Depth-of-field subtle fade for far Z nodes
-        const depthFade = Math.max(0.55, Math.min(1, 0.92 - p.z / 520));
-        const alpha = invalidated ? 0.30 : inChain ? depthFade : depthFade * 0.48;
+        const depthFade = Math.max(0.58, Math.min(1, 0.94 - p.z / 620));
+        const alpha = (invalidated ? 0.30 : inChain ? depthFade : depthFade * 0.50) * spawn;
 
         ctx!.save();
         ctx!.globalAlpha = alpha;
@@ -398,8 +511,8 @@ export default function Lens3DCanvas({
         if (isFocus || n.kind === "nexus") {
           ctx!.beginPath();
           ctx!.arc(p.sx, p.sy, p.sr + (isFocus ? 4.5 : 3.2), 0, Math.PI * 2);
-          ctx!.strokeStyle = isFocus ? "rgba(244,246,250,0.62)" : "rgba(240,242,246,0.28)";
-          ctx!.lineWidth = isFocus ? 1.3 : 1;
+          ctx!.strokeStyle = isFocus ? "rgba(244,246,250,0.66)" : "rgba(240,242,246,0.28)";
+          ctx!.lineWidth = isFocus ? 1.4 : 1;
           ctx!.stroke();
         }
 
@@ -408,7 +521,7 @@ export default function Lens3DCanvas({
         ctx!.font = `${isFocus || n.kind === "nexus" ? "600" : "450"} ${fontSize}px "Inter", "PingFang SC", system-ui, sans-serif`;
         ctx!.fillStyle = isFocus ? "#f5f7fb" : pal.text;
 
-        const label = truncateLabel(n.label, n.kind === "nexus" ? 22 : 16);
+        const label = truncateLabel(n.label, n.kind === "nexus" ? 22 : 18);
         if (n.kind === "nexus") {
           ctx!.textAlign = "center";
           ctx!.fillText(label, p.sx, p.sy + p.sr + 20);
@@ -442,7 +555,7 @@ export default function Lens3DCanvas({
     // Check front-most first (lowest z)
     const frontFirst = [...projectedRef.current].sort((a, b) => a.z - b.z);
     for (const p of frontFirst) {
-      if (Math.hypot(mx - p.sx, my - p.sy) <= p.sr + 11) {
+      if (Math.hypot(mx - p.sx, my - p.sy) <= p.sr + 12) {
         return p.node;
       }
     }
@@ -459,11 +572,20 @@ export default function Lens3DCanvas({
         ref={canvasRef}
         aria-label="3D 未来走向图画布"
         className="w-full h-full block cursor-grab active:cursor-grabbing"
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          camRef.current.dragging = true;
-          camRef.current.moved = false;
-          camRef.current.lastX = e.clientX;
-          camRef.current.lastY = e.clientY;
+          const cam = camRef.current;
+          cam.dragging = true;
+          cam.moved = false;
+          // Right click, middle click, Shift+drag, or explicit orbit toggle rotates 3D; default left-drag pans freely!
+          cam.activeAction = e.button === 2 || e.shiftKey || dragMode === "orbit" ? "orbit" : "pan";
+          cam.lastX = e.clientX;
+          cam.lastY = e.clientY;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore in jsdom
+          }
         }}
         onPointerMove={(e) => {
           const cam = camRef.current;
@@ -471,17 +593,20 @@ export default function Lens3DCanvas({
             const dx = e.clientX - cam.lastX;
             const dy = e.clientY - cam.lastY;
             if (Math.abs(dx) > 2 || Math.abs(dy) > 2) cam.moved = true;
-            cam.targetRotY = Math.max(-0.65, Math.min(0.65, cam.targetRotY + dx * 0.0055));
-            cam.targetRotX = Math.max(-0.38, Math.min(0.38, cam.targetRotX + dy * 0.0045));
+            if (cam.activeAction === "orbit") {
+              cam.targetRotY = Math.max(-0.72, Math.min(0.72, cam.targetRotY + dx * 0.0055));
+              cam.targetRotX = Math.max(-0.42, Math.min(0.42, cam.targetRotX + dy * 0.0045));
+            } else {
+              const { fitScale, yScale } = scaleRef.current;
+              const invX = 1 / Math.max(0.25, fitScale * 0.85);
+              const invY = 1 / Math.max(0.25, yScale * 0.85);
+              cam.targetPanX = Math.max(-900, Math.min(1800, cam.targetPanX - dx * invX));
+              cam.targetPanY = Math.max(-750, Math.min(750, cam.targetPanY - dy * invY));
+            }
             cam.lastX = e.clientX;
             cam.lastY = e.clientY;
             return;
           }
-          const rect = e.currentTarget.getBoundingClientRect();
-          const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
-          const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
-          cam.targetRotY = -0.14 + nx * 0.30;
-          cam.targetRotX = 0.05 + ny * 0.18;
 
           const hit = hitTest(e.clientX, e.clientY);
           hoveredRef.current = hit ? hit.id : null;
@@ -490,20 +615,38 @@ export default function Lens3DCanvas({
         onPointerUp={(e) => {
           const wasMoved = camRef.current.moved;
           camRef.current.dragging = false;
-          if (!wasMoved) {
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            // Ignore in jsdom
+          }
+          if (!wasMoved && e.button === 0) {
             const hit = hitTest(e.clientX, e.clientY);
-            if (hit) onSelect(hit.id);
+            if (hit) {
+              onSelect(hit.id);
+              focusOnNode(hit.id);
+            }
+          }
+        }}
+        onDoubleClick={(e) => {
+          const hit = hitTest(e.clientX, e.clientY);
+          if (hit) {
+            onSelect(hit.id);
+            focusOnNode(hit.id);
+          } else {
+            fitAllNodes();
           }
         }}
         onPointerLeave={() => {
-          camRef.current.dragging = false;
-          hoveredRef.current = null;
-          setHoveredLabel(null);
+          if (!camRef.current.dragging) {
+            hoveredRef.current = null;
+            setHoveredLabel(null);
+          }
         }}
         onWheel={(e) => {
           e.preventDefault();
-          const delta = e.deltaY > 0 ? -0.07 : 0.07;
-          camRef.current.targetZoom = Math.max(0.72, Math.min(1.48, camRef.current.targetZoom + delta));
+          const delta = e.deltaY > 0 ? -0.09 : 0.09;
+          camRef.current.targetZoom = Math.max(0.35, Math.min(2.2, camRef.current.targetZoom + delta));
         }}
       />
 
@@ -517,13 +660,80 @@ export default function Lens3DCanvas({
         <span>接下来可能发生的变化 →</span>
       </div>
 
+      {/* On-Canvas Camera Controls (Pan / Orbit / Focus / Fit All / Zoom) */}
+      <div
+        className="absolute bottom-11 right-4 flex items-center gap-1 p-1 rounded-xl border backdrop-blur-md text-[11.5px]"
+        style={{ background: "rgba(17,18,20,0.82)", borderColor: "var(--border-subtle)" }}
+      >
+        <button
+          type="button"
+          onClick={() => setDragMode((m) => (m === "pan" ? "orbit" : "pan"))}
+          className="px-2 py-1 rounded-lg transition hover:bg-white/10"
+          style={{ color: "var(--text-primary)" }}
+          title="切换左键拖动方式（也可随时右键/Shift 旋转）"
+        >
+          {dragMode === "pan" ? "✋ 拖动平移" : "↻ 拖动旋转"}
+        </button>
+        <span className="h-3.5 w-px" style={{ background: "var(--border-subtle)" }} />
+        <button
+          type="button"
+          onClick={() => focusOnNode(selectedId || "nexus")}
+          className="px-2 py-1 rounded-lg transition hover:bg-white/10"
+          style={{ color: "var(--text-primary)" }}
+          title="把镜头平滑移到当前选中的小球"
+        >
+          聚焦选中
+        </button>
+        <button
+          type="button"
+          onClick={fitAllNodes}
+          className="px-2 py-1 rounded-lg transition hover:bg-white/10"
+          style={{ color: "var(--text-primary)" }}
+          title="自适应缩放查看整张图"
+        >
+          全览
+        </button>
+        <button
+          type="button"
+          onClick={resetCamera}
+          className="px-2 py-1 rounded-lg transition hover:bg-white/10"
+          style={{ color: "var(--text-secondary)" }}
+          title="回到中心事件"
+        >
+          回中心
+        </button>
+        <span className="h-3.5 w-px" style={{ background: "var(--border-subtle)" }} />
+        <button
+          type="button"
+          aria-label="缩小画布"
+          onClick={() => {
+            camRef.current.targetZoom = Math.max(0.35, camRef.current.targetZoom - 0.16);
+          }}
+          className="w-6 h-6 rounded-lg flex items-center justify-center transition hover:bg-white/10"
+          style={{ color: "var(--text-primary)" }}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          aria-label="放大画布"
+          onClick={() => {
+            camRef.current.targetZoom = Math.min(2.2, camRef.current.targetZoom + 0.16);
+          }}
+          className="w-6 h-6 rounded-lg flex items-center justify-center transition hover:bg-white/10"
+          style={{ color: "var(--text-primary)" }}
+        >
+          +
+        </button>
+      </div>
+
       {/* Bottom Hint & Live Hover Readout */}
       <div
         className="pointer-events-none absolute bottom-3 left-4 right-4 flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
         style={{ color: "var(--text-dim)" }}
       >
         <span className="truncate" style={{ color: hoveredLabel ? "var(--text-bright)" : "var(--text-dim)" }}>
-          {hoveredLabel || "拖动可转动视角 · 滚轮缩放 · 点击任意小球查看详情或继续往下看"}
+          {hoveredLabel || "左键自由平移画布 · 右键/Shift 旋转 3D · 滚轮缩放 · 点击任意小球自动跟随聚焦"}
         </span>
         <div className="flex items-center gap-3 shrink-0">
           <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-full inline-block" style={{ background: "#c6cbd4" }} />来源/过往</span>

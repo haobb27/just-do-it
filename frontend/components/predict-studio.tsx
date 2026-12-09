@@ -134,55 +134,93 @@ function buildLensGraph(
       edges.push({ from: "nexus", to: nid });
     });
 
-    // Place 2nd/3rd-order indirect impacts radiating outward from their first parent
-    const childBuckets = new Map<string, typeof indirect>();
-    for (const imp of indirect) {
-      const pid = imp.parent_ids[0];
-      if (!childBuckets.has(pid)) childBuckets.set(pid, []);
-      childBuckets.get(pid)!.push(imp);
-    }
+    // Place 2nd/3rd/4th-order indirect impacts via topological depth passes so deep chains never overlap or lose parent coords
+    const remaining = [...indirect];
+    const impactDepth = new Map<string, number>();
+    for (const imp of sortedDirect) impactDepth.set(imp.id, 1);
 
-    let orphanIdx = 0;
-    for (const [parentId, children] of childBuckets.entries()) {
-      const parentPos = impactPos.get(parentId) || { x: 162, y: (orphanIdx++ - 1) * 70, z: 0 };
-      const offsets = spreadPositions(children.length, Math.min(130, children.length * 56));
-      children.forEach((imp, idx) => {
-        const kind =
-          imp.direction === "positive" ? "branch_pos" : imp.direction === "negative" ? "branch_neg" : "branch_mix";
-        const pos = {
-          x: parentPos.x + 135,
-          y: Math.max(-185, Math.min(185, parentPos.y + offsets[idx])),
-          z: parentPos.z + (idx % 2 === 0 ? 55 : -55),
-        };
-        impactPos.set(imp.id, pos);
-        const nid = `imp-${imp.id}`;
-        nodes.push({
-          id: nid,
-          label: imp.target,
-          subtitle: "进一步连锁影响",
-          kind,
-          layer: 2,
-          ...pos,
-          radius: 7.5,
-          impactId: imp.id,
-          meta: { impact: imp },
+    let passGuard = 0;
+    while (remaining.length > 0 && passGuard < 8) {
+      passGuard += 1;
+      const ready: typeof indirect = [];
+      const deferred: typeof indirect = [];
+      for (const imp of remaining) {
+        const knownParent = imp.parent_ids.find((pid) => impactPos.has(pid));
+        if (knownParent || passGuard === 8) {
+          ready.push(imp);
+        } else {
+          deferred.push(imp);
+        }
+      }
+      remaining.length = 0;
+      remaining.push(...deferred);
+
+      // Group ready nodes by their resolved parent so siblings fan out evenly from their parent
+      const byParent = new Map<string, typeof indirect>();
+      for (const imp of ready) {
+        const pid = imp.parent_ids.find((id) => impactPos.has(id)) || imp.parent_ids[0] || "orphan";
+        if (!byParent.has(pid)) byParent.set(pid, []);
+        byParent.get(pid)!.push(imp);
+      }
+
+      const placedYsByDepth = new Map<number, number[]>();
+      for (const [parentId, children] of byParent.entries()) {
+        const parentPos = impactPos.get(parentId) || { x: 162, y: 0, z: 0 };
+        const parentDepth = impactDepth.get(parentId) || 1;
+        const depth = parentDepth + 1;
+        const usedYs = placedYsByDepth.get(depth) || [];
+        const offsets = spreadPositions(children.length, Math.min(160, Math.max(66, children.length * 64)));
+
+        children.forEach((imp, idx) => {
+          let y = parentPos.y + offsets[idx];
+          // Avoid vertical label collisions with other branches at the same depth
+          let tries = 0;
+          while (usedYs.some((uy) => Math.abs(uy - y) < 44) && tries < 10) {
+            y += tries % 2 === 0 ? 48 : -48;
+            tries += 1;
+          }
+          usedYs.push(y);
+          placedYsByDepth.set(depth, usedYs);
+
+          const kind =
+            imp.direction === "positive" ? "branch_pos" : imp.direction === "negative" ? "branch_neg" : "branch_mix";
+          const pos = {
+            x: 162 + (depth - 1) * 168,
+            y: Math.max(-340, Math.min(340, y)),
+            z: parentPos.z * 0.65 + (idx % 2 === 0 ? 46 : -46),
+          };
+          impactPos.set(imp.id, pos);
+          impactDepth.set(imp.id, depth);
+          const nid = `imp-${imp.id}`;
+          nodes.push({
+            id: nid,
+            label: imp.target,
+            subtitle: depth === 2 ? "进一步连锁影响" : `第 ${depth} 层延伸影响`,
+            kind,
+            layer: depth,
+            ...pos,
+            radius: Math.max(6.2, 8.2 - (depth - 2) * 0.6),
+            impactId: imp.id,
+            meta: { impact: imp },
+          });
+          edges.push({ from: impactPos.has(parentId) ? `imp-${parentId}` : "nexus", to: nid });
         });
-        edges.push({ from: `imp-${parentId}`, to: nid });
-      });
+      }
     }
 
-    // 5. Terminal Layer (+3): Verifiable M4 Forecast Beacon spheres
+    // 5. Terminal Layer: Verifiable M4 Forecast Beacon spheres placed cleanly to the right of their parent branch
     forecasts.slice(0, 6).forEach((fc, idx) => {
       const parentPos = impactPos.get(fc.definition.impact_id) || { x: 240, y: (idx - 1) * 65, z: 20 };
+      const parentDepth = impactDepth.get(fc.definition.impact_id) || 2;
       const fid = `fc-${fc.id}`;
       nodes.push({
         id: fid,
         label: fc.definition.rule.metric,
         subtitle: "后续观察看点",
         kind: "forecast",
-        layer: 3,
-        x: Math.min(395, parentPos.x + 115),
-        y: Math.max(-175, Math.min(175, parentPos.y + (idx % 2 === 0 ? -24 : 24))),
+        layer: parentDepth + 1,
+        x: parentPos.x + 155,
+        y: Math.max(-300, Math.min(300, parentPos.y + (idx % 2 === 0 ? -28 : 28))),
         z: parentPos.z * 0.5 + (idx % 2 === 0 ? 30 : -30),
         radius: 6.5,
         forecastId: fc.id,
@@ -323,6 +361,7 @@ export default function PredictStudio() {
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [whatIfEnabled, setWhatIfEnabled] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
+  const [focusSignal, setFocusSignal] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -549,7 +588,8 @@ export default function PredictStudio() {
       setFocusQuestion("");
       if (res.created.length > 0) {
         setSelectedNodeId(`imp-${res.created[0].impact_id}`);
-        setStatusMessage(`已沿着这条线展开 ${res.created_count} 个新的后续变化。`);
+        setFocusSignal((n) => n + 1);
+        setStatusMessage(`已沿着这条线展开 ${res.created_count} 个新的后续变化，镜头已自动移到新支线。`);
       } else {
         setStatusMessage("这个角度暂时没有新的延伸，可以换个关心的问题再试。");
       }
@@ -783,7 +823,10 @@ export default function PredictStudio() {
           )}
           <button
             type="button"
-            onClick={() => setResetSignal((n) => n + 1)}
+            onClick={() => {
+              setSelectedNodeId("nexus");
+              setResetSignal((n) => n + 1);
+            }}
             className="px-2.5 py-1.5 rounded-lg text-xs border"
             style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
           >
@@ -819,7 +862,7 @@ export default function PredictStudio() {
               className="w-full h-full rounded-2xl border flex items-center justify-center text-xs"
               style={{ background: "#0e0f12", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
             >
-              正在构建 3D 因果透镜空间…
+              正在准备 3D 未来走向图…
             </div>
           ) : (
             <Lens3DCanvas
@@ -828,11 +871,13 @@ export default function PredictStudio() {
               selectedId={selectedNodeId}
               onSelect={(id) => {
                 setSelectedNodeId(id);
+                setFocusSignal((n) => n + 1);
                 setInspectorOpen(true);
               }}
               removedImpactIds={removedImpactIds}
-              emptyMessage="请点击左上角「切换新闻 ▾」选择任意新闻或多源卷宗开启 3D 未来推演"
+              emptyMessage="请点击左上角「切换新闻 ▾」选择任意一条新闻查看后续走向"
               resetSignal={resetSignal}
+              focusSignal={focusSignal}
             />
           )}
         </div>
