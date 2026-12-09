@@ -371,6 +371,9 @@ export interface CuratedFeedItem {
 }
 
 export interface CuratedFeedResponse {
+  selected_date: string;
+  is_today: boolean;
+  available_dates: string[];
   total_scanned: number;
   total_selected: number;
   items: CuratedFeedItem[];
@@ -378,13 +381,14 @@ export interface CuratedFeedResponse {
 
 export const v2Api = {
   feedCurated: (
-    params: { domain?: string; exclude_aggregators?: boolean; q?: string; limit?: number } = {},
+    params: { domain?: string; exclude_aggregators?: boolean; q?: string; date?: string; limit?: number } = {},
     signal?: AbortSignal,
   ) => {
     const sp = new URLSearchParams();
     if (params.domain) sp.set("domain", params.domain);
     if (params.exclude_aggregators !== undefined) sp.set("exclude_aggregators", String(params.exclude_aggregators));
     if (params.q) sp.set("q", params.q);
+    if (params.date) sp.set("date", params.date);
     if (params.limit) sp.set("limit", String(params.limit));
     return request<CuratedFeedResponse>(`/feed/curated${sp.toString() ? `?${sp}` : ""}`, { signal });
   },

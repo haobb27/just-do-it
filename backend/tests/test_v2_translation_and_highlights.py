@@ -401,15 +401,29 @@ def test_curated_feed_ranks_high_impact_and_filters_fluff(client, db_session):
         domain="ai",
         is_demo=False,
     )
-    db_session.add_all([high_impact, fluff])
+    old_item = NewsItem(
+        source=src,
+        source_id=src.id,
+        external_id=uuid4().hex,
+        title="Old AI policy update from three days ago",
+        summary="This important AI regulation news happened three days earlier and must not appear in today's daily curated feed.",
+        url="https://techcrunch.com/2026/12/06/old-policy-test",
+        published_at=now - timedelta(days=3),
+        domain="ai",
+        is_demo=False,
+    )
+    db_session.add_all([high_impact, fluff, old_item])
     db_session.flush()
 
     resp = client.get("/api/v1/feed/curated", params={"domain": "ai", "limit": 20})
     assert resp.status_code == 200
     data = resp.json()
+    assert data["is_today"] is True
+    assert data["selected_date"] in data["available_dates"]
     ids = [item["news"]["id"] for item in data["items"]]
     assert str(high_impact.id) in ids
     assert str(fluff.id) not in ids
+    assert str(old_item.id) not in ids
     matched = next(item for item in data["items"] if item["news"]["id"] == str(high_impact.id))
     assert matched["importance_score"] >= 50
     assert matched["reason_tag"]

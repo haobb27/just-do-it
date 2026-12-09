@@ -85,7 +85,10 @@ describe("FutureLens v2.0 frontend redesign", () => {
       }],
     });
     vi.spyOn(v2Api, "feedCurated").mockResolvedValue({
-      total_scanned: 120,
+      selected_date: "2026-12-09",
+      is_today: true,
+      available_dates: ["2026-12-09", "2026-12-08"],
+      total_scanned: 45,
       total_selected: 1,
       items: [{
         importance_score: 88,
@@ -125,7 +128,8 @@ describe("FutureLens v2.0 frontend redesign", () => {
     });
 
     render(<IntelligenceFeed />);
-    expect(await screen.findByRole("heading", { name: "每日精选" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "今日精选" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /今天 · 12月9日/ })).toBeInTheDocument();
     expect(await screen.findByText(/关键走向聚焦/)).toBeInTheDocument();
     expect(await screen.findByText("云基础设施厂商")).toBeInTheDocument();
     expect(await screen.findByText(newsItem.title)).toBeInTheDocument();
@@ -189,7 +193,10 @@ describe("FutureLens v2.0 frontend redesign", () => {
 
   it("renders PredictStudio with 3D canvas, built-in news switcher, and B3 forecast draft trigger", async () => {
     vi.spyOn(v2Api, "feedCurated").mockResolvedValue({
-      total_scanned: 120,
+      selected_date: "2026-12-09",
+      is_today: true,
+      available_dates: ["2026-12-09", "2026-12-08"],
+      total_scanned: 45,
       total_selected: 1,
       items: [{
         importance_score: 88,

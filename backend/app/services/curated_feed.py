@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.dossier_models import DossierArticle, EventDossier
+from app.errors import AppError
 from app.models import NewsItem, Source
 from app.services.historical_context import dedup_news_cluster
 from app.services.translations import news_translations
+
+BEIJING_TZ = timezone(timedelta(hours=8))
 
 TIER1_OFFICIAL_SOURCES = {
     "OpenAI News",
@@ -150,25 +153,70 @@ def get_curated_feed(
     domain: str | None = "ai",
     exclude_aggregators: bool = True,
     q: str | None = None,
-    limit: int = 20,
-    min_score: int = 56,
+    target_date: str | None = None,
+    limit: int = 14,
+    min_score: int = 52,
     max_per_source: int = 4,
 ) -> dict:
-    """Select the highest-value, source-diverse curated news items with clear human-readable reasons."""
+    """Select the highest-value, source-diverse curated news items strictly for one Beijing calendar day."""
     from sqlalchemy import or_
 
     from app.translation_models import TranslationCache
 
-    conditions = [
+    now_utc = datetime.now(timezone.utc)
+    today_bj = now_utc.astimezone(BEIJING_TZ).date()
+    if target_date:
+        try:
+            chosen_day = date.fromisoformat(target_date)
+        except ValueError as exc:
+            raise AppError("INVALID_DATE", "日期格式应为 YYYY-MM-DD。", 422) from exc
+    else:
+        chosen_day = today_bj
+
+    day_start_bj = datetime(chosen_day.year, chosen_day.month, chosen_day.day, tzinfo=BEIJING_TZ)
+    day_end_bj = day_start_bj + timedelta(days=1)
+    day_start_utc = day_start_bj.astimezone(timezone.utc)
+    day_end_utc = day_end_bj.astimezone(timezone.utc)
+    selected_date_str = chosen_day.isoformat()
+    is_today = chosen_day == today_bj
+
+    base_conditions = [
         NewsItem.is_demo.is_(False),
         ~NewsItem.source.has(Source.adapter_type.in_(("github_releases", "gdelt_doc"))),
         ~NewsItem.source.has(Source.name.like("Eurostat%")),
         or_(NewsItem.event.has(), func.length(NewsItem.summary) >= 25),
     ]
     if domain and domain != "all":
-        conditions.append(NewsItem.domain == domain)
+        base_conditions.append(NewsItem.domain == domain)
     if exclude_aggregators:
-        conditions.append(~NewsItem.source.has(Source.source_kind == "aggregator"))
+        base_conditions.append(~NewsItem.source.has(Source.source_kind == "aggregator"))
+
+    # Collect recent available Beijing dates (up to 10 days) so users can browse previous daily digests
+    recent_ts = db.scalars(
+        select(func.coalesce(NewsItem.published_at, NewsItem.fetched_at))
+        .where(*base_conditions)
+        .order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc())
+        .limit(400)
+    ).all()
+    available_set: list[str] = [today_bj.isoformat()]
+    for ts in recent_ts:
+        if ts is None:
+            continue
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        ds = ts.astimezone(BEIJING_TZ).date().isoformat()
+        if ds not in available_set:
+            available_set.append(ds)
+        if len(available_set) >= 10:
+            break
+    available_dates = sorted(set(available_set), reverse=True)[:10]
+
+    ts_col = func.coalesce(NewsItem.published_at, NewsItem.fetched_at)
+    conditions = [
+        *base_conditions,
+        ts_col >= day_start_utc,
+        ts_col < day_end_utc,
+    ]
     if q and q.strip():
         pattern = f"%{q.strip()}%"
         translated_match = (
@@ -190,12 +238,19 @@ def get_curated_feed(
             select(NewsItem)
             .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
             .where(*conditions)
-            .order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc(), NewsItem.id)
-            .limit(240)
+            .order_by(ts_col.desc(), NewsItem.id)
+            .limit(200)
         ).unique().all()
     )
     if not pool:
-        return {"total_scanned": 0, "total_selected": 0, "items": []}
+        return {
+            "selected_date": selected_date_str,
+            "is_today": is_today,
+            "available_dates": available_dates,
+            "total_scanned": 0,
+            "total_selected": 0,
+            "rows": [],
+        }
 
     # Deduplicate near-identical clusters before scoring
     deduped_clusters = dedup_news_cluster(pool)
@@ -287,6 +342,9 @@ def get_curated_feed(
                 break
 
     return {
+        "selected_date": selected_date_str,
+        "is_today": is_today,
+        "available_dates": available_dates,
         "total_scanned": len(reps),
         "total_selected": len(selected),
         "rows": selected,

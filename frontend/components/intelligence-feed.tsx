@@ -26,13 +26,19 @@ type FeedTab = "curated" | "all" | "official" | "dossier" | "analyzed" | "pendin
 type DomainScope = "ai" | "all" | "macroeconomics";
 
 const FEED_TABS: Array<{ id: FeedTab; label: string }> = [
-  { id: "curated", label: "✦ 精选" },
+  { id: "curated", label: "✦ 今日精选" },
   { id: "all", label: "全部" },
   { id: "official", label: "官方一手" },
   { id: "dossier", label: "多方报道" },
   { id: "analyzed", label: "已有走向" },
   { id: "pending", label: "还没看" },
 ];
+
+function formatShortDay(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${Number(parts[1])}月${Number(parts[2])}日`;
+}
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
@@ -85,6 +91,10 @@ export default function IntelligenceFeed() {
 
   const [curatedItems, setCuratedItems] = useState<CuratedFeedItem[]>([]);
   const [curatedScanned, setCuratedScanned] = useState(0);
+  const [curatedDate, setCuratedDate] = useState<string | null>(null);
+  const [curatedSelectedDate, setCuratedSelectedDate] = useState<string>("");
+  const [curatedIsToday, setCuratedIsToday] = useState<boolean>(true);
+  const [curatedDates, setCuratedDates] = useState<string[]>([]);
   const [news, setNews] = useState<NewsOut[]>([]);
   const [total, setTotal] = useState(0);
   const [highlights, setHighlights] = useState<FeedHighlightItem[]>([]);
@@ -151,7 +161,8 @@ export default function IntelligenceFeed() {
               domain: domainScope === "all" ? "all" : domainScope,
               exclude_aggregators: directOnly,
               q: queryText || undefined,
-              limit: 18,
+              date: curatedDate || undefined,
+              limit: 14,
             },
             signal,
           ),
@@ -159,6 +170,9 @@ export default function IntelligenceFeed() {
         ]);
         setCuratedItems(curatedPage.items);
         setCuratedScanned(curatedPage.total_scanned);
+        setCuratedSelectedDate(curatedPage.selected_date);
+        setCuratedIsToday(curatedPage.is_today);
+        setCuratedDates(curatedPage.available_dates || []);
         setNews(curatedPage.items.map((c) => c.news));
         setTotal(curatedPage.total_selected);
         setDossiers(dossierPage.items);
@@ -195,7 +209,7 @@ export default function IntelligenceFeed() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [domainScope, directOnly, highSignalOnly, tab, queryText, offset]);
+  }, [domainScope, directOnly, highSignalOnly, tab, queryText, offset, curatedDate]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -516,37 +530,43 @@ export default function IntelligenceFeed() {
           {error && <div className="error-banner">{error}</div>}
 
           {tab === "curated" ? (
-            loading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <div
-                    key={n}
-                    className="h-48 rounded-2xl border animate-pulse"
-                    style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-                  />
-                ))}
-              </div>
-            ) : visibleCurated.length === 0 ? (
+            <div className="space-y-4">
+              {/* Daily Curated Date Switcher Bar */}
               <div
-                className="rounded-2xl border p-12 text-center space-y-2.5"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs"
                 style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
               >
-                <div className="text-base font-medium" style={{ color: "var(--text-bright)" }}>
-                  当前筛选下暂无精选条目
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 font-medium" style={{ color: "var(--text-dim)" }}>
+                    按天查看精选：
+                  </span>
+                  {(curatedDates.length > 0 ? curatedDates.slice(0, 7) : curatedSelectedDate ? [curatedSelectedDate] : []).map((d, idx) => {
+                    const active = d === curatedSelectedDate;
+                    const label = idx === 0 && (curatedIsToday || curatedDate === null) && d === curatedDates[0]
+                      ? `今天 · ${formatShortDay(d)}`
+                      : formatShortDay(d);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setCuratedDate(d)}
+                        className="px-2.5 py-1 rounded-lg border text-[11.5px] transition"
+                        style={{
+                          background: active ? "rgba(240,242,246,0.12)" : "transparent",
+                          borderColor: active ? "rgba(240,242,246,0.3)" : "var(--border-subtle)",
+                          color: active ? "var(--text-bright)" : "var(--text-secondary)",
+                          fontWeight: active ? 560 : 420,
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
-                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  可以关闭「只看我关注的」、清除搜索词，或切换到「全部」查看完整动态。
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs"
-                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
-                >
+                <div className="flex items-center gap-3 shrink-0">
                   <span style={{ color: "var(--text-secondary)" }}>
-                    已从近期 <strong style={{ color: "var(--text-bright)" }}>{curatedScanned}</strong> 条一手动态中，自动筛出最值得关注的{" "}
-                    <strong style={{ color: "var(--text-bright)" }}>{visibleCurated.length}</strong> 条（已去重并过滤教程与琐碎案例）
+                    当日 <strong style={{ color: "var(--text-bright)" }}>{curatedScanned}</strong> 条中精选{" "}
+                    <strong style={{ color: "var(--text-bright)" }}>{visibleCurated.length}</strong> 条
                   </span>
                   <button
                     type="button"
@@ -554,13 +574,37 @@ export default function IntelligenceFeed() {
                       setTab("all");
                       setOffset(0);
                     }}
-                    className="underline opacity-80 hover:opacity-100 shrink-0"
+                    className="underline opacity-80 hover:opacity-100"
                     style={{ color: "var(--text-bright)" }}
                   >
-                    查看全部动态 →
+                    看全部 →
                   </button>
                 </div>
+              </div>
 
+              {loading ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                    <div
+                      key={n}
+                      className="h-48 rounded-2xl border animate-pulse"
+                      style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                    />
+                  ))}
+                </div>
+              ) : visibleCurated.length === 0 ? (
+                <div
+                  className="rounded-2xl border p-12 text-center space-y-2.5"
+                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                >
+                  <div className="text-base font-medium" style={{ color: "var(--text-bright)" }}>
+                    {curatedSelectedDate ? `${formatShortDay(curatedSelectedDate)} 暂无符合条件的精选动态` : "当日暂无精选动态"}
+                  </div>
+                  <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                    可以点上方日期切换查看前一天的精选，或切到「全部」浏览完整动态流。
+                  </p>
+                </div>
+              ) : (
                 <div className="fl-signal-grid grid grid-cols-1 md:grid-cols-2 gap-4">
                   {visibleCurated.map((entry) => {
                     const item = entry.news;
@@ -628,7 +672,7 @@ export default function IntelligenceFeed() {
                               {entry.reason_note}
                             </span>
                             <span className="technical text-[11px] shrink-0" style={{ color: "var(--text-dim)" }}>
-                              {parts.dateLabel}
+                              {parts.time}
                             </span>
                           </div>
                         </div>
@@ -689,8 +733,8 @@ export default function IntelligenceFeed() {
                     );
                   })}
                 </div>
-              </div>
-            )
+              )}
+            </div>
           ) : tab === "dossier" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 fl-signal-grid">
               {dossiers.map((d, idx) => {
@@ -907,15 +951,19 @@ export default function IntelligenceFeed() {
             <div>
               <div className="flex items-center justify-between gap-2">
                 <h1 className="text-[20px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-                  {tab === "curated" ? "每日精选" : "全部动态"}
+                  {tab === "curated"
+                    ? curatedIsToday || !curatedSelectedDate
+                      ? "今日精选"
+                      : `${formatShortDay(curatedSelectedDate)} 精选`
+                    : "全部动态"}
                 </h1>
                 <span className="text-xs technical" style={{ color: "var(--text-dim)" }}>
-                  {tab === "curated" ? `精选 ${visibleCurated.length} 条 · ${dossierTotal} 件大事` : `${total} 条 · ${dossierTotal} 件大事`}
+                  {tab === "curated" ? `当日精选 ${visibleCurated.length} 条 · ${dossierTotal} 件大事` : `${total} 条 · ${dossierTotal} 件大事`}
                 </span>
               </div>
               <p className="text-[12.5px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 {tab === "curated"
-                  ? "自动过滤琐碎教程与重复报道，只保留最值得跟踪的全球一手大事件与重点变化"
+                  ? "仅精选当天最值得关注的全球一手大事件，自动过滤琐碎教程与重复报道，可按天翻看往日精选"
                   : "直采海外一手官网与外媒并译为中文，每条都标明原始出处，点开即可看导读或后续走向"}
               </p>
             </div>

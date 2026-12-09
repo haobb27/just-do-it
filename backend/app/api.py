@@ -545,13 +545,15 @@ def feed_curated(
     domain: str | None = "ai",
     exclude_aggregators: bool = True,
     q: str | None = None,
-    limit: int = Query(18, ge=4, le=40),
+    date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    limit: int = Query(14, ge=4, le=40),
 ):
     data = get_curated_feed(
         db,
         domain=domain,
         exclude_aggregators=exclude_aggregators,
         q=q,
+        target_date=date,
         limit=limit,
     )
     items = []
@@ -569,6 +571,9 @@ def feed_curated(
             "news": out.model_dump(mode="json"),
         })
     return {
+        "selected_date": data["selected_date"],
+        "is_today": data["is_today"],
+        "available_dates": data["available_dates"],
         "total_scanned": data["total_scanned"],
         "total_selected": len(items),
         "items": items,
