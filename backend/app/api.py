@@ -49,6 +49,7 @@ from app.services.auto_pipeline import (
     set_auto_pipeline_enabled,
 )
 from app.services.curated_feed import get_curated_feed, resolve_channel_domains
+from app.services.daily_brief import build_daily_brief, run_morning_warmup
 from app.services.dossiers import article_view
 from app.services.entity_timeline import get_entity_timeline, list_entities
 from app.services.event_candidates import discover_candidates, list_candidates, review_candidate
@@ -68,14 +69,22 @@ from app.services.llm_byok import (
     resolve_request_llm_settings,
 )
 from app.services.llm_translate import TranslateBatchRequest, translate_news_batch
+from app.services.local_worker_llm import (
+    LocalWorkerConfigRequest,
+    clear_local_worker_config,
+    get_local_worker_status,
+    save_local_worker_config,
+)
 from app.services.market_anchor import fetch_yahoo_quote, map_text_to_tickers
 from app.services.multi_news_synthesis import MultiNewsSynthesizeRequest, synthesize_multi_news
 from app.services.official_capture import capture_news_official
 from app.services.page_capture import can_capture_url, capture_page
 from app.services.prediction_tracker import (
     RecordCheckRequest,
+    collect_evolution_lessons,
     list_prediction_checks,
     record_event_predictions,
+    run_batch_prediction_verification,
     run_due_prediction_checks,
     serialize_prediction_check,
     verify_prediction_check,
@@ -599,6 +608,59 @@ def accuracy_check_verify_now(check_id: UUID, request: Request, db: DB):
 def accuracy_checks_run_due(request: Request, db: DB):
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     return run_due_prediction_checks(db, settings, limit=8)
+
+
+@router.post("/accuracy/checks/verify-batch")
+def accuracy_checks_verify_batch(
+    request: Request,
+    db: DB,
+    limit: int = Query(default=5, ge=1, le=12),
+    include_undue: bool = Query(default=True),
+):
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return run_batch_prediction_verification(db, settings, limit=limit, include_undue=include_undue)
+
+
+@router.get("/accuracy/lessons")
+def accuracy_evolution_lessons(db: DB, domain: str | None = None, limit: int = Query(default=8, ge=1, le=20)):
+    return collect_evolution_lessons(db, domain=domain, limit=limit)
+
+
+@router.get("/brief/today")
+def brief_today(db: DB):
+    return build_daily_brief(db, get_settings())
+
+
+@router.post("/brief/warmup")
+def brief_warmup(
+    request: Request,
+    db: DB,
+    translate_limit: int = Query(default=10, ge=0, le=25),
+    analyze_limit: int = Query(default=1, ge=0, le=3),
+):
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return run_morning_warmup(
+        db,
+        settings,
+        translate_limit=translate_limit,
+        analyze_limit=analyze_limit,
+        request_id=request.state.request_id,
+    )
+
+
+@router.get("/llm/local-worker")
+def llm_local_worker_status():
+    return get_local_worker_status()
+
+
+@router.post("/llm/local-worker")
+def llm_local_worker_save(body: LocalWorkerConfigRequest):
+    return save_local_worker_config(body)
+
+
+@router.delete("/llm/local-worker")
+def llm_local_worker_clear():
+    return clear_local_worker_config()
 
 
 def _crisp_headline(raw_title: str, news_title_zh: str | None, dossier_title: str | None) -> str:

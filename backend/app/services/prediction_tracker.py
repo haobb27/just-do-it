@@ -435,6 +435,123 @@ def run_due_prediction_checks(db: Session, settings: Settings, *, limit: int = 6
     return {"due_found": len(due_rows), "checked": checked}
 
 
+def run_batch_prediction_verification(
+    db: Session,
+    settings: Settings,
+    *,
+    limit: int = 5,
+    include_undue: bool = True,
+    llm_client: httpx.Client | None = None,
+    quote_client: httpx.Client | None = None,
+) -> dict:
+    """User-triggered BYOK batch verification for pending/inconclusive predictions (oldest first)."""
+    now = utcnow()
+    query = select(PredictionCheck).where(PredictionCheck.status.in_(("tracking", "inconclusive")))
+    if not include_undue:
+        query = query.where(PredictionCheck.next_check_at <= now)
+    candidates = list(
+        db.scalars(
+            query.order_by(PredictionCheck.check_count.asc(), PredictionCheck.created_at.asc()).limit(limit)
+        ).all()
+    )
+    results = []
+    for rec in candidates:
+        try:
+            item = verify_prediction_check(
+                db,
+                rec,
+                settings,
+                fetch_prices=True,
+                llm_client=llm_client,
+                quote_client=quote_client,
+            )
+            results.append(item)
+        except Exception:
+            continue
+    decided = sum(1 for r in results if r["status"] in ("verified_hit", "verified_partial", "verified_miss"))
+    return {
+        "attempted": len(candidates),
+        "verified": len(results),
+        "decided": decided,
+        "items": results,
+    }
+
+
+def collect_evolution_lessons(db: Session, *, domain: str | None = None, limit: int = 6) -> dict:
+    """Extract verified historical lessons from PredictionCheck verdicts & ForecastRetrospective for prompt feedback."""
+    from app.models import ForecastRetrospective
+
+    lessons: list[dict] = []
+
+    # 1. Verified PredictionCheck verdicts (prioritize misses & partial hits so model corrects blind spots)
+    rows = list(
+        db.execute(
+            select(PredictionCheck, Event.domain)
+            .join(Event, Event.id == PredictionCheck.event_id)
+            .where(
+                Event.is_demo.is_(False),
+                PredictionCheck.status.in_(("verified_miss", "verified_partial", "verified_hit")),
+                PredictionCheck.verdict_summary.is_not(None),
+            )
+            .order_by(PredictionCheck.last_checked_at.desc().nullslast(), PredictionCheck.created_at.desc())
+            .limit(40)
+        ).all()
+    )
+    # Prioritize misses/partials first, and same-domain matches first
+    priority_map = {"verified_miss": 0, "verified_partial": 1, "verified_hit": 2}
+    rows.sort(
+        key=lambda pair: (
+            0 if (domain and pair[1] == domain) else 1,
+            priority_map.get(pair[0].status, 3),
+        )
+    )
+    for rec, ev_dom in rows:
+        if len(lessons) >= limit:
+            break
+        tag = "偏差警示" if rec.status == "verified_miss" else ("部分兑现" if rec.status == "verified_partial" else "有效规律")
+        lessons.append(
+            {
+                "id": str(rec.id),
+                "source": "auto_verify",
+                "tag": tag,
+                "status": rec.status,
+                "domain": ev_dom or "ai",
+                "target": rec.target,
+                "rule": f"【{tag} · {rec.target}】原判({rec.predicted_probability}%)：{rec.verdict_summary}",
+                "updated_at": (rec.last_checked_at or rec.created_at).isoformat() if (rec.last_checked_at or rec.created_at) else None,
+            }
+        )
+
+    # 2. Explicit manual retrospectives if available
+    if len(lessons) < limit:
+        retros = list(
+            db.scalars(
+                select(ForecastRetrospective).order_by(ForecastRetrospective.created_at.desc()).limit(limit - len(lessons))
+            ).all()
+        )
+        for ret in retros:
+            if not (ret.lesson_learned or "").strip():
+                continue
+            lessons.append(
+                {
+                    "id": str(ret.id),
+                    "source": "retrospective",
+                    "tag": "人工复盘",
+                    "status": ret.error_category,
+                    "domain": "all",
+                    "target": ret.error_category,
+                    "rule": f"【人工复盘】{ret.lesson_learned.strip()}",
+                    "updated_at": ret.created_at.isoformat() if ret.created_at else None,
+                }
+            )
+
+    return {
+        "total": len(lessons),
+        "lessons": lessons,
+        "prompt_rules": [item["rule"] for item in lessons[:5]],
+    }
+
+
 def serialize_prediction_check(rec: PredictionCheck, now: datetime | None = None) -> dict:
     cur = now or utcnow()
     nxt = rec.next_check_at

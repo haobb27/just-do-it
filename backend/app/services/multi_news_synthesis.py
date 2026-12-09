@@ -190,6 +190,11 @@ def synthesize_multi_news(
     }
     if prior:
         snapshot["prior_events_context"] = prior
+    from app.services.prediction_tracker import collect_evolution_lessons
+
+    lessons = collect_evolution_lessons(db, domain=anchor.domain, limit=5)["prompt_rules"]
+    if lessons:
+        snapshot["calibration_lessons"] = lessons
     if body.focus_question and body.focus_question.strip():
         snapshot["focus_question"] = body.focus_question.strip()
 

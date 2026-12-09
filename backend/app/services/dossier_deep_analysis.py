@@ -238,6 +238,11 @@ def prepare_deep_dossier(db: Session, dossier_id: UUID, settings: Settings) -> t
         }
         if prior:
             snapshot["prior_events_context"] = prior
+        from app.services.prediction_tracker import collect_evolution_lessons
+
+        lessons = collect_evolution_lessons(db, domain=dossier.category, limit=5)["prompt_rules"]
+        if lessons:
+            snapshot["calibration_lessons"] = lessons
         key_material = {
             "dossier_id": str(dossier.id),
             "sources": [

@@ -8,6 +8,7 @@ import {
   v2Api,
   type AccuracyChecksResponse,
   type CheckOutcomeResponse,
+  type EvolutionLessonsResponse,
   type RetrospectivesResponse,
 } from "@/lib/v2-api";
 
@@ -24,9 +25,11 @@ const ERROR_CATEGORIES: Array<{ value: string; label: string }> = [
 export default function ForecastsLedger() {
   const [viewMode, setViewMode] = useState<"auto_checks" | "formal">("auto_checks");
   const [checksData, setChecksData] = useState<AccuracyChecksResponse | null>(null);
+  const [lessonsData, setLessonsData] = useState<EvolutionLessonsResponse | null>(null);
   const [checkStatusFilter, setCheckStatusFilter] = useState<string>("all");
   const [verifyingCheckId, setVerifyingCheckId] = useState<string | null>(null);
   const [runningDue, setRunningDue] = useState(false);
+  const [runningBatch, setRunningBatch] = useState(false);
 
   const [overview, setOverview] = useState<ForecastOverviewResponse | null>(null);
   const [retrospectives, setRetrospectives] = useState<RetrospectivesResponse | null>(null);
@@ -52,12 +55,14 @@ export default function ForecastsLedger() {
     setLoading(true);
     setError(null);
     try {
-      const [chk, ov, ret] = await Promise.all([
+      const [chk, les, ov, ret] = await Promise.all([
         v2Api.accuracyChecks(checkStatusFilter, signal).catch(() => null),
+        v2Api.accuracyLessons(undefined, 8, signal).catch(() => null),
         forecastApi.overview({ status: statusFilter || undefined }, signal),
         v2Api.retrospectives(undefined, signal),
       ]);
       if (chk) setChecksData(chk);
+      if (les) setLessonsData(les);
       setOverview(ov);
       setRetrospectives(ret);
     } catch (err) {
@@ -91,13 +96,32 @@ export default function ForecastsLedger() {
       setBanner(
         res.checked > 0
           ? `批量自动核验完成：已对照后续真实新闻与行情复查了 ${res.checked} 条到期预测。`
-          : "当前暂无到期的待复查预测，也可以点击任意一条右侧的「立即验证一次」手动测试。",
+          : "当前暂无满 3 天到期的预测，可点击右侧「用当前模型立即批量核验 5 条」直接实测。",
       );
       await loadAll();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setRunningDue(false);
+    }
+  };
+
+  const handleVerifyBatchNow = async () => {
+    setRunningBatch(true);
+    setBanner(null);
+    setError(null);
+    try {
+      const res = await v2Api.verifyAccuracyChecksBatch(5, true);
+      setBanner(
+        res.verified > 0
+          ? `已完成 ${res.verified} 条预测的即时核验（其中 ${res.decided} 条已得出明确结论，已同步回流至模型进化规则与 3D 概率自校准）。`
+          : "当前没有待核验或暂无定论的预测记录。",
+      );
+      await loadAll();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRunningBatch(false);
     }
   };
 
@@ -169,37 +193,34 @@ export default function ForecastsLedger() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-            准确度自测与预测记录
+            预测准确度自检与模型进化
           </h1>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-            每次在 3D 走向图推演后自动本地留档，每 3~4 天自动检索后续真实新闻与资产行情，持续校准准确度
+            每次推演自动留档 → 对照后续真实新闻与行情核验 → 自动沉淀进化规则并校准下一次 3D 概率
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setViewMode("auto_checks")}
-            className="px-3.5 py-1.5 rounded-full border transition"
-            style={{
-              background: viewMode === "auto_checks" ? "rgba(240,242,246,0.13)" : "transparent",
-              borderColor: viewMode === "auto_checks" ? "rgba(240,242,246,0.28)" : "var(--border-subtle)",
-              color: viewMode === "auto_checks" ? "var(--text-bright)" : "var(--text-secondary)",
-            }}
+          <Link
+            href="/quant?tab=paper"
+            className="px-3 py-1.5 rounded-xl border transition hover:border-white/25"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
           >
-            ✦ 3 天自动验证追踪 ({checksData?.summary.total ?? 0})
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("formal")}
-            className="px-3.5 py-1.5 rounded-full border transition"
-            style={{
-              background: viewMode === "formal" ? "rgba(240,242,246,0.13)" : "transparent",
-              borderColor: viewMode === "formal" ? "rgba(240,242,246,0.28)" : "var(--border-subtle)",
-              color: viewMode === "formal" ? "var(--text-bright)" : "var(--text-secondary)",
-            }}
-          >
-            ◎ 正式对账台账 ({overview?.summary.total ?? 0})
-          </button>
+            查看概率自校准与模拟盘 →
+          </Link>
+          {((overview?.summary.total ?? 0) > 0 || viewMode === "formal") && (
+            <button
+              type="button"
+              onClick={() => setViewMode(viewMode === "auto_checks" ? "formal" : "auto_checks")}
+              className="px-3 py-1.5 rounded-xl border transition"
+              style={{
+                background: viewMode === "formal" ? "rgba(240,242,246,0.13)" : "transparent",
+                borderColor: "var(--border-subtle)",
+                color: viewMode === "formal" ? "var(--text-bright)" : "var(--text-dim)",
+              }}
+            >
+              {viewMode === "formal" ? "← 返回自动自检中心" : `旧版对账台账 (${overview?.summary.total ?? 0})`}
+            </button>
+          )}
         </div>
       </header>
 
@@ -273,16 +294,60 @@ export default function ForecastsLedger() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              disabled={runningDue}
-              onClick={handleRunAllDueChecks}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-medium border transition hover:border-white/30"
-              style={{ background: "rgba(240,242,246,0.09)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
-            >
-              {runningDue ? "正在核验后续新闻与行情…" : "↻ 立即核验全部到期预测"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={runningBatch || runningDue}
+                onClick={handleVerifyBatchNow}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-medium transition hover:opacity-90 disabled:opacity-50"
+                style={{ background: "var(--text-bright)", color: "#111214" }}
+              >
+                {runningBatch ? "正在用当前模型批量核验…" : "✦ 用当前模型立即批量核验 (5条)"}
+              </button>
+              <button
+                type="button"
+                disabled={runningDue || runningBatch}
+                onClick={handleRunAllDueChecks}
+                className="px-3 py-1.5 rounded-xl text-xs border transition hover:border-white/30 disabled:opacity-50"
+                style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+              >
+                {runningDue ? "检查到期项…" : "↻ 仅核验到期项"}
+              </button>
+            </div>
           </div>
+
+          {/* Model Self-Evolution Lessons Panel (automatically fed into next LLM analysis prompt!) */}
+          <section
+            aria-label="模型自我进化规则"
+            className="rounded-2xl border p-4 space-y-2.5"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold" style={{ color: "var(--text-bright)" }}>
+                ◎ 模型近期自我进化规则（已自动注入下一次推演）
+              </div>
+              <span className="text-[11px] technical" style={{ color: "var(--text-dim)" }}>
+                {lessonsData?.total ? `已沉淀 ${lessonsData.total} 条真实教训` : "完成核验后自动沉淀"}
+              </span>
+            </div>
+            {lessonsData && lessonsData.lessons.length > 0 ? (
+              <div className="space-y-1.5">
+                {lessonsData.lessons.slice(0, 5).map((ls) => (
+                  <div
+                    key={ls.id}
+                    className="px-3 py-2 rounded-xl border text-xs leading-relaxed"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+                  >
+                    {ls.rule}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed" style={{ color: "var(--text-dim)" }}>
+                尚未产出定论的核验教训。点击上方「✦ 用当前模型立即批量核验 (5条)」，系统会立刻对照后续真实新闻与资产行情打分，并将高价值偏差警示自动写入后续推演上下文。
+              </p>
+            )}
+          </section>
 
           {!checksData || checksData.items.length === 0 ? (
             <div

@@ -640,6 +640,32 @@ export const v2Api = {
     request<{ deleted: boolean; id: string }>(`/quant/paper-positions/${encodeURIComponent(positionId)}`, {
       method: "DELETE",
     }),
+  verifyAccuracyChecksBatch: (limit = 5, includeUndue = true) =>
+    request<{ attempted: number; verified: number; decided: number; items: PredictionCheckItem[] }>(
+      `/accuracy/checks/verify-batch?limit=${limit}&include_undue=${includeUndue}`,
+      { method: "POST" },
+    ),
+  accuracyLessons: (domain?: string, limit = 8, signal?: AbortSignal) => {
+    const sp = new URLSearchParams({ limit: String(limit) });
+    if (domain) sp.set("domain", domain);
+    return request<EvolutionLessonsResponse>(`/accuracy/lessons?${sp}`, { signal });
+  },
+  dailyBrief: (signal?: AbortSignal) => request<DailyBriefResponse>("/brief/today", { signal }),
+  morningWarmup: (translateLimit = 10, analyzeLimit = 1) =>
+    request<{ llm_configured: boolean; translated: number; analyzed: number; checks_verified: number }>(
+      `/brief/warmup?translate_limit=${translateLimit}&analyze_limit=${analyzeLimit}`,
+      { method: "POST" },
+    ),
+  localWorkerStatus: (signal?: AbortSignal) => request<LocalWorkerStatus>("/llm/local-worker", { signal }),
+  saveLocalWorker: (body: {
+    enabled: boolean;
+    base_url: string;
+    api_key: string;
+    model: string;
+    auto_translate?: boolean;
+    auto_analyze_top?: boolean;
+  }) => request<LocalWorkerStatus>("/llm/local-worker", { method: "POST", body: JSON.stringify(body) }),
+  clearLocalWorker: () => request<LocalWorkerStatus>("/llm/local-worker", { method: "DELETE" }),
 };
 
 export interface QuantSignalItem {
@@ -842,4 +868,71 @@ export interface PaperPositionsResponse {
     closed_win_rate_pct: number | null;
   };
   items: PaperPositionItem[];
+}
+
+export interface EvolutionLessonItem {
+  id: string;
+  source: string;
+  tag: string;
+  status: string;
+  domain: string;
+  target: string;
+  rule: string;
+  updated_at: string | null;
+}
+
+export interface EvolutionLessonsResponse {
+  total: number;
+  lessons: EvolutionLessonItem[];
+  prompt_rules: string[];
+}
+
+export interface LocalWorkerStatus {
+  configured: boolean;
+  enabled: boolean;
+  base_url: string;
+  model: string;
+  key_masked: string;
+  auto_translate: boolean;
+  auto_analyze_top: boolean;
+}
+
+export interface DailyBriefResponse {
+  as_of: string;
+  date: string;
+  feed: {
+    curated_total: number;
+    untranslated_count: number;
+    analyzed_today_count: number;
+    channel_counts: Record<string, number>;
+  };
+  top_events: Array<{
+    event_id: string;
+    news_id: string;
+    title: string;
+    domain: string;
+    source_name: string;
+    impact_count: number;
+    tickers: string[];
+    created_at: string | null;
+  }>;
+  top_signals: Array<{
+    ticker: string;
+    name_zh: string;
+    sector: string;
+    price: number | null;
+    currency: string;
+    change_1d_pct: number | null;
+    net_score: number;
+    stance: "bullish" | "bearish" | "contested" | "neutral";
+    signal_count: number;
+  }>;
+  portfolio: PaperPositionsResponse["summary"];
+  accuracy: AccuracyChecksResponse["summary"] & {
+    calibration_multiplier: number;
+    calibration_samples: number;
+    calibration_status: "active" | "collecting";
+    lessons_count: number;
+  };
+  worker: LocalWorkerStatus;
 }

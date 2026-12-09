@@ -254,6 +254,11 @@ def analyze_news(
     prior_context = recall_prior_events(db, news)
     if prior_context:
         snapshot["prior_events_context"] = prior_context
+    from app.services.prediction_tracker import collect_evolution_lessons
+
+    lessons = collect_evolution_lessons(db, domain=news.domain, limit=5)["prompt_rules"]
+    if lessons:
+        snapshot["calibration_lessons"] = lessons
     if not has_material(news.summary, snapshot.get("page_excerpt", "")):
         raise AppError("INSUFFICIENT_MATERIAL", "资料不足，请先补充发布方摘要或采集可用的官方网页摘录。", 422)
     with audited_model_call(db, news, adapter, settings, request_id=request_id):

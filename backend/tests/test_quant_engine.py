@@ -406,3 +406,89 @@ def test_cross_market_tickers_calibration_and_paper_portfolio(db_session, source
 
     deleted = delete_paper_position(db_session, UUID(opened["id"]))
     assert deleted["deleted"] is True
+
+
+def test_v35_batch_verify_evolution_lessons_local_worker_and_brief(
+    client, db_session, source, analysis_output, tmp_path, monkeypatch
+):
+    from app.config import get_settings
+    from app.services import quant_engine
+    from app.services.local_worker_llm import (
+        LocalWorkerConfigRequest,
+        clear_local_worker_config,
+        get_local_worker_status,
+        resolve_worker_llm_settings,
+        save_local_worker_config,
+    )
+    from app.services.prediction_tracker import collect_evolution_lessons, run_batch_prediction_verification
+
+    # 1. Opt-in local worker config saves to isolated tmp_path, masks key, resolves settings, and clears cleanly
+    cfg_path = tmp_path / "llm_worker.json"
+    assert get_local_worker_status(cfg_path)["enabled"] is False
+    st = save_local_worker_config(
+        LocalWorkerConfigRequest(
+            enabled=True,
+            base_url="https://api.deepseek.com/v1",
+            api_key="sk-testsecretkey9988",
+            model="deepseek-flash",
+            auto_translate=True,
+            auto_analyze_top=True,
+        ),
+        path=cfg_path,
+    )
+    assert st["enabled"] is True
+    assert st["key_masked"] == "sk-***9988"
+    assert "testsecret" not in st["key_masked"]
+    eff, opts = resolve_worker_llm_settings(get_settings(), path=cfg_path)
+    assert eff.llm_model == "deepseek-flash"
+    assert opts["using_local_worker"] is True
+    cleared = clear_local_worker_config(cfg_path)
+    assert cleared["enabled"] is False
+
+    # 2. Batch verification + evolution lessons extraction
+    _, rec = _seed_event_with_check(
+        db_session,
+        source,
+        analysis_output,
+        title="Oil supply surge lowers crude futures",
+        target="Crude Oil",
+        direction="negative",
+        probability=70,
+        depth_layer=1,
+        ticker="USO",
+        created_at=datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc),
+        domain="energy_climate",
+    )
+    rec.baseline_prices = {"USO": {"price": 80.0, "currency": "USD", "name_zh": "原油 ETF"}}
+    db_session.commit()
+
+    quote_http = _mock_yahoo_client({"USO": [("2026-12-08", 74.0)]})
+    no_llm_settings = get_settings().model_copy(update={"llm_provider": "none", "llm_base_url": "", "llm_model": ""})
+    batch_res = run_batch_prediction_verification(
+        db_session,
+        no_llm_settings,
+        limit=5,
+        include_undue=True,
+        quote_client=quote_http,
+    )
+    assert batch_res["verified"] == 1
+    assert batch_res["decided"] == 1
+    assert batch_res["items"][0]["status"] == "verified_hit"
+
+    lessons = collect_evolution_lessons(db_session, domain="energy_climate", limit=5)
+    assert lessons["total"] >= 1
+    assert any("Crude Oil" in rule for rule in lessons["prompt_rules"])
+
+    # 3. HTTP routes: /api/v1/accuracy/lessons & /api/v1/brief/today
+    r_les = client.get("/api/v1/accuracy/lessons")
+    assert r_les.status_code == 200
+    assert r_les.json()["total"] >= 1
+
+    monkeypatch.setattr(quant_engine, "_fetch_histories_map", lambda *a, **kw: {})
+    r_brief = client.get("/api/v1/brief/today")
+    assert r_brief.status_code == 200
+    body = r_brief.json()
+    assert "feed" in body
+    assert "portfolio" in body
+    assert "accuracy" in body
+    assert body["accuracy"]["lessons_count"] >= 1

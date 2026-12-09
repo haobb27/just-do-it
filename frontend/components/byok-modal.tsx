@@ -23,6 +23,9 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
   const [remoteModels, setRemoteModels] = useState<string[]>([]);
   const [remoteModelsNotice, setRemoteModelsNotice] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [enableLocalWorker, setEnableLocalWorker] = useState(false);
+  const [workerAutoAnalyze, setWorkerAutoAnalyze] = useState(true);
+  const [workerConfigured, setWorkerConfigured] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -33,6 +36,14 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
     setSavedNotice(null);
     const controller = new AbortController();
     v2Api.llmPresets(controller.signal).then(setPresetsData).catch(() => {});
+    v2Api
+      .localWorkerStatus(controller.signal)
+      .then((st) => {
+        setWorkerConfigured(st.configured);
+        setEnableLocalWorker(st.enabled);
+        setWorkerAutoAnalyze(st.auto_analyze_top);
+      })
+      .catch(() => {});
     return () => controller.abort();
   }, [open]);
 
@@ -95,24 +106,52 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    const cleanBase = draft.baseUrl.trim();
+    const cleanModel = draft.model.trim();
+    const cleanKey = draft.apiKey.trim();
     saveByokConfig({
       ...draft,
-      baseUrl: draft.baseUrl.trim(),
-      model: draft.model.trim(),
-      apiKey: draft.apiKey.trim(),
+      baseUrl: cleanBase,
+      model: cleanModel,
+      apiKey: cleanKey,
     });
-    setSavedNotice(draft.enabled ? `已启用自填模型：${draft.model}` : "已切换回服务端默认模型");
+    if (draft.enabled && enableLocalWorker && cleanBase && cleanModel) {
+      try {
+        await v2Api.saveLocalWorker({
+          enabled: true,
+          base_url: cleanBase,
+          api_key: cleanKey,
+          model: cleanModel,
+          auto_translate: true,
+          auto_analyze_top: workerAutoAnalyze,
+        });
+        setWorkerConfigured(true);
+      } catch {
+        // Keep browser BYOK saved even if local worker save fails
+      }
+    } else if (workerConfigured && !enableLocalWorker) {
+      v2Api.clearLocalWorker().catch(() => {});
+      setWorkerConfigured(false);
+    }
+    setSavedNotice(
+      draft.enabled
+        ? `已启用自填模型：${cleanModel}${enableLocalWorker ? "（并开启本机后台自动预热）" : ""}`
+        : "已切换回服务端默认模型",
+    );
     setTimeout(() => onClose(), 450);
   };
 
   const handleReset = () => {
     clearByokConfig();
+    v2Api.clearLocalWorker().catch(() => {});
+    setWorkerConfigured(false);
+    setEnableLocalWorker(false);
     setDraft(loadByokConfig());
     setTestResult(null);
     setRemoteModels([]);
     setRemoteModelsNotice(null);
-    setSavedNotice("已清除本地 API Key，恢复服务端默认模型。");
+    setSavedNotice("已清除本地 API Key 与后台托管配置，恢复服务端默认设置。");
   };
 
   return (
@@ -265,6 +304,37 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
               className="w-full px-3 py-2 text-xs technical"
             />
           </label>
+
+          {/* Opt-in local-only background auto-warming config */}
+          <div
+            className="p-3 rounded-xl border space-y-2 text-xs"
+            style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+          >
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enableLocalWorker}
+                onChange={(e) => setEnableLocalWorker(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                允许<strong>本机后台定时任务</strong>每 30 分钟用此 Key 自动翻译英文精选并预热今日热点
+                <span className="block text-[11px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+                  仅保存在本机 <code>.local/</code>（已在 .gitignore 忽略），绝不上传云端、不会提交到 GitHub；随时可取消清除。
+                </span>
+              </span>
+            </label>
+            {enableLocalWorker && (
+              <label className="flex items-center gap-2 pl-6 cursor-pointer text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                <input
+                  type="checkbox"
+                  checked={workerAutoAnalyze}
+                  onChange={(e) => setWorkerAutoAnalyze(e.target.checked)}
+                />
+                同时自动预推演当日 Top 2 高影响力事件（生成 3D 走向与量化信号）
+              </label>
+            )}
+          </div>
 
           {/* Live fetched remote models list */}
           {remoteModelsNotice && (

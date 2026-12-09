@@ -14,7 +14,9 @@ from app.database import session_scope
 from app.models import Source, utcnow
 from app.services.auto_dossier import auto_cluster_dossiers
 from app.services.ingestion import ingest_source
+from app.services.llm_byok import auto_analyze_high_signal_news
 from app.services.llm_translate import translate_news_batch
+from app.services.local_worker_llm import resolve_worker_llm_settings
 from app.services.prediction_tracker import run_due_prediction_checks
 
 logger = logging.getLogger("futurelens.auto_pipeline")
@@ -95,9 +97,11 @@ def run_auto_pipeline_once(
                 sources_failed += 1
                 logger.warning("auto_pipeline ingest failed for %s: %s", src.name, type(exc).__name__)
 
-        if settings.llm_configured and translate_limit > 0:
+        worker_settings, worker_opts = resolve_worker_llm_settings(settings)
+
+        if worker_settings.llm_configured and worker_opts.get("auto_translate", True) and translate_limit > 0:
             try:
-                tr = translate_news_batch(db, settings, limit=translate_limit, exclude_aggregators=True)
+                tr = translate_news_batch(db, worker_settings, limit=translate_limit, exclude_aggregators=True)
                 translated_count = tr.get("translated", 0)
             except Exception as exc:
                 logger.warning("auto_pipeline translate skipped/failed: %s", type(exc).__name__)
@@ -108,9 +112,24 @@ def run_auto_pipeline_once(
         except Exception as exc:
             logger.warning("auto_pipeline clustering failed: %s", type(exc).__name__)
 
+        analyzed_count = 0
+        if worker_settings.llm_configured and worker_opts.get("auto_analyze_top", False):
+            try:
+                an = auto_analyze_high_signal_news(
+                    db,
+                    worker_settings,
+                    max_items=2,
+                    domain="all",
+                    min_summary_chars=40,
+                    dry_run=False,
+                )
+                analyzed_count = int(an.get("analyzed_count", 0))
+            except Exception as exc:
+                logger.warning("auto_pipeline auto-analyze failed: %s", type(exc).__name__)
+
         checks_verified = 0
         try:
-            chk = run_due_prediction_checks(db, settings, limit=6)
+            chk = run_due_prediction_checks(db, worker_settings, limit=6)
             checks_verified = chk.get("checked", 0)
         except Exception as exc:
             logger.warning("auto_pipeline prediction checks failed: %s", type(exc).__name__)
@@ -121,8 +140,10 @@ def run_auto_pipeline_once(
             "sources_failed": sources_failed,
             "inserted": inserted_total,
             "translated": translated_count,
+            "analyzed": analyzed_count,
             "dossiers_created": dossiers_created,
             "checks_verified": checks_verified,
+            "using_local_worker": bool(worker_opts.get("using_local_worker")),
             "finished_at": utcnow().isoformat(),
         }
         with _lock:

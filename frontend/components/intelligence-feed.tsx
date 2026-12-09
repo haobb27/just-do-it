@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DecisionCockpit from "./decision-cockpit";
 import { api, errorMessage } from "@/lib/api";
 import { safeUrl } from "@/lib/format";
 import type { NewsOut } from "@/lib/types";
@@ -430,6 +431,9 @@ export default function IntelligenceFeed() {
 
   return (
     <div className="max-w-[1500px] mx-auto px-6 lg:px-10 pt-7 pb-20 space-y-7">
+      {!queryText && (tab === "curated" || tab === "all") && (
+        <DecisionCockpit onWarmedUp={() => void loadData()} />
+      )}
       {/* ====================================================================
           FUTURELENS SIGNATURE TOP BAND: 关键走向聚焦 (Unique to FutureLens!)
           ==================================================================== */}
