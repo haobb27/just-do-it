@@ -54,8 +54,10 @@ from app.services.llm_byok import (
     MODEL_PRESETS,
     AutoAnalyzeRequest,
     LLMConnectionTestRequest,
+    LLMFetchModelsRequest,
     auto_analyze_high_signal_news,
     check_llm_connection,
+    fetch_remote_models,
     resolve_request_llm_settings,
 )
 from app.services.llm_translate import TranslateBatchRequest, translate_news_batch
@@ -457,6 +459,11 @@ def llm_presets():
 @router.post("/llm/test-connection")
 def llm_test_connection(body: LLMConnectionTestRequest):
     return check_llm_connection(get_settings(), body)
+
+
+@router.post("/llm/fetch-models")
+def llm_fetch_models(body: LLMFetchModelsRequest):
+    return fetch_remote_models(get_settings(), body)
 
 
 @router.post("/news/translate-batch")

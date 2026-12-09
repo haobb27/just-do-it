@@ -26,85 +26,112 @@ BYOK_HEADER_MODEL = "X-LLM-Model"
 
 MODEL_PRESETS: list[dict] = [
     {
-        "id": "deepseek-chat",
-        "label": "DeepSeek-V3 (deepseek-chat)",
-        "provider_name": "DeepSeek",
+        "id": "deepseek-flash",
+        "label": "DeepSeek-V4.1 Flash",
+        "provider_name": "DeepSeek · deepseek-flash",
         "base_url": "https://api.deepseek.com/v1",
-        "model": "deepseek-chat",
+        "model": "deepseek-flash",
         "requires_api_key": True,
-        "recommended_for": "性价比极高，适合日常新闻因果分析与多源卷宗",
+        "recommended_for": "性价比极高、1M 上下文，适合日常新闻梳理与中文翻译",
     },
     {
-        "id": "deepseek-reasoner",
-        "label": "DeepSeek-R1 (deepseek-reasoner)",
-        "provider_name": "DeepSeek",
+        "id": "deepseek-v4-pro",
+        "label": "DeepSeek-V4 Pro",
+        "provider_name": "DeepSeek · deepseek-v4-pro",
         "base_url": "https://api.deepseek.com/v1",
-        "model": "deepseek-reasoner",
+        "model": "deepseek-v4-pro",
         "requires_api_key": True,
-        "recommended_for": "深度推理，适合二阶/三阶节点拓展与复杂推演",
+        "recommended_for": "旗舰深度思考，适合复杂事件走向与多层延展",
     },
     {
-        "id": "qwen-plus",
-        "label": "通义千问 Qwen-Plus",
-        "provider_name": "阿里云百炼 DashScope",
+        "id": "gemini-4-hydrogen",
+        "label": "Gemini 4 Hydrogen",
+        "provider_name": "Google Gemini · gemini-4-hydrogen",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-4-hydrogen",
+        "requires_api_key": True,
+        "recommended_for": "Google 最新旗舰，1M+ 长文与复杂走向分析极强",
+    },
+    {
+        "id": "gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash",
+        "provider_name": "Google Gemini · gemini-3.8-flash",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-3.8-flash",
+        "requires_api_key": True,
+        "recommended_for": "极速低延迟，适合快速看走势与批量翻译",
+    },
+    {
+        "id": "openai-gpt62-sol",
+        "label": "OpenAI GPT-6.2 Sol",
+        "provider_name": "OpenAI · gpt-6.2-sol",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-6.2-sol",
+        "requires_api_key": True,
+        "recommended_for": "OpenAI 主力旗舰，综合智力与费用最均衡",
+    },
+    {
+        "id": "openai-gpt62-astra",
+        "label": "OpenAI GPT-6.2 Astra",
+        "provider_name": "OpenAI · gpt-6.2-astra",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-6.2-astra",
+        "requires_api_key": True,
+        "recommended_for": "OpenAI 顶配深度思考，适合重大事件深度拆解",
+    },
+    {
+        "id": "openai-gpt6-luna",
+        "label": "OpenAI GPT-6 Luna",
+        "provider_name": "OpenAI · gpt-6-luna",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-6-luna",
+        "requires_api_key": True,
+        "recommended_for": "超低成本高速模型，适合大批量资讯初筛与翻译",
+    },
+    {
+        "id": "qwen-max",
+        "label": "通义千问 Qwen-Max",
+        "provider_name": "阿里云百炼 · qwen-max",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "model": "qwen-plus",
+        "model": "qwen-max",
         "requires_api_key": True,
-        "recommended_for": "中文科技/财经理解优秀，支持长上下文",
+        "recommended_for": "阿里云旗舰，中文科技与宏观财经理解出色",
     },
     {
-        "id": "moonshot-kimi",
-        "label": "Kimi (moonshot-v1-32k)",
-        "provider_name": "月之暗面 Moonshot",
+        "id": "kimi-k31-pro",
+        "label": "Kimi K3.1 Pro",
+        "provider_name": "月之暗面 · kimi-k3.1-pro",
         "base_url": "https://api.moonshot.cn/v1",
-        "model": "moonshot-v1-32k",
+        "model": "kimi-k3.1-pro",
         "requires_api_key": True,
-        "recommended_for": "多源长卷宗聚合阅读",
+        "recommended_for": "百万字长文综合分析，适合多方长报道阅读",
     },
     {
-        "id": "zhipu-glm4",
-        "label": "智谱 GLM-4-Plus",
-        "provider_name": "智谱 AI",
+        "id": "zhipu-glm54",
+        "label": "智谱 GLM-5.4",
+        "provider_name": "智谱 AI · glm-5.4",
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "model": "glm-4-plus",
+        "model": "glm-5.4",
         "requires_api_key": True,
-        "recommended_for": "中文因果结构化输出稳定",
-    },
-    {
-        "id": "openai-gpt4o-mini",
-        "label": "OpenAI GPT-4o-mini",
-        "provider_name": "OpenAI",
-        "base_url": "https://api.openai.com/v1",
-        "model": "gpt-4o-mini",
-        "requires_api_key": True,
-        "recommended_for": "低延迟轻量初筛与批量分析",
-    },
-    {
-        "id": "openai-gpt41",
-        "label": "OpenAI GPT-4.1",
-        "provider_name": "OpenAI",
-        "base_url": "https://api.openai.com/v1",
-        "model": "gpt-4.1",
-        "requires_api_key": True,
-        "recommended_for": "复杂多源冲突裁决与深度推演",
+        "recommended_for": "智谱最新旗舰，中文结构化输出稳定",
     },
     {
         "id": "openrouter",
-        "label": "OpenRouter（任意模型网关）",
-        "provider_name": "OpenRouter",
+        "label": "OpenRouter 聚合网关",
+        "provider_name": "OpenRouter · 任意最新模型",
         "base_url": "https://openrouter.ai/api/v1",
-        "model": "anthropic/claude-3.7-sonnet",
+        "model": "openai/gpt-6.2-sol",
         "requires_api_key": True,
-        "recommended_for": "一个 Key 切换 Claude / Gemini / GPT / Llama",
+        "recommended_for": "一个 Key 自由切换 Claude / Gemini / GPT / DeepSeek 最新版",
     },
     {
         "id": "ollama-local",
-        "label": "本机 Ollama（免费零消耗）",
-        "provider_name": "Local Ollama",
+        "label": "本机 Ollama（免费）",
+        "provider_name": "本机离线 · qwen3:14b",
         "base_url": "http://127.0.0.1:11434/v1",
-        "model": "qwen2.5:14b",
+        "model": "qwen3:14b",
         "requires_api_key": False,
-        "recommended_for": "本机离线免费批量分析，零 API 费用",
+        "recommended_for": "本机免费离线运行，零 API 费用",
     },
 ]
 
@@ -112,6 +139,11 @@ MODEL_PRESETS: list[dict] = [
 class LLMConnectionTestRequest(BaseModel):
     base_url: str = Field(min_length=8, max_length=300)
     model: str = Field(min_length=1, max_length=120)
+    api_key: str = Field(default="", max_length=300)
+
+
+class LLMFetchModelsRequest(BaseModel):
+    base_url: str = Field(min_length=8, max_length=300)
     api_key: str = Field(default="", max_length=300)
 
 
@@ -285,7 +317,7 @@ def check_llm_connection(
             "base_url": effective.llm_base_url,
             "latency_ms": latency_ms,
             "usage": data.get("usage") or {},
-            "detail": "模型连接正常，可直接用于事件因果分析与节点深挖。",
+            "detail": "模型连接正常，可直接用于新闻分析与走向展开。",
         }
     except httpx.TimeoutException:
         return {
@@ -305,6 +337,90 @@ def check_llm_connection(
             "error_code": "LLM_NETWORK_ERROR",
             "detail": "无法连接到指定模型服务地址。",
         }
+
+
+def fetch_remote_models(
+    base_settings: Settings,
+    body: LLMFetchModelsRequest,
+    *,
+    client: httpx.Client | None = None,
+) -> dict:
+    """Fetch live available model IDs from an OpenAI-compatible GET {base_url}/models endpoint."""
+    cleaned_url, is_loopback = validate_byok_base_url(body.base_url)
+    cleaned_key = body.api_key.strip()
+    if not is_loopback and not cleaned_key:
+        raise AppError("BYOK_KEY_REQUIRED", "请先填入 API Key 再拉取该平台的最新模型列表。", 422)
+
+    url = cleaned_url.rstrip("/") + "/models"
+    headers = {}
+    if cleaned_key:
+        headers["Authorization"] = f"Bearer {cleaned_key}"
+
+    try:
+        if client is not None:
+            resp = client.get(url, headers=headers)
+        else:
+            proxy = str(base_settings.outbound_proxy) if base_settings.outbound_proxy and not is_loopback else None
+            with httpx.Client(
+                timeout=httpx.Timeout(min(base_settings.llm_timeout_seconds, 15.0)),
+                follow_redirects=False,
+                trust_env=False,
+                proxy=proxy,
+            ) as http:
+                resp = http.get(url, headers=headers)
+        if resp.status_code in (401, 403):
+            return {"ok": False, "models": [], "total": 0, "detail": f"API Key 鉴权失败（HTTP {resp.status_code}）。"}
+        if resp.status_code >= 400:
+            return {
+                "ok": False,
+                "models": [],
+                "total": 0,
+                "detail": f"该平台暂不支持自动拉取列表（HTTP {resp.status_code}），可直接手动输入模型名。",
+            }
+        data = json.loads(resp.content)
+        raw_list = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(raw_list, list) and isinstance(data, dict):
+            raw_list = data.get("models")
+        ids: list[str] = []
+        skip_tokens = (
+            "embedding",
+            "embed-",
+            "whisper",
+            "tts-",
+            "dall-e",
+            "moderation",
+            "babbage",
+            "davinci",
+            "realtime",
+            "transcribe",
+            "imagen",
+            "veo-",
+        )
+        if isinstance(raw_list, list):
+            for entry in raw_list:
+                mid = (
+                    (entry.get("id") or entry.get("name") or "")
+                    if isinstance(entry, dict)
+                    else (entry if isinstance(entry, str) else "")
+                )
+                mid = mid.strip()
+                if mid.startswith("models/"):
+                    mid = mid[len("models/") :]
+                if not mid or any(tok in mid.lower() for tok in skip_tokens):
+                    continue
+                if mid not in ids:
+                    ids.append(mid)
+        ids.sort(reverse=True)
+        return {
+            "ok": True,
+            "models": ids[:80],
+            "total": len(ids),
+            "detail": f"已实时拉取 {len(ids)} 个可用模型，点击下方标签即可选用。",
+        }
+    except httpx.TimeoutException:
+        return {"ok": False, "models": [], "total": 0, "detail": "拉取模型列表超时，也可以直接手动输入任意模型名。"}
+    except Exception:
+        return {"ok": False, "models": [], "total": 0, "detail": "未能解析模型列表，请直接手动输入任意模型名。"}
 
 
 def auto_analyze_high_signal_news(

@@ -210,3 +210,38 @@ def test_feed_highlights_returns_analyzed_events_with_impacts_preview(client, db
     assert len(matched[0]["impacts_preview"]) >= 1
     assert matched[0]["impacts_preview"][0]["target"] == "企业云服务商"
     assert matched[0]["impacts_preview"][0]["direction"] == "positive"
+
+
+def test_byok_2026_presets_and_fetch_remote_models(client, settings):
+    from app.services.llm_byok import LLMFetchModelsRequest, fetch_remote_models
+
+    presets = client.get("/api/v1/llm/presets").json()["presets"]
+    model_ids = {p["model"] for p in presets}
+    assert {"deepseek-flash", "deepseek-v4-pro", "gemini-4-hydrogen", "gpt-6.2-sol"}.issubset(model_ids)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/models")
+        assert request.headers.get("Authorization") == "Bearer sk-live-test"
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "deepseek-v4-pro"},
+                    {"id": "deepseek-flash"},
+                    {"id": "text-embedding-3-large"},
+                    {"id": "models/gemini-4-hydrogen"},
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as mock_http:
+        res = fetch_remote_models(
+            settings,
+            LLMFetchModelsRequest(base_url="https://api.deepseek.com/v1", api_key="sk-live-test"),
+            client=mock_http,
+        )
+    assert res["ok"] is True
+    assert "deepseek-v4-pro" in res["models"]
+    assert "gemini-4-hydrogen" in res["models"]
+    assert "text-embedding-3-large" not in res["models"]
+

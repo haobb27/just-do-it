@@ -14,10 +14,10 @@ const CHANGE_EVENT = "futurelens:byok-changed";
 
 export const EMPTY_BYOK: ByokConfig = {
   enabled: false,
-  presetId: "deepseek-chat",
+  presetId: "deepseek-flash",
   label: "服务端默认模型",
   baseUrl: "https://api.deepseek.com/v1",
-  model: "deepseek-chat",
+  model: "deepseek-flash",
   apiKey: "",
 };
 

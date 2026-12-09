@@ -211,11 +211,19 @@ describe("FutureLens v2.0 frontend redesign", () => {
       latency_ms: 142,
       detail: "连接正常",
     });
+    vi.spyOn(v2Api, "fetchLlmModels").mockResolvedValue({
+      ok: true,
+      models: ["deepseek-v4-pro", "deepseek-flash"],
+      total: 2,
+      detail: "已实时拉取 2 个可用模型",
+    });
 
     const onClose = vi.fn();
     render(<ByokModal open={true} onClose={onClose} />);
     fireEvent.click(await screen.findByText("通义千问 Qwen-Plus"));
     fireEvent.change(screen.getByPlaceholderText("sk-..."), { target: { value: "sk-local-only-demo" } });
+    fireEvent.click(screen.getByRole("button", { name: /拉取平台最新模型/ }));
+    expect(await screen.findByRole("button", { name: "deepseek-v4-pro" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "测试连通性" }));
     expect(await screen.findByText(/142ms/)).toBeInTheDocument();
 

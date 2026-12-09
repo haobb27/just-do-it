@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { clearByokConfig, loadByokConfig, saveByokConfig, type ByokConfig } from "@/lib/byok";
-import { v2Api, type ConnectionTestResponse, type LlmPresetsResponse, type ModelPreset } from "@/lib/v2-api";
+import {
+  v2Api,
+  type ConnectionTestResponse,
+  type LlmPresetsResponse,
+  type ModelPreset,
+} from "@/lib/v2-api";
 
 interface ByokModalProps {
   open: boolean;
@@ -14,12 +19,17 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
   const [draft, setDraft] = useState<ByokConfig>(() => loadByokConfig());
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResponse | null>(null);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [remoteModels, setRemoteModels] = useState<string[]>([]);
+  const [remoteModelsNotice, setRemoteModelsNotice] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setDraft(loadByokConfig());
     setTestResult(null);
+    setRemoteModels([]);
+    setRemoteModelsNotice(null);
     setSavedNotice(null);
     const controller = new AbortController();
     v2Api.llmPresets(controller.signal).then(setPresetsData).catch(() => {});
@@ -38,7 +48,28 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
       enabled: true,
     }));
     setTestResult(null);
+    setRemoteModels([]);
+    setRemoteModelsNotice(null);
     setSavedNotice(null);
+  };
+
+  const handleFetchModels = async () => {
+    if (!draft.baseUrl.trim()) return;
+    setFetchingModels(true);
+    setRemoteModelsNotice(null);
+    try {
+      const res = await v2Api.fetchLlmModels({
+        base_url: draft.baseUrl.trim(),
+        api_key: draft.apiKey.trim(),
+      });
+      setRemoteModels(res.models || []);
+      setRemoteModelsNotice(res.detail);
+    } catch (err) {
+      setRemoteModels([]);
+      setRemoteModelsNotice(err instanceof Error ? err.message : "拉取模型列表失败，可直接手动填写模型名。");
+    } finally {
+      setFetchingModels(false);
+    }
   };
 
   const handleTest = async () => {
@@ -79,6 +110,8 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
     clearByokConfig();
     setDraft(loadByokConfig());
     setTestResult(null);
+    setRemoteModels([]);
+    setRemoteModelsNotice(null);
     setSavedNotice("已清除本地 API Key，恢复服务端默认模型。");
   };
 
@@ -92,7 +125,7 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl border p-6 space-y-5 shadow-2xl"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-6 space-y-5 shadow-2xl"
         style={{ background: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -105,13 +138,13 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
               切换自己的 AI 模型
             </h2>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              填入自己的 API Key 或连本机免费的 Ollama 就能直接用；密钥只存在你当前浏览器里，不会上传保存。
+              已更新 2026 主流最新模型预设，也可手动输入任意新模型名，或填入 Key 后一键实时拉取该平台的最新模型列表。密钥仅保存在本地浏览器。
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-2.5 py-1 rounded-lg text-xs border transition"
+            className="px-2.5 py-1 rounded-lg text-xs border transition shrink-0"
             style={{ borderColor: "var(--border-default)", color: "var(--text-secondary)" }}
           >
             关闭
@@ -148,10 +181,13 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
         {/* Presets grid */}
         {presetsData && presetsData.presets.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-              快捷模型预设（点击一键填充）
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium" style={{ color: "var(--text-secondary)" }}>
+                快捷最新模型预设（点击一键填充）
+              </span>
+              <span style={{ color: "var(--text-dim)" }}>均支持下方手动改写任意模型名</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-52 overflow-y-auto pr-1">
               {presetsData.presets.map((preset) => {
                 const active = draft.enabled && draft.presetId === preset.id;
                 return (
@@ -159,16 +195,17 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
                     key={preset.id}
                     type="button"
                     onClick={() => applyPreset(preset)}
+                    title={preset.recommended_for}
                     className="text-left p-2.5 rounded-xl border transition"
                     style={{
-                      background: active ? "rgba(240,242,246,0.10)" : "var(--bg-surface-inset)",
+                      background: active ? "rgba(240,242,246,0.11)" : "var(--bg-surface-inset)",
                       borderColor: active ? "rgba(240,242,246,0.34)" : "var(--border-subtle)",
                     }}
                   >
                     <div className="text-xs font-medium truncate" style={{ color: active ? "var(--text-bright)" : "var(--text-primary)" }}>
                       {preset.label}
                     </div>
-                    <div className="text-[11px] truncate mt-0.5" style={{ color: "var(--text-dim)" }}>
+                    <div className="text-[11px] truncate mt-0.5 technical" style={{ color: "var(--text-dim)" }}>
                       {preset.provider_name}
                     </div>
                   </button>
@@ -182,7 +219,7 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
         <div className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block space-y-1">
-              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>Base URL（OpenAI 兼容）</span>
+              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>Base URL（OpenAI 兼容接口）</span>
               <input
                 type="text"
                 value={draft.baseUrl}
@@ -191,16 +228,28 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
                 className="w-full px-3 py-2 text-xs technical"
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>模型名称（Model）</span>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs" style={{ color: "var(--text-secondary)" }}>模型名称（可自由填写）</span>
+                <button
+                  type="button"
+                  disabled={fetchingModels || !draft.baseUrl.trim()}
+                  onClick={handleFetchModels}
+                  className="text-[11px] underline opacity-80 hover:opacity-100 disabled:opacity-40"
+                  style={{ color: "var(--text-bright)" }}
+                >
+                  {fetchingModels ? "拉取中…" : "↻ 拉取平台最新模型"}
+                </button>
+              </div>
               <input
                 type="text"
+                aria-label="模型名称"
                 value={draft.model}
                 onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value, enabled: true, label: e.target.value }))}
-                placeholder="deepseek-chat"
+                placeholder="deepseek-flash"
                 className="w-full px-3 py-2 text-xs technical"
               />
-            </label>
+            </div>
           </div>
 
           <label className="block space-y-1">
@@ -216,6 +265,40 @@ export default function ByokModal({ open, onClose }: ByokModalProps) {
               className="w-full px-3 py-2 text-xs technical"
             />
           </label>
+
+          {/* Live fetched remote models list */}
+          {remoteModelsNotice && (
+            <div
+              className="p-3 rounded-xl border space-y-2 text-xs"
+              style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+            >
+              <div style={{ color: "var(--text-secondary)" }}>{remoteModelsNotice}</div>
+              {remoteModels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1">
+                  {remoteModels.map((mid) => {
+                    const selected = draft.model === mid;
+                    return (
+                      <button
+                        key={mid}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({ ...prev, model: mid, label: mid, enabled: true, presetId: "custom" }))
+                        }
+                        className="px-2 py-1 rounded-lg border text-[11px] technical transition"
+                        style={{
+                          background: selected ? "rgba(240,242,246,0.16)" : "var(--bg-surface)",
+                          borderColor: selected ? "rgba(240,242,246,0.38)" : "var(--border-subtle)",
+                          color: selected ? "var(--text-bright)" : "var(--text-primary)",
+                        }}
+                      >
+                        {mid}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Test result / Notice */}

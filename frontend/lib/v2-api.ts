@@ -325,6 +325,13 @@ export interface TranslateBatchResponse {
   items: Array<{ news_id: string; source: string; title_zh: string }>;
 }
 
+export interface FetchModelsResponse {
+  ok: boolean;
+  models: string[];
+  total: number;
+  detail: string;
+}
+
 export const v2Api = {
   feedHighlights: (limit = 3, signal?: AbortSignal) =>
     request<{ items: FeedHighlightItem[] }>(`/feed/highlights?limit=${limit}`, { signal }),
@@ -415,6 +422,8 @@ export const v2Api = {
   llmPresets: (signal?: AbortSignal) => request<LlmPresetsResponse>("/llm/presets", { signal }),
   testLlmConnection: (body: { base_url: string; model: string; api_key: string }) =>
     request<ConnectionTestResponse>("/llm/test-connection", { method: "POST", body: JSON.stringify(body) }),
+  fetchLlmModels: (body: { base_url: string; api_key: string }) =>
+    request<FetchModelsResponse>("/llm/fetch-models", { method: "POST", body: JSON.stringify(body) }),
   autoAnalyzeNews: (body: { max_items?: number; domain?: string; dry_run?: boolean } = {}) =>
     request<AutoAnalyzeResponse>("/news/auto-analyze", { method: "POST", body: JSON.stringify(body) }),
   suggestForecastDrafts: (eventId: string, body: { max_suggestions?: number; save_as_drafts?: boolean } = {}) =>
