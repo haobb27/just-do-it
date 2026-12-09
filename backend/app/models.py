@@ -310,6 +310,25 @@ class ForecastReview(Identity, Base):
     data: Mapped[dict] = mapped_column(JSONB)
 
 
+class ForecastRetrospective(Identity, Base):
+    __tablename__ = "forecast_retrospectives"
+    __table_args__ = (
+        CheckConstraint(
+            "error_category IN ('accurate','timing_mismatch','direction_error',"
+            "'assumption_invalidated','external_shock','data_unavailable','overconfident')",
+            name="ck_forecast_retrospective_category",
+        ),
+    )
+    forecast_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecasts.id"), index=True)
+    outcome: Mapped[str] = mapped_column(String(40))
+    brier_score: Mapped[Decimal | None] = mapped_column(Numeric(8, 6))
+    error_category: Mapped[str] = mapped_column(String(40))
+    reviewer: Mapped[str] = mapped_column(String(120))
+    root_cause: Mapped[str] = mapped_column(Text)
+    lesson_learned: Mapped[str] = mapped_column(Text)
+    evidence_snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
 class ForecastBacktest(Identity, Base):
     __tablename__ = "forecast_backtests"
     dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecast_datasets.id"), index=True)

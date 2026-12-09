@@ -50,6 +50,14 @@ from app.services.historical_context import dedup_news_cluster
 from app.services.impact_expansion import ImpactExpandRequest, expand_impact_node
 from app.services.impacts import build_existing_impacts
 from app.services.ingestion import ingest_source, select_sources, source_health
+from app.services.llm_byok import (
+    MODEL_PRESETS,
+    AutoAnalyzeRequest,
+    LLMConnectionTestRequest,
+    auto_analyze_high_signal_news,
+    check_llm_connection,
+    resolve_request_llm_settings,
+)
 from app.services.official_capture import capture_news_official
 from app.services.page_capture import can_capture_url, capture_page
 from app.services.provenance import (
@@ -171,7 +179,7 @@ def find_event(db: Session, event_id: UUID) -> Event:
 def status():
     settings = get_settings()
     return StatusResponse(
-        phase="V2.6 B2 · 多源事件卷宗与深度分析",
+        phase="V2.6 B3 · 可验证预测闭环与多模型 BYOK",
         revision=os.environ.get("FUTURELENS_REVISION"),
         scenario_engine_enabled=True,
         forecast_engine_enabled=True,
@@ -400,9 +408,45 @@ def capture_news_official_endpoint(news_id: UUID, db: DB, force: bool = False):
     return capture_news_official(db, news, get_settings(), force=force)
 
 
+@router.get("/llm/presets")
+def llm_presets():
+    settings = get_settings()
+    return {
+        "server_default": {
+            "configured": settings.llm_configured,
+            "provider": settings.llm_provider,
+            "model": settings.llm_model or None,
+        },
+        "byok_headers": ["X-LLM-Base-URL", "X-LLM-API-Key", "X-LLM-Model"],
+        "presets": MODEL_PRESETS,
+    }
+
+
+@router.post("/llm/test-connection")
+def llm_test_connection(body: LLMConnectionTestRequest):
+    return check_llm_connection(get_settings(), body)
+
+
+@router.post("/news/auto-analyze")
+def auto_analyze_news(request: Request, db: DB, body: AutoAnalyzeRequest | None = None):
+    req = body or AutoAnalyzeRequest()
+    settings, is_byok = resolve_request_llm_settings(get_settings(), request)
+    result = auto_analyze_high_signal_news(
+        db,
+        settings,
+        max_items=req.max_items,
+        domain=req.domain,
+        min_summary_chars=req.min_summary_chars,
+        dry_run=req.dry_run,
+        request_id=request.state.request_id,
+    )
+    result["byok"] = is_byok
+    return result
+
+
 @router.post("/news/{news_id}/analyze", response_model=EventOut)
 def analyze(news_id: UUID, request: Request, db: DB):
-    settings = get_settings()
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
     article = find_news(db, news_id)
     if catalog_source(article.source) and not settings.catalog_analysis_enabled and not article.event:
         raise AppError("SOURCE_ANALYSIS_NOT_ENABLED", "首批来源仅开启采集及获准的离线翻译，尚未开放生成式分析。", 409)
@@ -472,7 +516,7 @@ def entity_timeline(entity_id: UUID, db: DB, include_demo: bool = False):
 
 @router.post("/events/{event_id}/impacts/{impact_id}/expand", status_code=201)
 def expand_impact(event_id: UUID, impact_id: UUID, body: ImpactExpandRequest, request: Request, db: DB):
-    settings = get_settings()
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
     event = find_event(db, event_id)
     return expand_impact_node(
         db, event, impact_id, body, settings, request_id=request.state.request_id

@@ -17,6 +17,7 @@ from app.services.dossier_analysis import status as analysis_status
 from app.services.dossier_audit import m1_preview, make_action, split_member, store_brief, undo_action
 from app.services.dossier_deep_analysis import run_deep_dossier_analysis
 from app.services.dossiers import CONTENTION_LOCK, detail, match_out, review, scan
+from app.services.llm_byok import resolve_request_llm_settings
 from app.services.news_matching import links_evidence, load_articles
 from app.services.official_capture import capture_dossier_official_pages
 
@@ -136,10 +137,11 @@ def deep_analyze_dossier(
     body: DeepDossierAnalyzeRequest | None = None,
 ):
     req = body or DeepDossierAnalyzeRequest()
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
     return run_deep_dossier_analysis(
         db,
         dossier_id,
-        get_settings(),
+        settings,
         request_id=request.state.request_id,
         capture_official=req.capture_official,
     )

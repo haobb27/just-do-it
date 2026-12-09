@@ -1,10 +1,11 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.errors import AppError
 from app.forecast_schemas import (
@@ -28,6 +29,13 @@ from app.services.forecast_datasets import (
     run_backtest,
 )
 from app.services.forecast_overview import build_forecast_overview
+from app.services.forecast_suggester import ForecastSuggestRequest, suggest_forecast_drafts
+from app.services.forecast_verification import (
+    RetrospectiveCreate,
+    check_forecast_outcome,
+    create_retrospective,
+    list_retrospectives,
+)
 from app.services.forecasts import (
     advance_forecast,
     create_forecast,
@@ -38,6 +46,7 @@ from app.services.forecasts import (
     revise_forecast,
 )
 from app.services.impact_reviews import ReviewInput, append_review, review_detail, review_event, review_states
+from app.services.llm_byok import resolve_request_llm_settings
 from app.services.review_queue import build_review_queue
 from app.services.scenario_forecasts import revision_context
 from app.services.translations import dataset_texts, text_translations
@@ -66,6 +75,49 @@ def get_forecasts_overview(
     include_demo: bool = Query(False),
 ):
     return build_forecast_overview(db, include_demo=include_demo, domain=domain, status_filter=status)
+
+
+@router.get("/forecasts/retrospectives")
+def get_forecast_retrospectives(
+    db: DB,
+    forecast_id: UUID | None = Query(None),
+    error_category: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    return list_retrospectives(
+        db, forecast_id=forecast_id, error_category=error_category, limit=limit, offset=offset
+    )
+
+
+@router.post("/forecasts/{forecast_id}/check-outcome")
+def post_check_forecast_outcome(forecast_id: UUID, db: DB):
+    return check_forecast_outcome(db, forecast_id)
+
+
+@router.post("/forecasts/{forecast_id}/retrospectives", status_code=201)
+def post_forecast_retrospective(forecast_id: UUID, body: RetrospectiveCreate, db: DB):
+    result = create_retrospective(db, forecast_id, body)
+    db.commit()
+    return result
+
+
+@router.post("/events/{event_id}/forecast-drafts/suggest")
+def post_suggest_forecast_drafts(
+    event_id: UUID,
+    request: Request,
+    db: DB,
+    body: ForecastSuggestRequest | None = None,
+):
+    req = body or ForecastSuggestRequest()
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return suggest_forecast_drafts(
+        db,
+        forecast_event(db, event_id),
+        req,
+        settings,
+        request_id=request.state.request_id,
+    )
 
 
 @router.get("/events/{event_id}/impact-reviews")
