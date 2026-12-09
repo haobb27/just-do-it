@@ -389,21 +389,55 @@ export default function Lens3DCanvas({
       const focusId = hoveredRef.current || selectedId;
       const activeChain = getPathSet(focusId);
 
-      // Draw optical lens rings around central nexus
+      // Draw optical lens rings around central nexus (enhanced prism pulse for multi-source fusion)
       const nexusProj = byId.get("nexus");
       if (nexusProj) {
+        const sourceCount = nodes.filter((n) => n.kind === "source").length;
+        const pulse = 1 + Math.sin(tick * 2.2) * 0.04;
         ctx!.save();
-        ctx!.strokeStyle = "rgba(240,242,246,0.065)";
-        ctx!.lineWidth = 1;
+        ctx!.strokeStyle = sourceCount >= 2 ? "rgba(217,199,158,0.14)" : "rgba(240,242,246,0.065)";
+        ctx!.lineWidth = sourceCount >= 2 ? 1.2 : 1;
         ctx!.beginPath();
-        ctx!.ellipse(nexusProj.sx, nexusProj.sy, nexusProj.sr * 2.7, nexusProj.sr * 3.5, 0, 0, Math.PI * 2);
+        ctx!.ellipse(nexusProj.sx, nexusProj.sy, nexusProj.sr * 2.7 * pulse, nexusProj.sr * 3.5 * pulse, 0, 0, Math.PI * 2);
         ctx!.stroke();
-        ctx!.strokeStyle = "rgba(240,242,246,0.035)";
+        ctx!.strokeStyle = "rgba(240,242,246,0.04)";
         ctx!.beginPath();
         ctx!.ellipse(nexusProj.sx, nexusProj.sy, nexusProj.sr * 4.4, nexusProj.sr * 5.6, 0, 0, Math.PI * 2);
         ctx!.stroke();
+        if (sourceCount >= 2) {
+          ctx!.setLineDash([3, 6]);
+          ctx!.strokeStyle = "rgba(155,191,179,0.16)";
+          ctx!.beginPath();
+          ctx!.ellipse(nexusProj.sx, nexusProj.sy, nexusProj.sr * 6.0, nexusProj.sr * 7.2, 0, 0, Math.PI * 2);
+          ctx!.stroke();
+        }
         ctx!.restore();
       }
+
+      // World-space subtle layer guide headers so deep 2nd/3rd-order panning stays oriented
+      const maxLayer = nodes.reduce((m, n) => Math.max(m, n.layer), 1);
+      const layerGuides: Array<{ x: number; label: string }> = [
+        { x: -240, label: "多方信源" },
+        { x: 0, label: "核心交汇点" },
+        { x: 162, label: "直接变化" },
+      ];
+      if (maxLayer >= 2) layerGuides.push({ x: 330, label: "二层连锁" });
+      if (maxLayer >= 3) layerGuides.push({ x: 498, label: "三层延伸" });
+      ctx!.save();
+      ctx!.font = '500 10.5px "Inter", "PingFang SC", system-ui, sans-serif';
+      ctx!.textAlign = "center";
+      for (const g of layerGuides) {
+        const gx = centerX + (g.x - cam.panX) * fitScale * cosY;
+        if (gx < 60 || gx > w - 60) continue;
+        ctx!.fillStyle = "rgba(180,186,198,0.28)";
+        ctx!.fillText(g.label, gx, 48);
+        ctx!.strokeStyle = "rgba(255,255,255,0.025)";
+        ctx!.beginPath();
+        ctx!.moveTo(gx, 56);
+        ctx!.lineTo(gx, h - 52);
+        ctx!.stroke();
+      }
+      ctx!.restore();
 
       // Draw 3D Bezier filaments & flowing energy particles
       edges.forEach((edge, idx) => {
@@ -562,6 +596,23 @@ export default function Lens3DCanvas({
     return null;
   };
 
+  // Trace ancestor breadcrumb trail from nexus -> ... -> selectedId for effortless deep navigation
+  const breadcrumb = useMemo(() => {
+    if (!selectedId || selectedId === "nexus" || !nodeMap.has(selectedId)) return [];
+    const chain: LensNode[] = [];
+    const seen = new Set<string>();
+    let cur: string | undefined = selectedId;
+    while (cur && !seen.has(cur) && chain.length < 6) {
+      seen.add(cur);
+      const node = nodeMap.get(cur);
+      if (node) chain.unshift(node);
+      if (cur === "nexus") break;
+      const parents = adjacency.backward.get(cur);
+      cur = parents && parents.length > 0 ? parents[0] : undefined;
+    }
+    return chain.length >= 2 ? chain : [];
+  }, [selectedId, nodeMap, adjacency]);
+
   return (
     <div
       ref={containerRef}
@@ -659,6 +710,31 @@ export default function Lens3DCanvas({
         <span style={{ color: "var(--text-primary)" }}>◎ 这件事本身</span>
         <span>接下来可能发生的变化 →</span>
       </div>
+
+      {/* Live Ancestor Breadcrumb Trail when inspecting deep branches */}
+      {breadcrumb.length >= 2 && (
+        <div
+          className="absolute top-12 left-4 flex flex-wrap items-center gap-1 px-2.5 py-1.5 rounded-xl border backdrop-blur-md text-[11px] max-w-[75%]"
+          style={{ background: "rgba(17,18,20,0.78)", borderColor: "var(--border-subtle)" }}
+        >
+          {breadcrumb.map((node, i) => (
+            <span key={node.id} className="inline-flex items-center gap-1 min-w-0">
+              {i > 0 && <span style={{ color: "var(--text-dim)" }}>→</span>}
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect(node.id);
+                  focusOnNode(node.id);
+                }}
+                className="truncate max-w-[130px] hover:underline"
+                style={{ color: i === breadcrumb.length - 1 ? "var(--text-bright)" : "var(--text-secondary)" }}
+              >
+                {node.id === "nexus" ? "核心事件" : node.label}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* On-Canvas Camera Controls (Pan / Orbit / Focus / Fit All / Zoom) */}
       <div

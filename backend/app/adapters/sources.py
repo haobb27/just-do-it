@@ -43,6 +43,9 @@ ALLOWED_FEED_HOSTS = {
     "www.carbonbrief.org",
     "www.canarymedia.com",
     "semiengineering.com",
+    "www.eetimes.com",
+    "oilprice.com",
+    "sspai.com",
 }
 GOVUK_SEARCH_URL = "https://www.gov.uk/api/search.json"
 GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"

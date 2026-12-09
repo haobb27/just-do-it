@@ -261,6 +261,33 @@ SOURCE_DEFINITIONS = [
         "usage_notes": "Semiconductor Engineering chip architecture and supply-chain RSS metadata with attribution.",
     },
     {
+        "name": "EE Times",
+        "adapter_type": "rss",
+        "feed_url": "https://www.eetimes.com/feed/",
+        "website_url": "https://www.eetimes.com/",
+        "source_kind": "media",
+        "enabled": True,
+        "usage_notes": "EE Times global semiconductor, hardware, and edge-AI engineering RSS metadata with attribution.",
+    },
+    {
+        "name": "OilPrice",
+        "adapter_type": "rss",
+        "feed_url": "https://oilprice.com/rss/main",
+        "website_url": "https://oilprice.com/",
+        "source_kind": "media",
+        "enabled": True,
+        "usage_notes": "OilPrice global oil, natural gas, energy geopolitics and grid RSS metadata with attribution.",
+    },
+    {
+        "name": "少数派 sspai",
+        "adapter_type": "rss",
+        "feed_url": "https://sspai.com/feed",
+        "website_url": "https://sspai.com/",
+        "source_kind": "media",
+        "enabled": True,
+        "usage_notes": "少数派中文科技与数字效率一手 RSS 题录与短摘，保留来源署名与原文链接。",
+    },
+    {
         "name": "GOV.UK AI / DSIT",
         "adapter_type": "govuk_search",
         "feed_url": GOVUK_SEARCH_URL,
@@ -295,7 +322,10 @@ SOURCE_DOMAIN_MAP: dict[str, str] = {
     "Al Jazeera World": "geopolitics",
     "Carbon Brief": "energy_climate",
     "Canary Media": "energy_climate",
+    "OilPrice": "energy_climate",
     "Semiconductor Engineering": "technology_policy",
+    "EE Times": "technology_policy",
+    "少数派 sspai": "ai",
 }
 
 

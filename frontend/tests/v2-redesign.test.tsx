@@ -227,6 +227,7 @@ describe("FutureLens v2.0 frontend redesign", () => {
     expect(screen.getByRole("button", { name: "聚焦选中" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /拖动平移/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /导出走向图/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /多事件合流/ })).toBeInTheDocument();
     expect(await screen.findByText("这次具体变了什么")).toBeInTheDocument();
 
     // Open built-in news switcher right inside Prediction Studio

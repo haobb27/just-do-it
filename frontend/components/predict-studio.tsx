@@ -350,6 +350,12 @@ export default function PredictStudio() {
   const [catalogNews, setCatalogNews] = useState<NewsOut[]>([]);
   const [catalogDossiers, setCatalogDossiers] = useState<DossierListItem[]>([]);
 
+  // In-studio Multi-News Cross-Domain Convergence Builder
+  const [fusionOpen, setFusionOpen] = useState(false);
+  const [fusionQuery, setFusionQuery] = useState("");
+  const [fusionSelected, setFusionSelected] = useState<string[]>([]);
+  const [fusionPrompt, setFusionPrompt] = useState("");
+
   // Active workspace data
   const [event, setEvent] = useState<EventOut | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
@@ -376,7 +382,7 @@ export default function PredictStudio() {
   useEffect(() => {
     const controller = new AbortController();
     Promise.allSettled([
-      api.news({ data_mode: "live", scope: "all", signal: "high", dedup: true, limit: 80, offset: 0 }, controller.signal),
+      api.news({ data_mode: "live", scope: "all", signal: "high", dedup: true, exclude_aggregators: true, limit: 80, offset: 0 }, controller.signal),
       v2Api.dossiers({ min_sources: 2, limit: 30 }, controller.signal),
     ]).then(([nRes, dRes]) => {
       if (nRes.status === "fulfilled") setCatalogNews(nRes.value.items);
@@ -537,6 +543,44 @@ export default function PredictStudio() {
     if (!selectedNode?.forecastId) return null;
     return forecasts.find((f) => f.id === selectedNode.forecastId) || null;
   }, [selectedNode, forecasts]);
+
+  const handleStudioFusion = async () => {
+    if (fusionSelected.length < 2) return;
+    setActionBusy("fusion");
+    setError(null);
+    setStatusMessage(`正在把选中的 ${fusionSelected.length} 条跨领域新闻汇入 3D 透镜进行合流推演…`);
+    try {
+      const res = await v2Api.synthesizeMultiNews({
+        news_ids: fusionSelected,
+        focus_question: fusionPrompt.trim() || undefined,
+      });
+      setFusionOpen(false);
+      setFusionSelected([]);
+      setFusionPrompt("");
+      setStatusMessage(`合流推演完成（汇入 ${res.source_count} 条动态）。`);
+      router.replace(`/predict?eventId=${encodeURIComponent(res.event_id)}`);
+      await loadEventBundle(res.event_id);
+    } catch (err) {
+      setError(errorMessage(err));
+      setStatusMessage(null);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const fusionCandidates = useMemo(() => {
+    const q = fusionQuery.trim().toLowerCase();
+    return catalogNews
+      .filter((n) => {
+        if (!q) return true;
+        return (
+          n.title.toLowerCase().includes(q) ||
+          (n.translation?.title_zh || "").toLowerCase().includes(q) ||
+          n.source_name.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 30);
+  }, [catalogNews, fusionQuery]);
 
   // Actions
   const handleAnalyzeSingleNews = async () => {
@@ -774,7 +818,123 @@ export default function PredictStudio() {
         </div>
 
         {/* Right Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 relative">
+          <button
+            type="button"
+            onClick={() => {
+              setPickerOpen(false);
+              setFusionOpen((v) => !v);
+            }}
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border transition hover:border-white/30"
+            style={{
+              background: fusionOpen ? "var(--tone-beacon-bg)" : "var(--bg-surface)",
+              borderColor: fusionOpen ? "rgba(217,199,158,0.45)" : "var(--border-default)",
+              color: fusionOpen ? "var(--tone-beacon)" : "var(--text-bright)",
+            }}
+          >
+            ✦ 多事件合流 {fusionSelected.length > 0 ? `(${fusionSelected.length})` : ""}
+          </button>
+
+          {fusionOpen && (
+            <div
+              aria-label="画板内多事件合流推演"
+              className="absolute right-0 top-10 w-[min(92vw,440px)] rounded-2xl border shadow-2xl z-40 p-4 space-y-3"
+              style={{ background: "var(--bg-surface)", borderColor: "var(--border-strong)" }}
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-semibold" style={{ color: "var(--text-bright)" }}>
+                    ✦ 跨领域多事件合流推演
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+                    任选 2~4 条全球动态（如 AI + 宏观 + 能源），看它们交汇后的走向
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFusionOpen(false)}
+                  className="text-xs opacity-65 hover:opacity-100"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <input
+                type="search"
+                value={fusionQuery}
+                onChange={(e) => setFusionQuery(e.target.value)}
+                placeholder="搜任意全球新闻或来源…"
+                className="w-full px-3 py-1.5 text-xs rounded-xl border"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
+              />
+
+              <div className="max-h-56 overflow-y-auto divide-y rounded-xl border" style={{ borderColor: "var(--border-subtle)" }}>
+                {fusionCandidates.map((n) => {
+                  const checked = fusionSelected.includes(n.id);
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() =>
+                        setFusionSelected((prev) =>
+                          prev.includes(n.id)
+                            ? prev.filter((id) => id !== n.id)
+                            : prev.length < 4
+                              ? [...prev, n.id]
+                              : prev,
+                        )
+                      }
+                      className="w-full text-left px-3 py-2 text-xs flex items-start gap-2.5 transition hover:bg-white/5"
+                      style={{ background: checked ? "rgba(217,199,158,0.08)" : "transparent" }}
+                    >
+                      <span
+                        className="mt-0.5 w-4 h-4 rounded border flex items-center justify-center text-[10px] shrink-0"
+                        style={{
+                          borderColor: checked ? "var(--tone-beacon)" : "var(--border-default)",
+                          color: "var(--tone-beacon)",
+                        }}
+                      >
+                        {checked ? "✓" : ""}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate" style={{ color: checked ? "var(--text-bright)" : "var(--text-primary)" }}>
+                          {n.translation?.title_zh || n.title}
+                        </div>
+                        <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+                          {n.source_name}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                value={fusionPrompt}
+                onChange={(e) => setFusionPrompt(e.target.value)}
+                placeholder="可选：最想看它们合在一起对什么产生影响？"
+                className="w-full px-3 py-1.5 text-xs rounded-xl border"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
+              />
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] technical" style={{ color: "var(--text-dim)" }}>
+                  已选 {fusionSelected.length} / 4 条
+                </span>
+                <button
+                  type="button"
+                  disabled={actionBusy !== null || fusionSelected.length < 2}
+                  onClick={handleStudioFusion}
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition disabled:opacity-45"
+                  style={{ background: "var(--text-bright)", color: "#111214" }}
+                >
+                  {actionBusy === "fusion" ? "合流推演中…" : "✦ 汇入 3D 画布推演"}
+                </button>
+              </div>
+            </div>
+          )}
           {event && (
             <>
               <button
