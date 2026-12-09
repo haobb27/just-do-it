@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { forecastApi, type ForecastOverviewResponse } from "@/lib/forecast-api";
-import { v2Api, type CheckOutcomeResponse, type RetrospectivesResponse } from "@/lib/v2-api";
+import {
+  v2Api,
+  type AccuracyChecksResponse,
+  type CheckOutcomeResponse,
+  type RetrospectivesResponse,
+} from "@/lib/v2-api";
 
 const ERROR_CATEGORIES: Array<{ value: string; label: string }> = [
   { value: "accurate", label: "判断准确（因果与窗口一致）" },
@@ -17,6 +22,12 @@ const ERROR_CATEGORIES: Array<{ value: string; label: string }> = [
 ];
 
 export default function ForecastsLedger() {
+  const [viewMode, setViewMode] = useState<"auto_checks" | "formal">("auto_checks");
+  const [checksData, setChecksData] = useState<AccuracyChecksResponse | null>(null);
+  const [checkStatusFilter, setCheckStatusFilter] = useState<string>("all");
+  const [verifyingCheckId, setVerifyingCheckId] = useState<string | null>(null);
+  const [runningDue, setRunningDue] = useState(false);
+
   const [overview, setOverview] = useState<ForecastOverviewResponse | null>(null);
   const [retrospectives, setRetrospectives] = useState<RetrospectivesResponse | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
@@ -41,10 +52,12 @@ export default function ForecastsLedger() {
     setLoading(true);
     setError(null);
     try {
-      const [ov, ret] = await Promise.all([
+      const [chk, ov, ret] = await Promise.all([
+        v2Api.accuracyChecks(checkStatusFilter, signal).catch(() => null),
         forecastApi.overview({ status: statusFilter || undefined }, signal),
         v2Api.retrospectives(undefined, signal),
       ]);
+      if (chk) setChecksData(chk);
       setOverview(ov);
       setRetrospectives(ret);
     } catch (err) {
@@ -52,7 +65,41 @@ export default function ForecastsLedger() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, checkStatusFilter]);
+
+  const handleVerifyOneCheck = async (checkId: string) => {
+    setVerifyingCheckId(checkId);
+    setBanner(null);
+    setError(null);
+    try {
+      const updated = await v2Api.verifyAccuracyCheckNow(checkId);
+      setBanner(`核验完成：${updated.target} → ${updated.verdict_summary || updated.status}`);
+      await loadAll();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setVerifyingCheckId(null);
+    }
+  };
+
+  const handleRunAllDueChecks = async () => {
+    setRunningDue(true);
+    setBanner(null);
+    setError(null);
+    try {
+      const res = await v2Api.runDueAccuracyChecks();
+      setBanner(
+        res.checked > 0
+          ? `批量自动核验完成：已对照后续真实新闻与行情复查了 ${res.checked} 条到期预测。`
+          : "当前暂无到期的待复查预测，也可以点击任意一条右侧的「立即验证一次」手动测试。",
+      );
+      await loadAll();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRunningDue(false);
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -122,42 +169,298 @@ export default function ForecastsLedger() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: "var(--text-bright)" }}>
-            预测记录
+            准确度自测与预测记录
           </h1>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
-            记下每一条对未来的判断，到期后对照真实官方消息看看准不准
+            每次在 3D 走向图推演后自动本地留档，每 3~4 天自动检索后续真实新闻与资产行情，持续校准准确度
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {[
-            ["", "全部"],
-            ["draft", "待确认"],
-            ["open", "观察中"],
-            ["awaiting_review", "到期可对账"],
-            ["resolved", "已出结果"],
-          ].map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setStatusFilter(val)}
-              className="px-3 py-1 rounded-full border transition"
-              style={{
-                background: statusFilter === val ? "rgba(240,242,246,0.12)" : "transparent",
-                borderColor: statusFilter === val ? "rgba(240,242,246,0.24)" : "transparent",
-                color: statusFilter === val ? "var(--text-bright)" : "var(--text-secondary)",
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setViewMode("auto_checks")}
+            className="px-3.5 py-1.5 rounded-full border transition"
+            style={{
+              background: viewMode === "auto_checks" ? "rgba(240,242,246,0.13)" : "transparent",
+              borderColor: viewMode === "auto_checks" ? "rgba(240,242,246,0.28)" : "var(--border-subtle)",
+              color: viewMode === "auto_checks" ? "var(--text-bright)" : "var(--text-secondary)",
+            }}
+          >
+            ✦ 3 天自动验证追踪 ({checksData?.summary.total ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("formal")}
+            className="px-3.5 py-1.5 rounded-full border transition"
+            style={{
+              background: viewMode === "formal" ? "rgba(240,242,246,0.13)" : "transparent",
+              borderColor: viewMode === "formal" ? "rgba(240,242,246,0.28)" : "var(--border-subtle)",
+              color: viewMode === "formal" ? "var(--text-bright)" : "var(--text-secondary)",
+            }}
+          >
+            ◎ 正式对账台账 ({overview?.summary.total ?? 0})
+          </button>
         </div>
       </header>
 
       {banner && <div className="notice">{banner}</div>}
       {error && <div className="error-banner">{error}</div>}
 
-      {/* Summary Metrics Strip */}
-      {overview && (
+      {/* ====================================================================
+          TAB 1: 3-4 DAY AUTO-VERIFICATION & ACCURACY SELF-TEST TRACKER
+          ==================================================================== */}
+      {viewMode === "auto_checks" && (
+        <div className="space-y-5">
+          {checksData && (
+            <section className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                { label: "自动留档总数", val: checksData.summary.total },
+                {
+                  label: "综合准确度",
+                  val: checksData.summary.accuracy_pct !== null ? `${checksData.summary.accuracy_pct}%` : "待验证",
+                  accent: checksData.summary.accuracy_pct !== null,
+                },
+                {
+                  label: "平均预计概率",
+                  val: checksData.summary.avg_predicted_probability !== null ? `${checksData.summary.avg_predicted_probability}%` : "—",
+                },
+                { label: "已得出结论", val: checksData.summary.verified_total },
+                {
+                  label: "到期可立即核验",
+                  val: checksData.summary.due_now_count,
+                  accent: checksData.summary.due_now_count > 0,
+                },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-xl border px-4 py-3"
+                  style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                >
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{m.label}</div>
+                  <div
+                    className="text-lg font-semibold mt-1 technical"
+                    style={{ color: m.accent ? "var(--tone-beacon)" : "var(--text-bright)" }}
+                  >
+                    {m.val}
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {[
+                ["all", "全部"],
+                ["tracking", "等待复查"],
+                ["verified_hit", "吻合 ✓"],
+                ["verified_partial", "部分吻合"],
+                ["verified_miss", "偏离 ✕"],
+                ["inconclusive", "暂无定论"],
+              ].map(([val, lbl]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setCheckStatusFilter(val)}
+                  className="px-2.5 py-1 rounded-full border transition"
+                  style={{
+                    background: checkStatusFilter === val ? "rgba(240,242,246,0.12)" : "transparent",
+                    borderColor: checkStatusFilter === val ? "rgba(240,242,246,0.25)" : "transparent",
+                    color: checkStatusFilter === val ? "var(--text-bright)" : "var(--text-secondary)",
+                  }}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={runningDue}
+              onClick={handleRunAllDueChecks}
+              className="px-3.5 py-1.5 rounded-xl text-xs font-medium border transition hover:border-white/30"
+              style={{ background: "rgba(240,242,246,0.09)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+            >
+              {runningDue ? "正在核验后续新闻与行情…" : "↻ 立即核验全部到期预测"}
+            </button>
+          </div>
+
+          {!checksData || checksData.items.length === 0 ? (
+            <div
+              className="rounded-2xl border p-10 text-center text-xs space-y-2"
+              style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+            >
+              <div>当前筛选下暂无自动追踪的预测记录。</div>
+              <div>去「未来走向图」分析任意新闻，系统会自动留档并在 3 天后复查验证。</div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {checksData.items.map((item) => {
+                const statusMeta =
+                  item.status === "verified_hit"
+                    ? { label: "✓ 与预测吻合", color: "var(--tone-pos)", bg: "var(--tone-pos-bg)" }
+                    : item.status === "verified_partial"
+                      ? { label: "◐ 部分吻合", color: "var(--tone-beacon)", bg: "var(--tone-beacon-bg)" }
+                      : item.status === "verified_miss"
+                        ? { label: "✕ 与预测偏离", color: "var(--tone-neg)", bg: "var(--tone-neg-bg)" }
+                        : item.status === "inconclusive"
+                          ? { label: `◷ 暂未明朗 · ${item.check_interval_days}天后复查`, color: "var(--text-secondary)", bg: "rgba(255,255,255,0.05)" }
+                          : item.is_due
+                            ? { label: "● 已满 3 天 · 待核验", color: "var(--tone-beacon)", bg: "var(--tone-beacon-bg)" }
+                            : { label: `◷ ${Math.max(1, item.days_until_check)} 天后自动核验`, color: "var(--text-dim)", bg: "rgba(255,255,255,0.04)" };
+
+                const priceEntries = Object.entries(item.latest_prices || {});
+
+                return (
+                  <article
+                    key={item.id}
+                    className="rounded-2xl border p-4 space-y-3"
+                    style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full font-medium" style={{ background: statusMeta.bg, color: statusMeta.color }}>
+                            {statusMeta.label}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full border technical" style={{ borderColor: "var(--border-subtle)", color: "var(--tone-beacon)" }}>
+                            预计概率 {item.predicted_probability}% · 第 {item.depth_layer} 层
+                          </span>
+                          <span className="technical" style={{ color: "var(--text-dim)" }}>
+                            记录于 {item.created_at ? item.created_at.slice(0, 10) : "--"}
+                            {item.check_count > 0 ? ` · 已核验 ${item.check_count} 次` : ""}
+                          </span>
+                        </div>
+                        <div className="text-[14.5px] font-semibold" style={{ color: "var(--text-bright)" }}>
+                          {item.target}
+                          <span className="ml-2 text-xs font-normal" style={{ color: item.direction === "positive" ? "var(--tone-pos)" : item.direction === "negative" ? "var(--tone-neg)" : "var(--text-secondary)" }}>
+                            {item.direction === "positive" ? "偏利好 ↗" : item.direction === "negative" ? "有压力 ↘" : "有好有坏 ⇄"}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                          {item.prediction_text}
+                        </p>
+                        <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
+                          源自事件：
+                          <Link href={`/predict?eventId=${encodeURIComponent(item.event_id)}`} className="hover:underline" style={{ color: "var(--text-secondary)" }}>
+                            {item.event_title}
+                          </Link>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={verifyingCheckId === item.id}
+                          onClick={() => handleVerifyOneCheck(item.id)}
+                          className="px-3 py-1.5 rounded-lg text-xs border transition hover:border-white/30"
+                          style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+                        >
+                          {verifyingCheckId === item.id ? "核验中…" : "立即验证一次"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Real Market Price Tracking Strip */}
+                    {priceEntries.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t text-[11px] technical" style={{ borderColor: "var(--border-subtle)" }}>
+                        <span style={{ color: "var(--text-dim)" }}>关联行情对照：</span>
+                        {priceEntries.map(([tk, info]) => {
+                          const pct = info.change_since_pred_pct ?? info.change_1d_pct;
+                          const color =
+                            typeof pct === "number" && pct > 0
+                              ? "var(--tone-pos)"
+                              : typeof pct === "number" && pct < 0
+                                ? "var(--tone-neg)"
+                                : "var(--text-secondary)";
+                          return (
+                            <span
+                              key={tk}
+                              className="px-2 py-0.5 rounded-md border"
+                              style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+                            >
+                              <strong style={{ color: "var(--text-bright)" }}>{tk}</strong>
+                              {info.name_zh ? ` ${info.name_zh}` : ""}
+                              {typeof info.price === "number" ? ` $${info.price}` : ""}
+                              {typeof pct === "number" ? (
+                                <span className="ml-1" style={{ color }}>
+                                  {pct >= 0 ? `+${pct}%` : `${pct}%`}
+                                </span>
+                              ) : null}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Verdict & Matched Post-Prediction News */}
+                    {item.verdict_summary && (
+                      <div
+                        className="p-3 rounded-xl border text-xs space-y-1.5"
+                        style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+                      >
+                        <div className="font-medium" style={{ color: "var(--text-bright)" }}>
+                          最近核验结论
+                        </div>
+                        <p className="leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                          {item.verdict_summary}
+                        </p>
+                        {item.matched_evidence.length > 0 && (
+                          <div className="pt-1 space-y-1">
+                            {item.matched_evidence.slice(0, 3).map((ev) => (
+                              <a
+                                key={ev.news_id}
+                                href={ev.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block text-[11.5px] hover:underline truncate"
+                                style={{ color: "var(--tone-pos)" }}
+                              >
+                                ↗ [{ev.source}] {ev.title}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ====================================================================
+          TAB 2: FORMAL M4 FORECASTS & RETROSPECTIVES LEDGER
+          ==================================================================== */}
+      {viewMode === "formal" && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {[
+              ["", "全部"],
+              ["draft", "待确认"],
+              ["open", "观察中"],
+              ["awaiting_review", "到期可对账"],
+              ["resolved", "已出结果"],
+            ].map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setStatusFilter(val)}
+                className="px-3 py-1 rounded-full border transition"
+                style={{
+                  background: statusFilter === val ? "rgba(240,242,246,0.12)" : "transparent",
+                  borderColor: statusFilter === val ? "rgba(240,242,246,0.24)" : "transparent",
+                  color: statusFilter === val ? "var(--text-bright)" : "var(--text-secondary)",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Summary Metrics Strip */}
+          {overview && (
         <section className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {[
             { label: "预测总数", val: overview.summary.total },
@@ -395,6 +698,8 @@ export default function ForecastsLedger() {
             ))}
           </div>
         </section>
+      )}
+        </div>
       )}
     </div>
   );

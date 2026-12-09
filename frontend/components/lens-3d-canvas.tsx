@@ -25,6 +25,8 @@ export interface LensNode {
   eventId?: string;
   forecastId?: string;
   url?: string;
+  probabilityPct?: number;
+  probFormula?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -509,7 +511,11 @@ export default function Lens3DCanvas({
         const pal = spherePalette(n.kind, invalidated);
 
         const depthFade = Math.max(0.58, Math.min(1, 0.94 - p.z / 620));
-        const alpha = (invalidated ? 0.30 : inChain ? depthFade : depthFade * 0.50) * spawn;
+        const probFactor =
+          typeof n.probabilityPct === "number" && n.layer >= 1
+            ? 0.52 + (n.probabilityPct / 100) * 0.48
+            : 1;
+        const alpha = (invalidated ? 0.30 : inChain ? depthFade * probFactor : depthFade * probFactor * 0.50) * spawn;
 
         ctx!.save();
         ctx!.globalAlpha = alpha;
@@ -555,7 +561,11 @@ export default function Lens3DCanvas({
         ctx!.font = `${isFocus || n.kind === "nexus" ? "600" : "450"} ${fontSize}px "Inter", "PingFang SC", system-ui, sans-serif`;
         ctx!.fillStyle = isFocus ? "#f5f7fb" : pal.text;
 
-        const label = truncateLabel(n.label, n.kind === "nexus" ? 22 : 18);
+        const baseLabel = truncateLabel(n.label, n.kind === "nexus" ? 22 : 15);
+        const label =
+          typeof n.probabilityPct === "number" && n.layer >= 1
+            ? `${baseLabel} · ${n.probabilityPct}%`
+            : baseLabel;
         if (n.kind === "nexus") {
           ctx!.textAlign = "center";
           ctx!.fillText(label, p.sx, p.sy + p.sr + 20);

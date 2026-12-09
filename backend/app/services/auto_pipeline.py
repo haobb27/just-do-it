@@ -15,6 +15,7 @@ from app.models import Source, utcnow
 from app.services.auto_dossier import auto_cluster_dossiers
 from app.services.ingestion import ingest_source
 from app.services.llm_translate import translate_news_batch
+from app.services.prediction_tracker import run_due_prediction_checks
 
 logger = logging.getLogger("futurelens.auto_pipeline")
 
@@ -107,6 +108,13 @@ def run_auto_pipeline_once(
         except Exception as exc:
             logger.warning("auto_pipeline clustering failed: %s", type(exc).__name__)
 
+        checks_verified = 0
+        try:
+            chk = run_due_prediction_checks(db, settings, limit=6)
+            checks_verified = chk.get("checked", 0)
+        except Exception as exc:
+            logger.warning("auto_pipeline prediction checks failed: %s", type(exc).__name__)
+
         summary = {
             "sources_scanned": len(sources),
             "sources_ok": sources_ok,
@@ -114,6 +122,7 @@ def run_auto_pipeline_once(
             "inserted": inserted_total,
             "translated": translated_count,
             "dossiers_created": dossiers_created,
+            "checks_verified": checks_verified,
             "finished_at": utcnow().isoformat(),
         }
         with _lock:

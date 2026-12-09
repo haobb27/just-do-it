@@ -380,6 +380,60 @@ export interface CuratedFeedResponse {
   items: CuratedFeedItem[];
 }
 
+export interface MarketQuote {
+  ticker: string;
+  name_zh: string;
+  sector: string;
+  price: number | null;
+  currency: string;
+  change_1d_pct: number | null;
+  change_5d_pct: number | null;
+}
+
+export interface PredictionCheckItem {
+  id: string;
+  event_id: string;
+  impact_id: string | null;
+  event_title: string;
+  target: string;
+  prediction_text: string;
+  direction: string;
+  depth_layer: number;
+  predicted_probability: number;
+  mapped_tickers: Array<{ ticker: string; name_zh: string; sector: string }>;
+  baseline_prices: Record<string, { price?: number; currency?: string; name_zh?: string; as_of?: string }>;
+  latest_prices: Record<
+    string,
+    { price?: number; currency?: string; name_zh?: string; change_1d_pct?: number; change_since_pred_pct?: number; as_of?: string }
+  >;
+  check_interval_days: number;
+  next_check_at: string | null;
+  last_checked_at: string | null;
+  check_count: number;
+  status: "tracking" | "verified_hit" | "verified_partial" | "verified_miss" | "inconclusive";
+  verdict_summary: string | null;
+  matched_evidence: Array<{ news_id: string; source: string; title: string; url: string; published_at: string | null }>;
+  days_until_check: number;
+  is_due: boolean;
+  created_at: string | null;
+}
+
+export interface AccuracyChecksResponse {
+  summary: {
+    total: number;
+    tracking: number;
+    verified_total: number;
+    hit_count: number;
+    partial_count: number;
+    miss_count: number;
+    inconclusive_count: number;
+    due_now_count: number;
+    accuracy_pct: number | null;
+    avg_predicted_probability: number | null;
+  };
+  items: PredictionCheckItem[];
+}
+
 export const v2Api = {
   feedCurated: (
     params: { domain?: string; exclude_aggregators?: boolean; q?: string; date?: string; limit?: number } = {},
@@ -492,6 +546,19 @@ export const v2Api = {
     request<AutoPipelineStatusResponse>(`/pipeline/auto/toggle?enabled=${enabled}`, { method: "POST" }),
   synthesizeMultiNews: (body: { news_ids: string[]; custom_title?: string; focus_question?: string }) =>
     request<SynthesizeMultiNewsResponse>("/predict/synthesize", { method: "POST", body: JSON.stringify(body) }),
+  eventMarketContext: (eventId: string, signal?: AbortSignal) =>
+    request<{ event_id: string; assets: MarketQuote[] }>(`/events/${encodeURIComponent(eventId)}/market-context`, { signal }),
+  accuracyChecks: (status?: string, signal?: AbortSignal) =>
+    request<AccuracyChecksResponse>(`/accuracy/checks${status && status !== "all" ? `?status=${encodeURIComponent(status)}` : ""}`, { signal }),
+  recordAccuracyCheck: (body: { event_id: string; impact_id?: string; check_interval_days?: number }) =>
+    request<{ recorded: number; items: PredictionCheckItem[] }>("/accuracy/checks/record", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  verifyAccuracyCheckNow: (checkId: string) =>
+    request<PredictionCheckItem>(`/accuracy/checks/${encodeURIComponent(checkId)}/verify`, { method: "POST" }),
+  runDueAccuracyChecks: () =>
+    request<{ due_found: number; checked: number }>("/accuracy/checks/run-due", { method: "POST" }),
   autoAnalyzeNews: (body: { max_items?: number; domain?: string; dry_run?: boolean } = {}) =>
     request<AutoAnalyzeResponse>("/news/auto-analyze", { method: "POST", body: JSON.stringify(body) }),
   suggestForecastDrafts: (eventId: string, body: { max_suggestions?: number; save_as_drafts?: boolean } = {}) =>

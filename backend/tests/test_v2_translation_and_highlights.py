@@ -430,4 +430,152 @@ def test_curated_feed_ranks_high_impact_and_filters_fluff(client, db_session):
     assert matched["reason_note"]
 
 
+def test_probability_decay_market_mapping_and_3day_accuracy_verification(client, db_session, llm_settings, analysis_output):
+    from app.services.market_anchor import compute_impact_probability, map_text_to_tickers
+    from app.services.prediction_tracker import record_event_predictions, verify_prediction_check
+
+    # 1. Strict probabilistic decay across layers (NEVER 100%, strictly decreasing!)
+    p1, _, _ = compute_impact_probability(depth_layer=1, parent_probability=None, kind="inference", direction="positive", uncertainties_count=1, source_count=2)
+    p2, _, _ = compute_impact_probability(depth_layer=2, parent_probability=p1, kind="inference", direction="positive", uncertainties_count=1, source_count=2)
+    p3, _, _ = compute_impact_probability(depth_layer=3, parent_probability=p2, kind="inference", direction="positive", uncertainties_count=1, source_count=2)
+    assert 42 <= p1 <= 84
+    assert p3 < p2 < p1 < 100
+
+    # 2. Deterministic global ticker mapping
+    tickers = [t["ticker"] for t in map_text_to_tickers("NVIDIA unveils GPU cluster as Fed signals rate cut")]
+    assert "NVDA" in tickers
+    assert "TLT" in tickers
+
+    # 3. Record prediction + verify strictly with post-prediction news & mocked Yahoo quote
+    src = Source(
+        name=f"TEST_ACC Source {uuid4().hex[:6]}",
+        adapter_type="rss",
+        feed_url="https://blogs.nvidia.com/feed/",
+        website_url="https://blogs.nvidia.com",
+        source_kind="official",
+        usage_notes="accuracy test",
+        enabled=True,
+    )
+    db_session.add(src)
+    db_session.flush()
+
+    past_time = datetime.now(timezone.utc) - timedelta(days=4)
+    n_orig = NewsItem(
+        source=src,
+        source_id=src.id,
+        external_id=uuid4().hex,
+        title="NVIDIA launches next-gen AI inference cluster",
+        summary="NVIDIA announced major hyperscaler orders for its next-generation Blackwell inference cluster.",
+        url="https://blogs.nvidia.com/test-acc-orig",
+        published_at=past_time,
+        domain="ai",
+        is_demo=False,
+    )
+    db_session.add(n_orig)
+    db_session.flush()
+
+    payload = analysis_output.model_dump(mode="json")
+    payload.update(
+        summary=n_orig.summary,
+        summary_kind="inference",
+        entities=[{"name": "NVIDIA", "entity_type": "company"}],
+        evidence=[{"quote": n_orig.summary, "url": n_orig.url, "kind": "official_statement"}],
+        changes=[{"description": n_orig.summary, "kind": "inference", "evidence_indices": [0]}],
+        impacts=[{
+            "target": "NVIDIA",
+            "description": "NVIDIA 数据中心算力订单在未来一周持续走强。",
+            "kind": "inference",
+            "direction": "positive",
+            "evidence_indices": [0],
+        }],
+        impact_paths=[{
+            "change_indices": [0],
+            "parent_indices": [],
+            "reasoning": "云厂商集中采购直接拉动芯片出货。",
+            "uncertainties": ["若产能受限则交付延后。"],
+        }],
+    )
+    snap = {
+        "news_item_id": str(n_orig.id),
+        "source_id": str(src.id),
+        "title": n_orig.title,
+        "summary": n_orig.summary,
+        "url": n_orig.url,
+        "source_name": src.name,
+        "source_kind": "official",
+        "published_at": past_time.isoformat(),
+        "is_demo": False,
+    }
+    ev = persist_event(db_session, n_orig, AnalysisOutput.model_validate(payload), provider=None, model_name="TEST_ACC", snapshot=snap)
+    ev.created_at = past_time
+    db_session.flush()
+
+    recs = record_event_predictions(db_session, ev, llm_settings, check_interval_days=3, capture_prices=False)
+    assert len(recs) == 1
+    rec = recs[0]
+    assert 42 <= rec.predicted_probability <= 84
+    assert any(t["ticker"] == "NVDA" for t in rec.mapped_tickers)
+
+    # Insert subsequent follow-up news published strictly AFTER the prediction
+    n_follow = NewsItem(
+        source=src,
+        source_id=src.id,
+        external_id=uuid4().hex,
+        title="NVIDIA reports surging Blackwell cluster demand from cloud hyperscalers",
+        summary="Follow-up report confirms record NVIDIA Blackwell cluster shipments.",
+        url="https://blogs.nvidia.com/test-acc-follow",
+        published_at=datetime.now(timezone.utc) - timedelta(hours=6),
+        domain="ai",
+        is_demo=False,
+    )
+    db_session.add(n_follow)
+    db_session.flush()
+
+    quote_mock = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200,
+                json={
+                    "chart": {
+                        "result": [{
+                            "meta": {"currency": "USD", "regularMarketPrice": 148.5, "chartPreviousClose": 141.0},
+                            "indicators": {"quote": [{"close": [140.0, 144.0, 148.5]}]},
+                        }]
+                    }
+                },
+            )
+        )
+    )
+    llm_mock = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200,
+                json={
+                    "choices": [{
+                        "message": {
+                            "content": json.dumps(
+                                {"status": "verified_hit", "verdict_summary": "后续官方报道证实订单创纪录且 NVDA 股价上涨，与预测高度吻合。"},
+                                ensure_ascii=False,
+                            )
+                        }
+                    }]
+                },
+            )
+        )
+    )
+    with quote_mock, llm_mock:
+        checked = verify_prediction_check(db_session, rec, llm_settings, fetch_prices=True, llm_client=llm_mock, quote_client=quote_mock)
+    assert checked["status"] == "verified_hit"
+    assert checked["check_count"] == 1
+    assert len(checked["matched_evidence"]) >= 1
+    assert "NVDA" in checked["latest_prices"]
+
+    # API scoreboard reflects verified accuracy cleanly
+    board = client.get("/api/v1/accuracy/checks").json()
+    assert board["summary"]["total"] >= 1
+    assert board["summary"]["hit_count"] >= 1
+    assert board["summary"]["accuracy_pct"] == 100.0
+
+
+
 

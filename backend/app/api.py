@@ -67,9 +67,18 @@ from app.services.llm_byok import (
     resolve_request_llm_settings,
 )
 from app.services.llm_translate import TranslateBatchRequest, translate_news_batch
+from app.services.market_anchor import fetch_yahoo_quote, map_text_to_tickers
 from app.services.multi_news_synthesis import MultiNewsSynthesizeRequest, synthesize_multi_news
 from app.services.official_capture import capture_news_official
 from app.services.page_capture import can_capture_url, capture_page
+from app.services.prediction_tracker import (
+    RecordCheckRequest,
+    list_prediction_checks,
+    record_event_predictions,
+    run_due_prediction_checks,
+    serialize_prediction_check,
+    verify_prediction_check,
+)
 from app.services.provenance import (
     canonical_url,
     fetch_history,
@@ -520,7 +529,74 @@ def auto_pipeline_toggle(enabled: bool = Query(...)):
 @router.post("/predict/synthesize")
 def predict_synthesize_multi_news(body: MultiNewsSynthesizeRequest, request: Request, db: DB):
     settings, _ = resolve_request_llm_settings(get_settings(), request)
-    return synthesize_multi_news(db, body, settings, request_id=request.state.request_id)
+    res = synthesize_multi_news(db, body, settings, request_id=request.state.request_id)
+    ev = db.get(Event, UUID(res["event_id"]))
+    if ev is not None:
+        record_event_predictions(db, ev, settings, check_interval_days=3, capture_prices=False, max_auto=3)
+        db.commit()
+    return res
+
+
+@router.get("/market/quotes")
+def market_quotes(tickers: str = Query(..., min_length=1, max_length=120)):
+    settings = get_settings()
+    symbols = [t.strip().upper() for t in tickers.split(",") if t.strip()][:8]
+    quotes = []
+    for sym in symbols:
+        q = fetch_yahoo_quote(sym, settings)
+        if q:
+            quotes.append(q)
+    return {"quotes": quotes}
+
+
+@router.get("/events/{event_id}/market-context")
+def event_market_context(event_id: UUID, db: DB):
+    event = find_event(db, event_id)
+    settings = get_settings()
+    mapped = map_text_to_tickers(event.title, event.summary, limit=4)
+    quotes = []
+    for item in mapped:
+        q = fetch_yahoo_quote(item["ticker"], settings)
+        quotes.append(q or {**item, "price": None, "currency": "USD", "change_1d_pct": None, "change_5d_pct": None})
+    return {"event_id": str(event.id), "assets": quotes}
+
+
+@router.get("/accuracy/checks")
+def accuracy_checks_list(db: DB, status: str | None = None, limit: int = Query(60, ge=1, le=200)):
+    return list_prediction_checks(db, status=status, limit=limit)
+
+
+@router.post("/accuracy/checks/record", status_code=201)
+def accuracy_checks_record(body: RecordCheckRequest, db: DB):
+    event = find_event(db, body.event_id)
+    recs = record_event_predictions(
+        db,
+        event,
+        get_settings(),
+        impact_ids=[body.impact_id] if body.impact_id else None,
+        check_interval_days=body.check_interval_days,
+        capture_prices=True,
+        max_auto=3,
+    )
+    db.commit()
+    return {"recorded": len(recs), "items": [serialize_prediction_check(r) for r in recs]}
+
+
+@router.post("/accuracy/checks/{check_id}/verify")
+def accuracy_check_verify_now(check_id: UUID, request: Request, db: DB):
+    from app.models import PredictionCheck
+
+    rec = db.get(PredictionCheck, check_id)
+    if rec is None:
+        raise AppError("CHECK_NOT_FOUND", "未找到该条准确度追踪记录。", 404)
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return verify_prediction_check(db, rec, settings, fetch_prices=True)
+
+
+@router.post("/accuracy/checks/run-due")
+def accuracy_checks_run_due(request: Request, db: DB):
+    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    return run_due_prediction_checks(db, settings, limit=8)
 
 
 def _crisp_headline(raw_title: str, news_title_zh: str | None, dossier_title: str | None) -> str:
@@ -671,6 +747,8 @@ def analyze(news_id: UUID, request: Request, db: DB):
     event = analyze_news(
         db, article, get_model_adapter(settings), settings, request_id=request.state.request_id
     )
+    record_event_predictions(db, event, settings, check_interval_days=3, capture_prices=False, max_auto=3)
+    db.commit()
     db.expire(event.news, ["event"])
     return event_out(event, news_translations(db, [event.news])[event.news_item_id])
 
@@ -736,9 +814,14 @@ def entity_timeline(entity_id: UUID, db: DB, include_demo: bool = False):
 def expand_impact(event_id: UUID, impact_id: UUID, body: ImpactExpandRequest, request: Request, db: DB):
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     event = find_event(db, event_id)
-    return expand_impact_node(
+    res = expand_impact_node(
         db, event, impact_id, body, settings, request_id=request.state.request_id
     )
+    created_ids = [UUID(c["impact_id"]) for c in res.get("created") or [] if c.get("impact_id")]
+    if created_ids:
+        record_event_predictions(db, event, settings, impact_ids=created_ids, check_interval_days=3, capture_prices=False)
+        db.commit()
+    return res
 
 
 @router.get("/events/{event_id}", response_model=EventOut)

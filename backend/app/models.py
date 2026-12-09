@@ -333,3 +333,33 @@ class ForecastBacktest(Identity, Base):
     __tablename__ = "forecast_backtests"
     dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("forecast_datasets.id"), index=True)
     data: Mapped[dict] = mapped_column(JSONB)
+
+
+class PredictionCheck(Identity, Base):
+    __tablename__ = "prediction_checks"
+    __table_args__ = (
+        UniqueConstraint("event_id", "impact_id", name="uq_prediction_checks_event_impact"),
+        CheckConstraint("predicted_probability >= 5 AND predicted_probability <= 92", name="ck_pred_check_prob_range"),
+        CheckConstraint(
+            "status IN ('tracking','verified_hit','verified_partial','verified_miss','inconclusive')",
+            name="ck_pred_check_status",
+        ),
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    impact_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("impact_relations.id", ondelete="CASCADE"))
+    event_title: Mapped[str] = mapped_column(String(300))
+    target: Mapped[str] = mapped_column(String(160))
+    prediction_text: Mapped[str] = mapped_column(Text)
+    direction: Mapped[str] = mapped_column(String(20), default="unknown")
+    depth_layer: Mapped[int] = mapped_column(Integer, default=1)
+    predicted_probability: Mapped[int] = mapped_column(Integer, default=65)
+    mapped_tickers: Mapped[list] = mapped_column(JSONB, default=list)
+    baseline_prices: Mapped[dict] = mapped_column(JSONB, default=dict)
+    latest_prices: Mapped[dict] = mapped_column(JSONB, default=dict)
+    check_interval_days: Mapped[int] = mapped_column(Integer, default=3)
+    next_check_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_count: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="tracking")
+    verdict_summary: Mapped[str | None] = mapped_column(Text)
+    matched_evidence: Mapped[list] = mapped_column(JSONB, default=list)

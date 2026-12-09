@@ -9,10 +9,44 @@ import { forecastApi } from "@/lib/forecast-api";
 import { safeUrl } from "@/lib/format";
 import type { AnalysisResponse, EventOut, ImpactGraph, NewsOut } from "@/lib/types";
 import type { ForecastSummary } from "@/lib/forecast-api";
-import { v2Api, type DossierListItem } from "@/lib/v2-api";
+import { v2Api, type DossierListItem, type MarketQuote } from "@/lib/v2-api";
 import Lens3DCanvas, { type LensEdge, type LensNode } from "./lens-3d-canvas";
 
 type PickerTab = "analyzed" | "dossiers" | "all_news";
+
+function computeBranchProbability(
+  depthLayer: number,
+  parentProb: number | null,
+  kind: string,
+  direction: string,
+  uncertaintiesCount: number,
+  sourceCount: number,
+): { prob: number; condPct: number; formula: string } {
+  let baseCond = depthLayer <= 1 ? 72 : depthLayer === 2 ? 64 : 56;
+  if (kind === "assumption") baseCond -= 14;
+  else if (kind === "official_statement" || kind === "fact") baseCond += 5;
+  if (direction === "mixed" || direction === "unknown") baseCond -= 6;
+  if (sourceCount >= 3) baseCond += 5;
+  else if (sourceCount === 2) baseCond += 3;
+  baseCond -= Math.min(12, Math.max(0, uncertaintiesCount - 1) * 4);
+  const condPct = Math.max(38, Math.min(84, baseCond));
+
+  if (depthLayer <= 1 || parentProb === null) {
+    const prob = Math.max(42, Math.min(84, condPct));
+    return {
+      prob,
+      condPct,
+      formula: `直接传导概率约 ${prob}%（结合信源印证与 ${Math.max(1, uncertaintiesCount)} 项不确定条件，上限不超过 84%，绝非 100%）`,
+    };
+  }
+  const raw = Math.round(parentProb * (condPct / 100));
+  const prob = Math.max(8, Math.min(parentProb - 6, raw));
+  return {
+    prob,
+    condPct,
+    formula: `综合概率约 ${prob}%（上层 ${parentProb}% × 本步传导约 ${condPct}%，链条越往后不确定性逐级递减）`,
+  };
+}
 
 function spreadPositions(count: number, spanY: number): number[] {
   if (count <= 0) return [];
@@ -114,22 +148,35 @@ function buildLensGraph(
     const sortedDirect = [...direct].sort((a, b) => dirRank(a.direction) - dirRank(b.direction));
     const directYs = spreadPositions(sortedDirect.length, Math.min(270, Math.max(95, sortedDirect.length * 72)));
     const impactPos = new Map<string, { x: number; y: number; z: number }>();
+    const impactProb = new Map<string, number>();
+    const totalSources = Math.max(1, sourceItems.length);
 
     sortedDirect.forEach((imp, i) => {
       const kind =
         imp.direction === "positive" ? "branch_pos" : imp.direction === "negative" ? "branch_neg" : "branch_mix";
       const pos = { x: 162, y: directYs[i], z: i % 2 === 0 ? 48 : -44 };
+      const { prob, formula } = computeBranchProbability(
+        1,
+        null,
+        imp.kind,
+        imp.direction,
+        imp.uncertainties?.length || 1,
+        totalSources,
+      );
       impactPos.set(imp.id, pos);
+      impactProb.set(imp.id, prob);
       const nid = `imp-${imp.id}`;
       nodes.push({
         id: nid,
         label: imp.target,
-        subtitle: imp.direction === "positive" ? "直接影响 · 利好" : imp.direction === "negative" ? "直接影响 · 承压" : "直接影响 · 有好有坏",
+        subtitle: `${imp.direction === "positive" ? "直接利好" : imp.direction === "negative" ? "直接承压" : "直接影响"} · 概率 ${prob}%`,
         kind,
         layer: 1,
         ...pos,
         radius: 9.5,
         impactId: imp.id,
+        probabilityPct: prob,
+        probFormula: formula,
         meta: { impact: imp },
       });
       edges.push({ from: "nexus", to: nid });
@@ -190,18 +237,30 @@ function buildLensGraph(
             y: Math.max(-340, Math.min(340, y)),
             z: parentPos.z * 0.65 + (idx % 2 === 0 ? 46 : -46),
           };
+          const parentProb = impactProb.get(parentId) ?? 64;
+          const { prob, formula } = computeBranchProbability(
+            depth,
+            parentProb,
+            imp.kind,
+            imp.direction,
+            imp.uncertainties?.length || 1,
+            totalSources,
+          );
           impactPos.set(imp.id, pos);
           impactDepth.set(imp.id, depth);
+          impactProb.set(imp.id, prob);
           const nid = `imp-${imp.id}`;
           nodes.push({
             id: nid,
             label: imp.target,
-            subtitle: depth === 2 ? "进一步连锁影响" : `第 ${depth} 层延伸影响`,
+            subtitle: `${depth === 2 ? "二层连锁" : `第 ${depth} 层延伸`} · 概率 ${prob}%`,
             kind,
             layer: depth,
             ...pos,
             radius: Math.max(6.2, 8.2 - (depth - 2) * 0.6),
             impactId: imp.id,
+            probabilityPct: prob,
+            probFormula: formula,
             meta: { impact: imp },
           });
           edges.push({ from: impactPos.has(parentId) ? `imp-${parentId}` : "nexus", to: nid });
@@ -361,6 +420,7 @@ export default function PredictStudio() {
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [graph, setGraph] = useState<ImpactGraph | null>(null);
   const [forecasts, setForecasts] = useState<ForecastSummary[]>([]);
+  const [marketAssets, setMarketAssets] = useState<MarketQuote[]>([]);
   const [previewDossier, setPreviewDossier] = useState<DossierListItem | null>(null);
   const [previewNews, setPreviewNews] = useState<NewsOut | null>(null);
 
@@ -409,6 +469,12 @@ export default function PredictStudio() {
       setGraph(gr);
       setForecasts(fcs);
       setSelectedNodeId("nexus");
+      // Fetch mapped global market quotes asynchronously (never blocks 3D canvas render)
+      setMarketAssets([]);
+      v2Api
+        .eventMarketContext(eventId, signal)
+        .then((res) => setMarketAssets(res.assets || []))
+        .catch(() => {});
     } catch (err) {
       if (!signal?.aborted) setError(errorMessage(err));
     } finally {
@@ -1165,6 +1231,105 @@ export default function PredictStudio() {
                     {selectedImpact.description}
                   </p>
                 </div>
+
+                {/* Probabilistic Decay Meter (Never 100%, strictly decays across 1st -> 2nd -> 3rd layers) */}
+                {typeof selectedNode?.probabilityPct === "number" && (
+                  <div
+                    className="p-3 rounded-xl border space-y-2"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium" style={{ color: "var(--text-bright)" }}>
+                        预计发生概率（第 {selectedNode.layer} 层）
+                      </span>
+                      <span className="text-sm font-semibold technical" style={{ color: "var(--tone-beacon)" }}>
+                        {selectedNode.probabilityPct}%
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.08)" }}>
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${selectedNode.probabilityPct}%`,
+                          background:
+                            selectedImpact.direction === "positive"
+                              ? "var(--tone-pos)"
+                              : selectedImpact.direction === "negative"
+                                ? "var(--tone-neg)"
+                                : "var(--tone-beacon)",
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-dim)" }}>
+                      {selectedNode.probFormula}
+                    </p>
+                    {event && (
+                      <div className="flex items-center justify-between pt-1.5 border-t text-[11px]" style={{ borderColor: "var(--border-subtle)" }}>
+                        <span style={{ color: "var(--text-dim)" }}>系统会自动留档，每 3 天复查验证</span>
+                        <button
+                          type="button"
+                          disabled={actionBusy !== null}
+                          onClick={async () => {
+                            setActionBusy("track");
+                            try {
+                              await v2Api.recordAccuracyCheck({
+                                event_id: event.id,
+                                impact_id: selectedImpact.id,
+                                check_interval_days: 3,
+                              });
+                              setStatusMessage(`已记录「${selectedImpact.target} (${selectedNode.probabilityPct}%)」到本地准确度追踪，3 天后自动核验并记录行情。`);
+                            } catch (err) {
+                              setError(errorMessage(err));
+                            } finally {
+                              setActionBusy(null);
+                            }
+                          }}
+                          className="underline opacity-85 hover:opacity-100"
+                          style={{ color: "var(--text-bright)" }}
+                        >
+                          {actionBusy === "track" ? "记录中…" : "⏱ 立即打点并采行情"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Mapped Global Market Assets Live Strip (Q1 Quant Bridge) */}
+                {marketAssets.length > 0 && (
+                  <div
+                    className="p-3 rounded-xl border space-y-2"
+                    style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="text-[11.5px] font-medium" style={{ color: "var(--text-bright)" }}>
+                      相关全球资产行情参考
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {marketAssets.map((a) => {
+                        const chg = a.change_1d_pct;
+                        const color =
+                          typeof chg === "number" && chg > 0
+                            ? "var(--tone-pos)"
+                            : typeof chg === "number" && chg < 0
+                              ? "var(--tone-neg)"
+                              : "var(--text-secondary)";
+                        return (
+                          <div
+                            key={a.ticker}
+                            className="px-2 py-1 rounded-lg border text-[11px] technical flex items-center gap-1.5"
+                            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+                          >
+                            <span style={{ color: "var(--text-bright)" }}>{a.ticker}</span>
+                            <span style={{ color: "var(--text-dim)" }}>{a.name_zh}</span>
+                            {a.price !== null && <span style={{ color: "var(--text-primary)" }}>${a.price}</span>}
+                            {typeof chg === "number" && (
+                              <span style={{ color }}>{chg >= 0 ? `+${chg}%` : `${chg}%`}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div
                   className="p-3 rounded-xl border space-y-1"

@@ -212,6 +212,7 @@ describe("FutureLens v2.0 frontend redesign", () => {
     vi.spyOn(api, "event").mockResolvedValue(event);
     vi.spyOn(api, "analysis").mockResolvedValue(analysis);
     vi.spyOn(api, "impacts").mockResolvedValue(mockGraph);
+    vi.spyOn(v2Api, "eventMarketContext").mockResolvedValue({ event_id: event.id, assets: [] });
     vi.spyOn(forecastApi, "list").mockResolvedValue([]);
     const suggestSpy = vi.spyOn(v2Api, "suggestForecastDrafts").mockResolvedValue({
       event_id: event.id,
