@@ -164,11 +164,12 @@ export interface DossierCitation {
   evidence_id: string;
   source_name: string;
   role: string;
-  published_at: string;
-  material_id: string;
-  material_version: number;
+  published_at: string | null;
+  material_id?: string | null;
+  material_version?: number | null;
+  material_hash?: string | null;
   independence_group: string;
-  permission: { terms_url: string };
+  permission?: { terms_url?: string };
 }
 
 export interface AnalysisResponse {

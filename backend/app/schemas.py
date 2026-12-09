@@ -220,12 +220,12 @@ class DossierCitation(BaseModel):
     source_kind: str
     role: str
     url: HttpUrl
-    published_at: datetime
-    material_id: UUID
-    material_version: int
-    material_hash: str
+    published_at: datetime | None = None
+    material_id: UUID | None = None
+    material_version: int | None = None
+    material_hash: str | None = None
     independence_group: str
-    permission: dict
+    permission: dict = Field(default_factory=dict)
 
 
 class AnalysisResponse(BaseModel):

@@ -195,6 +195,7 @@ def prepare_deep_dossier(db: Session, dossier_id: UUID, settings: Settings) -> t
             "url": raw_url,
             "published_at": info.get("published_at") or (news.published_at.isoformat() if news.published_at else None),
             "independence_group": group,
+            "permission": {},
             "title": title,
             "summary": summary,
         }

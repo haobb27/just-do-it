@@ -105,3 +105,41 @@ def test_event_out_includes_reasoning_brief_and_prior_events(client, db_session,
     assert body["verification_questions"] == ["未来 60 天内第三方评测采用率是否超过 20%？"]
     assert len(body["prior_events"]) == 1
     assert body["prior_events"][0]["title"] == "早期评测基准发布"
+
+
+def test_event_analysis_accepts_deep_dossier_citations_without_permission(client, db_session, news, analysis_output):
+    """Regression: deep dossier & multi-news synthesis citations omit license permission/material_version."""
+    snap = {
+        "news_item_id": str(news.id),
+        "source_id": str(news.source_id),
+        "title": news.title,
+        "summary": news.summary,
+        "url": news.url,
+        "source_name": news.source.name,
+        "source_kind": "official",
+        "published_at": None,
+        "is_demo": False,
+        "citation_metadata": [
+            {
+                "position": 0,
+                "evidence_id": "ev-" + "a" * 64,
+                "field": "summary",
+                "news_item_id": str(news.id),
+                "source_name": news.source.name,
+                "source_kind": "official",
+                "role": "official_original",
+                "url": news.url,
+                "published_at": None,
+                "independence_group": "example.invalid",
+            }
+        ],
+    }
+    ev = persist_event(db_session, news, analysis_output, provider=None, model_name="TEST_CITATIONS", snapshot=snap)
+    db_session.commit()
+
+    resp = client.get(f"/api/v1/events/{ev.id}/analysis")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["dossier_citations"]) == 1
+    assert body["dossier_citations"][0]["permission"] == {}
+    assert body["dossier_citations"][0]["material_version"] is None

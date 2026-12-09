@@ -83,8 +83,9 @@ def synthesize_multi_news(
 
     # Ensure feed material versions exist for auditability
     now = utcnow()
+    feed_versions = {}
     for item in selected:
-        observe_material(db, item, "feed", material_from_item(item), now)
+        feed_versions[item.id] = observe_material(db, item, "feed", material_from_item(item), now)
     db.flush()
 
     translations = news_translations(db, selected)
@@ -101,6 +102,7 @@ def synthesize_multi_news(
         if not has_material(summary, ""):
             summary = title
         art = articles_by_id.get(item.id)
+        mv = feed_versions.get(item.id)
         row = {
             "news_item_id": str(item.id),
             "source_id": str(item.source_id),
@@ -110,7 +112,10 @@ def synthesize_multi_news(
             "url": raw_url,
             "published_at": item.published_at.isoformat() if item.published_at else None,
             "independence_group": f"synth:{idx}:{item.id}",
-            "material_id": (art.snapshot.get("material_id") if art else None) or str(item.id),
+            "material_id": str(mv.id) if mv else ((art.snapshot.get("material_id") if art else None) or str(item.id)),
+            "material_version": mv.sequence if mv else None,
+            "material_hash": mv.version_hash if mv else None,
+            "permission": {},
             "title": title,
             "title_zh": tr.title_zh if tr and tr.title_zh else None,
             "summary": summary,

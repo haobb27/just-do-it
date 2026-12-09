@@ -156,8 +156,7 @@ export function AnalysisContent({ response }: { response: AnalysisResponse }) {
           return <li className="evidence-card" id={`evidence-${index + 1}`} key={index} tabIndex={-1}>
             <div className="item-meta"><strong>引用 [{index + 1}]</strong><KindBadge kind={evidence.kind} /><span className="verification-label">{response.is_demo || metadata?.verification_status === "demo" ? "自编演示 · 不适用核验" : "未经独立核验"}</span></div>
             {zh(evidence.quote) !== evidence.quote && <p className="small">机器译文（供阅读） · {zh(evidence.quote)}</p>}
-            {dossierCitation && <p className="small muted">{dossierCitation.source_name} · {formatTime(dossierCitation.published_at)} ·
-              资料第 {dossierCitation.material_version} 版 · 来源组 {dossierCitation.independence_group} · <OriginalLink url={dossierCitation.permission.terms_url}>许可依据</OriginalLink></p>}
+            {dossierCitation && <p className="small muted">{dossierCitation.source_name}{dossierCitation.published_at ? ` · ${formatTime(dossierCitation.published_at)}` : ""}{dossierCitation.material_version != null ? ` · 资料第 ${dossierCitation.material_version} 版` : ""} · 来源组 {dossierCitation.independence_group}{dossierCitation.permission?.terms_url ? <> · <OriginalLink url={dossierCitation.permission.terms_url}>许可依据</OriginalLink></> : null}</p>}
             <blockquote>{evidence.quote}</blockquote><div className="item-footer"><SourceLabel kind={metadata?.source_kind ?? "unknown"} /><OriginalLink url={evidence.url}>查看引用原文</OriginalLink></div><p className="small muted break-anywhere">{evidence.url}</p>
           </li>;
         })}</ol></section>
