@@ -66,9 +66,19 @@ $pids['api'] = $apiProc.Id
 
 $env:NEXT_TELEMETRY_DISABLED = '1'
 $env:BACKEND_URL = "http://127.0.0.1:$ApiPort"
+$frontendDir = Join-Path $repoRoot 'frontend'
+if (-not (Test-Path (Join-Path $frontendDir '.next\BUILD_ID'))) {
+    Push-Location $frontendDir
+    try {
+        & npm run build
+        if ($LASTEXITCODE -ne 0) { throw 'Next.js production build failed.' }
+    } finally {
+        Pop-Location
+    }
+}
 $webProc = Start-Process 'cmd.exe' `
-    -WorkingDirectory (Join-Path $repoRoot 'frontend') `
-    -ArgumentList @('/c', "npx next dev -H 127.0.0.1 -p $WebPort") `
+    -WorkingDirectory $frontendDir `
+    -ArgumentList @('/c', "npx next start -H 127.0.0.1 -p $WebPort") `
     -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $localDir 'web.out.log') `
     -RedirectStandardError (Join-Path $localDir 'web.err.log')
