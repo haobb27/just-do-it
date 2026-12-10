@@ -521,3 +521,22 @@ def test_v35_batch_verify_evolution_lessons_local_worker_and_brief(
     assert "FutureLens" in r_llms.text
     assert "https://demo.hf.space/api/v1/agent/feed" in r_llms.text
     assert "X-LLM-API-Key" in r_llms.text
+
+    # 5. Expanded 75+ catalog + dynamic cashtag/A-share extraction + extra_tickers radar
+    from app.services.market_anchor import map_text_to_tickers
+
+    r_cat = client.get("/api/v1/quant/catalog")
+    assert r_cat.status_code == 200
+    assert r_cat.json()["total"] >= 70
+
+    dyn = map_text_to_tickers("Analysts upgrade $SNOW and 688256.SS alongside NASDAQ: RKLB", limit=4)
+    dyn_syms = {h["ticker"] for h in dyn}
+    assert "SNOW" in dyn_syms
+    assert "688256.SS" in dyn_syms
+    assert "RKLB" in dyn_syms
+
+    r_rad_extra = client.get("/api/v1/quant/radar?days=30&extra_tickers=RKLB,1810.HK")
+    assert r_rad_extra.status_code == 200
+    rad_syms = {a["ticker"] for a in r_rad_extra.json()["assets"]}
+    assert "RKLB" in rad_syms
+    assert "1810.HK" in rad_syms

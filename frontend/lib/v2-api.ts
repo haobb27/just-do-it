@@ -596,13 +596,32 @@ export const v2Api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  quantRadar: (params: { days?: number; domain?: string; market?: string } = {}, signal?: AbortSignal) => {
+  quantRadar: (params: { days?: number; domain?: string; market?: string; extra_tickers?: string[] } = {}, signal?: AbortSignal) => {
     const sp = new URLSearchParams();
     if (params.days) sp.set("days", String(params.days));
     if (params.domain) sp.set("domain", params.domain);
     if (params.market) sp.set("market", params.market);
+    if (params.extra_tickers && params.extra_tickers.length > 0) {
+      sp.set("extra_tickers", params.extra_tickers.join(","));
+    }
     return request<QuantRadarResponse>(`/quant/radar${sp.toString() ? `?${sp}` : ""}`, { signal });
   },
+  quantCatalog: (signal?: AbortSignal) =>
+    request<{ total: number; items: Array<{ ticker: string; name_zh: string; sector: string; market: string }> }>(
+      "/quant/catalog",
+      { signal },
+    ),
+  quantTickerQuote: (ticker: string, signal?: AbortSignal) =>
+    request<{
+      ticker: string;
+      name_zh: string;
+      sector: string;
+      currency: string;
+      price: number;
+      change_1d_pct: number;
+      change_5d_pct: number;
+      latest_date: string;
+    }>(`/quant/ticker-quote?ticker=${encodeURIComponent(ticker)}`, { signal }),
   quantSignals: (params: { days?: number; domain?: string; ticker?: string; limit?: number } = {}, signal?: AbortSignal) => {
     const sp = new URLSearchParams();
     if (params.days) sp.set("days", String(params.days));
@@ -693,6 +712,7 @@ export interface QuantRadarAsset {
   name_zh: string;
   sector: string;
   market?: string;
+  is_custom?: boolean;
   price: number | null;
   currency: string;
   change_1d_pct: number | null;

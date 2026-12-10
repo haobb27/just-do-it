@@ -294,6 +294,7 @@ def build_quant_radar(
     days: int = 30,
     domain: str = "all",
     market: str = "all",
+    extra_tickers: list[str] | None = None,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
     """Aggregate event signals per global asset and enrich with live Yahoo Finance prices + 25D sparklines."""
@@ -303,10 +304,22 @@ def build_quant_radar(
     for sig in signals:
         grouped.setdefault(sig["ticker"], []).append(sig)
 
-    tickers_to_fetch = list(grouped.keys())
+    custom_set: set[str] = set()
+    tickers_to_fetch: list[str] = []
+    for raw_tk in (extra_tickers or [])[:20]:
+        sym = raw_tk.strip().upper()
+        if sym and re.match(r"^[A-Z0-9.\-^=]{1,14}$", sym):
+            custom_set.add(sym)
+            if sym not in tickers_to_fetch:
+                tickers_to_fetch.append(sym)
+
+    for tk in grouped.keys():
+        if tk not in tickers_to_fetch:
+            tickers_to_fetch.append(tk)
+
     if domain in ("", "all"):
         for core in _CORE_RADAR_TICKERS:
-            if core not in grouped:
+            if core not in tickers_to_fetch:
                 tickers_to_fetch.append(core)
         if market and market != "all":
             for item in ASSET_CATALOG:
@@ -315,9 +328,13 @@ def build_quant_radar(
 
     if market and market != "all":
         tickers_to_fetch = [
-            tk for tk in tickers_to_fetch if (_ASSET_BY_TICKER.get(tk) or {}).get("market") == market
+            tk
+            for tk in tickers_to_fetch
+            if tk in custom_set or (_ASSET_BY_TICKER.get(tk) or {}).get("market") == market
         ]
 
+    # Cap concurrent Yahoo fetches per request so radar stays snappy
+    tickers_to_fetch = tickers_to_fetch[:36]
     histories = _fetch_histories_map(tickers_to_fetch, settings, range_str="3mo", client=client)
 
     assets_out: list[dict[str, Any]] = []
@@ -365,8 +382,9 @@ def build_quant_radar(
             {
                 "ticker": tk,
                 "name_zh": (hist["name_zh"] if hist else None) or (info["name_zh"] if info else tk),
-                "sector": (hist["sector"] if hist else None) or (info["sector"] if info else "全球资产"),
-                "market": (info.get("market") if info else None) or "us_tech",
+                "sector": (hist["sector"] if hist else None) or (info["sector"] if info else "自选标的"),
+                "market": (info.get("market") if info else None) or "custom",
+                "is_custom": tk in custom_set,
                 "price": hist["price"] if hist else None,
                 "currency": hist["currency"] if hist else "USD",
                 "change_1d_pct": hist["change_1d_pct"] if hist else None,
@@ -399,7 +417,7 @@ def build_quant_radar(
         )
 
     assets_out.sort(
-        key=lambda a: (1 if a["signal_count"] > 0 else 0, abs(a["net_score"]), a["signal_count"]),
+        key=lambda a: (1 if a.get("is_custom") else 0, 1 if a["signal_count"] > 0 else 0, abs(a["net_score"]), a["signal_count"]),
         reverse=True,
     )
 

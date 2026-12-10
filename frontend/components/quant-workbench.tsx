@@ -57,9 +57,31 @@ function fmtPct(v: number | null | undefined): string {
   return v > 0 ? `+${v.toFixed(2)}%` : `${v.toFixed(2)}%`;
 }
 
+const CUSTOM_TICKERS_KEY = "futurelens_custom_quant_tickers_v1";
+
+function loadCustomTickers(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_TICKERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomTickers(list: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_TICKERS_KEY, JSON.stringify(list.slice(0, 20)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function fmtPrice(price: number | null | undefined, currency?: string): string {
   if (typeof price !== "number" || Number.isNaN(price)) return "--";
-  const prefix = currency === "HKD" ? "HK$" : "$";
+  const prefix = currency === "HKD" ? "HK$" : currency === "CNY" || currency === "JPY" ? "¥" : "$";
   return `${prefix}${price.toFixed(2)}`;
 }
 
@@ -229,6 +251,11 @@ export default function QuantWorkbench() {
   const [radar, setRadar] = useState<QuantRadarResponse | null>(null);
   const [radarLoading, setRadarLoading] = useState(true);
   const [radarError, setRadarError] = useState<string | null>(null);
+  const [customTickers, setCustomTickers] = useState<string[]>([]);
+  const [customInput, setCustomInput] = useState("");
+  const [addingTicker, setAddingTicker] = useState(false);
+  const [customNotice, setCustomNotice] = useState<string | null>(null);
+  const [catalogList, setCatalogList] = useState<Array<{ ticker: string; name_zh: string; sector: string }>>([]);
 
   const [btParams, setBtParams] = useState<QuantBacktestParams>({
     days: 90,
@@ -259,11 +286,24 @@ export default function QuantWorkbench() {
   const [orderNotes, setOrderNotes] = useState("");
 
   useEffect(() => {
+    setCustomTickers(loadCustomTickers());
+    const controller = new AbortController();
+    v2Api
+      .quantCatalog(controller.signal)
+      .then((res) => setCatalogList(res.items || []))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     setRadarLoading(true);
     setRadarError(null);
     v2Api
-      .quantRadar({ days: radarDays, domain: radarDomain, market: radarMarket }, controller.signal)
+      .quantRadar(
+        { days: radarDays, domain: radarDomain, market: radarMarket, extra_tickers: customTickers },
+        controller.signal,
+      )
       .then(setRadar)
       .catch((err) => {
         if (!controller.signal.aborted) setRadarError(errorMessage(err));
@@ -272,7 +312,37 @@ export default function QuantWorkbench() {
         if (!controller.signal.aborted) setRadarLoading(false);
       });
     return () => controller.abort();
-  }, [radarDays, radarDomain, radarMarket]);
+  }, [radarDays, radarDomain, radarMarket, customTickers]);
+
+  const handleAddCustomTicker = async (rawSymbol: string) => {
+    const sym = rawSymbol.trim().toUpperCase();
+    if (!sym) return;
+    if (customTickers.includes(sym)) {
+      setCustomNotice(`${sym} 已在你的自选雷达中。`);
+      setCustomInput("");
+      return;
+    }
+    setAddingTicker(true);
+    setCustomNotice(null);
+    try {
+      const q = await v2Api.quantTickerQuote(sym);
+      const next = [q.ticker, ...customTickers].slice(0, 20);
+      setCustomTickers(next);
+      saveCustomTickers(next);
+      setCustomInput("");
+      setCustomNotice(`已验证并加入 ${q.ticker}（${q.name_zh} · 真实现价 ${fmtPrice(q.price, q.currency)}）`);
+    } catch (err) {
+      setCustomNotice(errorMessage(err));
+    } finally {
+      setAddingTicker(false);
+    }
+  };
+
+  const handleRemoveCustomTicker = (sym: string) => {
+    const next = customTickers.filter((t) => t !== sym);
+    setCustomTickers(next);
+    saveCustomTickers(next);
+  };
 
   const runBacktest = useCallback((params: QuantBacktestParams, signal?: AbortSignal) => {
     setBtLoading(true);
@@ -469,7 +539,7 @@ export default function QuantWorkbench() {
               className="px-2 py-0.5 rounded text-[11px] border technical"
               style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)", background: "var(--bg-surface)" }}
             >
-              28 跨市场资产 · 概率自校准 · 模拟实盘
+              78+ 全球内置标的 · 支持任意美/港/A股代码 · 真实行情
             </span>
           </div>
           <p className="text-[13px] max-w-2xl leading-relaxed" style={{ color: "var(--text-secondary)" }}>
@@ -595,6 +665,81 @@ export default function QuantWorkbench() {
       {/* TAB 1: ASSET SIGNAL RADAR */}
       {tab === "radar" && (
         <section className="space-y-5">
+          {/* Custom Global Ticker Bar (stored per-visitor in browser localStorage, validated against live Yahoo Finance) */}
+          <div
+            className="rounded-2xl border p-3.5 space-y-2.5"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleAddCustomTicker(customInput);
+              }}
+              className="flex flex-wrap items-center gap-2 text-xs"
+            >
+              <span className="font-medium shrink-0" style={{ color: "var(--text-bright)" }}>
+                + 自选任意股票 / ETF
+              </span>
+              <input
+                type="text"
+                value={customInput}
+                onChange={(e) => setCustomInput(e.target.value)}
+                placeholder="输入代码如 PLTR、ARM、1810.HK、688256.SS、300750.SZ、ETH-USD…"
+                className="flex-1 min-w-[240px] px-3 py-1.5 rounded-lg border technical"
+                style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              />
+              <button
+                type="submit"
+                disabled={addingTicker || !customInput.trim()}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium transition hover:opacity-90 disabled:opacity-40"
+                style={{ background: "var(--text-bright)", color: "#111214" }}
+              >
+                {addingTicker ? "校验行情中…" : "加入雷达"}
+              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {["PLTR", "ARM", "1810.HK", "0981.HK", "688256.SS", "300750.SZ"].map((tk) => (
+                  <button
+                    key={tk}
+                    type="button"
+                    disabled={addingTicker}
+                    onClick={() => void handleAddCustomTicker(tk)}
+                    className="px-2 py-0.5 rounded border text-[11px] technical transition hover:border-white/25"
+                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-dim)", background: "var(--bg-surface-inset)" }}
+                  >
+                    +{tk}
+                  </button>
+                ))}
+              </div>
+            </form>
+            {customTickers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span style={{ color: "var(--text-dim)" }}>我的自选：</span>
+                {customTickers.map((tk) => (
+                  <span
+                    key={tk}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border technical"
+                    style={{ background: "rgba(240,242,246,0.08)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+                  >
+                    {tk}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCustomTicker(tk)}
+                      aria-label={`移除 ${tk}`}
+                      className="opacity-65 hover:opacity-100 ml-0.5"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {customNotice && (
+              <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                {customNotice}
+              </div>
+            )}
+          </div>
+
           {radarError && <div className="error-banner">{radarError}</div>}
 
           {radar && (
@@ -1185,17 +1330,26 @@ export default function QuantWorkbench() {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs items-end">
                 <label className="space-y-1 sm:col-span-2 block">
-                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>标的</span>
-                  <select
+                  <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>标的（可下拉或输入任意代码）</span>
+                  <input
+                    type="text"
+                    list="quant-ticker-datalist"
                     value={orderTicker}
-                    onChange={(e) => setOrderTicker(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border"
+                    onChange={(e) => setOrderTicker(e.target.value.toUpperCase())}
+                    placeholder="NVDA / 1810.HK / 688256.SS / PLTR"
+                    className="w-full px-2.5 py-1.5 rounded-lg border technical"
                     style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
-                  >
-                    {QUICK_TICKERS.map((q) => (
-                      <option key={q.ticker} value={q.ticker}>{q.label}</option>
+                  />
+                  <datalist id="quant-ticker-datalist">
+                    {(catalogList.length > 0
+                      ? catalogList
+                      : QUICK_TICKERS.map((q) => ({ ticker: q.ticker, name_zh: q.label, sector: "" }))
+                    ).map((item) => (
+                      <option key={item.ticker} value={item.ticker}>
+                        {item.ticker} · {item.name_zh}
+                      </option>
                     ))}
-                  </select>
+                  </datalist>
                 </label>
 
                 <label className="space-y-1 block">
