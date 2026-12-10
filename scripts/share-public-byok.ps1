@@ -45,7 +45,7 @@ if (Test-Path $envFile) {
 # Enforce strict visitor-BYOK & direct public open mode
 $env:FUTURELENS_PUBLIC_OPEN = '1'
 $env:FUTURELENS_BYOK_ONLY = '1'
-$env:LLM_PROVIDER = 'none'
+$env:LLM_PROVIDER = 'disabled'
 $env:LLM_API_KEY = ''
 $env:LLM_BASE_URL = ''
 $env:LLM_MODEL = ''
