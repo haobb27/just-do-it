@@ -23,3 +23,17 @@ services:
         value: ""
       - key: AUTO_SYNC_INTERVAL_MINUTES
         value: "30"
+  - type: web
+    name: futurelens-web
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start -H 0.0.0.0 -p $PORT
+    envVars:
+      - key: BACKEND_URL
+        value: https://futurelens-api-3zyf.onrender.com
+      - key: FUTURELENS_PUBLIC_OPEN
+        value: "1"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
