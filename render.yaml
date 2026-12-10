@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: futurelens-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: FUTURELENS_PUBLIC_OPEN
+        value: "1"
+      - key: FUTURELENS_BYOK_ONLY
+        value: "1"
+      - key: LLM_PROVIDER
+        value: disabled
+      - key: LLM_API_KEY
+        value: ""
+      - key: DEMO_ACCESS_USERNAME
+        value: ""
+      - key: DEMO_ACCESS_PASSWORD
+        value: ""
+      - key: AUTO_SYNC_INTERVAL_MINUTES
+        value: "30"
