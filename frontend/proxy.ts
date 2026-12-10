@@ -120,6 +120,11 @@ function reject(status: number, code: string, message: string): NextResponse {
 
 export async function proxy(request: NextRequest) {
   const host = hostnameFromHost(request.headers.get("host"));
+  if (process.env.FUTURELENS_PUBLIC_OPEN === "1") {
+    if (!host) return reject(400, "HOST_FORBIDDEN", "Invalid host header.");
+    const rawHost = request.headers.get("host") ?? host;
+    return allowOrigin(request, [...LOCAL_ORIGINS, `https://${rawHost}`, `http://${rawHost}`]);
+  }
   const localMode = process.env.FUTURELENS_LOCAL_DEV;
   if (localMode === "1" || (localMode !== "0" && host !== null && LOOPBACK_HOSTS.has(host))) {
     const forwardedHost = hostnameFromHost(request.headers.get("x-forwarded-host") ?? host);

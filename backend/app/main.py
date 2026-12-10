@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -75,7 +76,13 @@ async def request_log(request: Request, call_next):
         verify_access(request, settings)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("origin")
-            if origin and origin not in settings.allowed_origins:
+            fwd_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+            public_same_origin = (
+                os.environ.get("FUTURELENS_PUBLIC_OPEN") == "1"
+                and fwd_host
+                and origin in {f"https://{fwd_host}", f"http://{fwd_host}"}
+            )
+            if origin and origin not in settings.allowed_origins and not public_same_origin:
                 raise AppError("ORIGIN_FORBIDDEN", "不允许该网页来源发起写入请求。", 403)
             length = request.headers.get("content-length", "0")
             max_size = 512_000 if request.url.path == "/api/v1/forecast-datasets" else 16_384

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -86,6 +87,12 @@ def save_local_worker_config(
     body: LocalWorkerConfigRequest,
     path: Path = _DEFAULT_STORE_PATH,
 ) -> dict[str, Any]:
+    if os.environ.get("FUTURELENS_BYOK_ONLY") == "1":
+        raise AppError(
+            "LOCAL_WORKER_DISABLED_PUBLIC",
+            "当前为公开分享模式，已禁用服务端托管密钥；请每位访客仅在自己浏览器中填入个人 API Key。",
+            403,
+        )
     base_url = _validate_base_url(body.base_url)
     existing = _read_raw(path) or {}
     api_key = body.api_key.strip() or str(existing.get("api_key") or "")
@@ -108,6 +115,12 @@ def save_local_worker_config(
 
 
 def clear_local_worker_config(path: Path = _DEFAULT_STORE_PATH) -> dict[str, Any]:
+    if os.environ.get("FUTURELENS_BYOK_ONLY") == "1":
+        raise AppError(
+            "LOCAL_WORKER_DISABLED_PUBLIC",
+            "当前为公开分享模式，不支持修改服务端托管配置。",
+            403,
+        )
     try:
         if path.exists():
             path.unlink()
@@ -121,6 +134,8 @@ def resolve_worker_llm_settings(
     path: Path = _DEFAULT_STORE_PATH,
 ) -> tuple[Settings, dict[str, Any]]:
     """Return effective Settings for background auto-pipeline using opt-in local worker config if enabled."""
+    if os.environ.get("FUTURELENS_BYOK_ONLY") == "1":
+        return base_settings, {"auto_translate": False, "auto_analyze_top": False, "using_local_worker": False}
     data = _read_raw(path)
     if not data or not data.get("enabled") or not data.get("base_url") or not data.get("model"):
         return base_settings, {"auto_translate": True, "auto_analyze_top": False, "using_local_worker": False}

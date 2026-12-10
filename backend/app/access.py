@@ -29,6 +29,10 @@ def is_local_request(request: Request, host: str) -> bool:
 def verify_access(request: Request, settings: Settings) -> None:
     host = request.headers.get("host", "")
     match = re.fullmatch(HOST_PATTERN, host)
+    if environ.get("FUTURELENS_PUBLIC_OPEN") == "1":
+        if not match:
+            raise AppError("HOST_FORBIDDEN", "无效的访问域名。", 400)
+        return
     local_mode = environ.get("FUTURELENS_LOCAL_DEV")
     local_peer = bool(request.client and request.client.host in LOOPBACK_PEERS)
     if local_mode == "1" or (
