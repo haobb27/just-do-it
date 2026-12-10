@@ -1,0 +1,49 @@
+# All-in-One Production Dockerfile for Hugging Face Spaces ($0 Free Tier, Port 7860) + Neon PostgreSQL
+# Strictly enforces Visitor-BYOK by default (LLM_PROVIDER=disabled) so the owner's API key is never exposed.
+
+FROM node:22-alpine AS frontend-builder
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend ./
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV BACKEND_URL=http://127.0.0.1:8000
+RUN npm run build
+
+FROM python:3.12-slim AS runtime
+COPY --from=ghcr.io/astral-sh/uv:0.12.3 /uv /uvx /bin/
+COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
+
+WORKDIR /app/backend
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --frozen --no-dev
+COPY backend/app ./app
+COPY backend/migrations ./migrations
+COPY backend/alembic.ini ./
+
+WORKDIR /app/frontend
+COPY --from=frontend-builder /app/frontend/.next/standalone ./
+COPY --from=frontend-builder /app/frontend/.next/static ./.next/static
+
+WORKDIR /app
+COPY scripts/hf-entrypoint.sh /app/hf-entrypoint.sh
+RUN chmod +x /app/hf-entrypoint.sh
+
+# Hugging Face Spaces runs as non-root UID 1000
+RUN useradd -m -u 1000 user && chown -R user:user /app
+USER user
+
+ENV PATH="/app/backend/.venv/bin:$PATH"
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUTF8=1
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV BACKEND_URL=http://127.0.0.1:8000
+ENV PORT=7860
+ENV FUTURELENS_PUBLIC_OPEN=1
+ENV FUTURELENS_BYOK_ONLY=1
+ENV FUTURELENS_ALLOW_HF_IFRAME=1
+ENV LLM_PROVIDER=disabled
+ENV LLM_API_KEY=""
+
+EXPOSE 7860
+CMD ["/app/hf-entrypoint.sh"]

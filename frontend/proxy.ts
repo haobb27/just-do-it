@@ -104,8 +104,12 @@ function authorized(header: string | null, expectedDigest: Buffer): boolean {
 function protectResponse(response: NextResponse): NextResponse {
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  if (process.env.FUTURELENS_ALLOW_HF_IFRAME === "1") {
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'self' https://huggingface.co https://*.hf.space");
+  } else {
+    response.headers.set("X-Frame-Options", "DENY");
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  }
   return response;
 }
 

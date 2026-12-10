@@ -508,3 +508,16 @@ def test_v35_batch_verify_evolution_lessons_local_worker_and_brief(
     assert "portfolio" in body
     assert "accuracy" in body
     assert body["accuracy"]["lessons_count"] >= 1
+
+    # 4. AI-Agent Discovery: /api/v1/agent/feed & /api/v1/llms.txt
+    r_af = client.get("/api/v1/agent/feed?limit=5&include_market=false")
+    assert r_af.status_code == 200
+    af_body = r_af.json()
+    assert af_body["schema"] == "futurelens.agent_feed.v1"
+    assert len(af_body["curated_items"]) >= 1
+
+    r_llms = client.get("/api/v1/llms.txt?base_url=https://demo.hf.space")
+    assert r_llms.status_code == 200
+    assert "FutureLens" in r_llms.text
+    assert "https://demo.hf.space/api/v1/agent/feed" in r_llms.text
+    assert "X-LLM-API-Key" in r_llms.text

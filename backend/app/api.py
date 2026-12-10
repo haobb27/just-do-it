@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, joinedload
 
@@ -42,6 +43,7 @@ from app.schemas import (
     StatusResponse,
 )
 from app.seed import seed_demo
+from app.services.agent_discovery import build_agent_feed, render_llms_txt
 from app.services.analysis import analyze_news
 from app.services.auto_pipeline import (
     get_auto_pipeline_status,
@@ -629,6 +631,24 @@ def accuracy_evolution_lessons(db: DB, domain: str | None = None, limit: int = Q
 @router.get("/brief/today")
 def brief_today(db: DB):
     return build_daily_brief(db, get_settings())
+
+
+@router.get("/agent/feed")
+def agent_feed(
+    db: DB,
+    domain: str = Query(default="all", max_length=40),
+    limit: int = Query(default=15, ge=1, le=40),
+    include_market: bool = Query(default=True),
+):
+    return build_agent_feed(db, get_settings(), domain=domain, limit=limit, include_market=include_market)
+
+
+@router.get("/llms.txt", response_class=PlainTextResponse)
+def llms_txt(db: DB, base_url: str = Query(default="", max_length=200)):
+    return PlainTextResponse(
+        render_llms_txt(db, get_settings(), base_url=base_url),
+        media_type="text/markdown; charset=utf-8",
+    )
 
 
 @router.post("/brief/warmup")
