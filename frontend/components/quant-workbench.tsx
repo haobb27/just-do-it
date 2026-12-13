@@ -262,7 +262,7 @@ export default function QuantWorkbench() {
     domain: "all",
     min_probability: 50,
     max_depth: 3,
-    holding_days: 3,
+    holding_days: 1,
     allow_short: true,
     fee_bps: 10,
     ticker: initialTicker || null,
@@ -963,14 +963,14 @@ export default function QuantWorkbench() {
               </label>
 
               <label className="space-y-1 block">
-                <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>持有窗口</span>
+                <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>持有窗口（实测短线更优）</span>
                 <select
                   value={btParams.holding_days}
                   onChange={(e) => setBtParams((p) => ({ ...p, holding_days: Number(e.target.value) }))}
                   className="w-full px-2.5 py-1.5 rounded-lg border technical"
                   style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
                 >
-                  <option value={1}>T+1 交易日</option>
+                  <option value={1}>T+1 交易日（推荐）</option>
                   <option value={3}>T+3 交易日</option>
                   <option value={5}>T+5 交易日</option>
                   <option value={10}>T+10 交易日</option>

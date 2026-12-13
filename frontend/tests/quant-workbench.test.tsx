@@ -230,7 +230,7 @@ describe("QuantWorkbench", () => {
     expect(screen.getByText("把握度分层校准")).toBeInTheDocument();
     expect(screen.getByText("当前仅看标的：NVDA ✕")).toBeInTheDocument();
     expect(btSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ticker: "NVDA", holding_days: 3 }),
+      expect.objectContaining({ ticker: "NVDA", holding_days: 1 }),
       expect.any(AbortSignal),
     );
 
