@@ -386,11 +386,20 @@ export default function IntelligenceFeed() {
     setBusyAction("translate");
     setBanner(null);
     try {
-      const res = await v2Api.translateBatch({ limit: 15, exclude_aggregators: directOnly });
+      const activeItems = tab === "curated" ? visibleCurated.map((c) => c.news) : visibleNews;
+      const untranslatedIds = activeItems
+        .filter((item) => !item.translation?.title_zh && !/[\u4e00-\u9fff]/.test(item.title || ""))
+        .map((item) => item.id)
+        .slice(0, 30);
+      const res = await v2Api.translateBatch({
+        limit: Math.max(20, untranslatedIds.length),
+        exclude_aggregators: directOnly,
+        news_ids: untranslatedIds.length > 0 ? untranslatedIds : undefined,
+      });
       setBanner(
         res.translated > 0
           ? `翻译完成：已将 ${res.translated} 条海外官网消息译为中文并永久缓存。`
-          : "当前最新一手英文消息均已译为中文，无需重复翻译。",
+          : "当前页最新一手英文消息均已译为中文，无需重复翻译。",
       );
       await loadData();
     } catch (err) {

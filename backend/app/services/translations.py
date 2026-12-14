@@ -43,10 +43,11 @@ def digest(value: str) -> str:
 
 
 def language(value: str) -> str:
-    if OTHER_SCRIPT.search(value):
-        return "und"
+    other = OTHER_SCRIPT.findall(value)
     words = WORDS.findall(value)
     han = HAN.findall(value)
+    if other and len(other) > len(words) + len(han):
+        return "und"
     if han and len(han) >= len(words):
         return "zh"
     if words:

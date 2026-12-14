@@ -449,7 +449,7 @@ export const v2Api = {
   },
   feedHighlights: (limit = 3, signal?: AbortSignal) =>
     request<{ items: FeedHighlightItem[] }>(`/feed/highlights?limit=${limit}`, { signal }),
-  translateBatch: (body: { limit?: number; exclude_aggregators?: boolean } = {}) =>
+  translateBatch: (body: { limit?: number; exclude_aggregators?: boolean; news_ids?: string[] } = {}) =>
     request<TranslateBatchResponse>("/news/translate-batch", {
       method: "POST",
       body: JSON.stringify(body),

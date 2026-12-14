@@ -124,41 +124,91 @@ class ExpansionModelAdapter:
         headers = {}
         if self.settings.llm_api_key.get_secret_value():
             headers["Authorization"] = f"Bearer {self.settings.llm_api_key.get_secret_value()}"
+        target_max_tokens = max(self.settings.llm_max_tokens, 16384)
+        token_candidates = [target_max_tokens, 8192, 4096] if target_max_tokens > 8192 else [target_max_tokens]
+
+        def _call(messages: list[dict[str, str]]) -> dict:
+            for idx, tok_limit in enumerate(token_candidates):
+                with client.stream(
+                    "POST",
+                    url,
+                    headers=headers,
+                    json={
+                        "model": self.settings.llm_model,
+                        "messages": messages,
+                        "temperature": 0,
+                        "max_tokens": tok_limit,
+                        "response_format": {"type": "json_object"},
+                    },
+                ) as response:
+                    if response.status_code == 400 and idx + 1 < len(token_candidates):
+                        err_bytes = bytearray()
+                        for chunk in response.iter_bytes(chunk_size=4096):
+                            err_bytes.extend(chunk)
+                            if len(err_bytes) >= 4096:
+                                break
+                        err_text = bytes(err_bytes).decode("utf-8", errors="ignore").lower()
+                        if "max_tokens" in err_text or "token" in err_text or "range" in err_text or "limit" in err_text:
+                            continue
+                    response.raise_for_status()
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        body.extend(chunk)
+                        if len(body) > 384_000:
+                            raise AppError("LLM_RESPONSE_TOO_LARGE", "模型响应超出安全大小限制。", 502)
+                return json.loads(body)
+            raise AppError("LLM_HTTP_ERROR", "模型拓展请求失败。", 502)
+
+        def _strip_fences(text: str) -> str:
+            cleaned = text.strip()
+            if cleaned.startswith("```"):
+                nl = cleaned.find("\n")
+                if nl != -1:
+                    cleaned = cleaned[nl + 1 :]
+                if cleaned.endswith("```"):
+                    cleaned = cleaned[:-3]
+                cleaned = cleaned.strip()
+            return cleaned
+
         self.telemetry.stage = "http_request"
         try:
-            with client.stream(
-                "POST",
-                url,
-                headers=headers,
-                json={
-                    "model": self.settings.llm_model,
-                    "messages": [
-                        {"role": "system", "content": prompt},
-                        {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
-                    ],
-                    "temperature": 0,
-                    "max_tokens": min(self.settings.llm_max_tokens, 8192),
-                    "response_format": {"type": "json_object"},
-                },
-            ) as response:
-                response.raise_for_status()
-                body = bytearray()
-                for chunk in response.iter_bytes():
-                    body.extend(chunk)
-                    if len(body) > 256_000:
-                        raise AppError("LLM_RESPONSE_TOO_LARGE", "模型响应超出安全大小限制。", 502)
+            user_content = json.dumps(context, ensure_ascii=False)
+            payload = _call([
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": user_content},
+            ])
             self.telemetry.stage = "http_response"
-            payload = json.loads(body)
             if isinstance(payload, dict):
                 self.telemetry.capture_usage(payload.get("usage"))
             choice = payload["choices"][0]
-            if choice.get("finish_reason") != "stop":
-                raise AppError("LLM_INCOMPLETE", "模型输出被截断，未保存拓展节点。", 502)
             content = choice["message"]["content"]
+            if choice.get("finish_reason") != "stop":
+                if isinstance(content, str) and content.strip():
+                    try:
+                        parsed = ExpansionOutput.model_validate_json(_strip_fences(content))
+                        self.telemetry.stage = "complete"
+                        return parsed
+                    except Exception:
+                        pass
+                if choice.get("finish_reason") == "length":
+                    self.telemetry.stage = "http_retry_compact"
+                    payload = _call([
+                        {
+                            "role": "system",
+                            "content": prompt + "\n[COMPACT RETRY] Previous output was truncated. Keep every field to 1 short sentence and return complete valid JSON.",
+                        },
+                        {"role": "user", "content": user_content},
+                    ])
+                    if isinstance(payload, dict):
+                        self.telemetry.capture_usage(payload.get("usage"))
+                    choice = payload["choices"][0]
+                    content = choice["message"]["content"]
+                if choice.get("finish_reason") != "stop":
+                    raise AppError("LLM_INCOMPLETE", "模型输出被截断，未保存拓展节点。", 502)
             if not isinstance(content, str):
                 raise ValueError("Missing model content")
             self.telemetry.stage = "output_validation"
-            parsed = ExpansionOutput.model_validate_json(content)
+            parsed = ExpansionOutput.model_validate_json(_strip_fences(content))
             self.telemetry.stage = "complete"
             return parsed
         except httpx.TimeoutException as exc:

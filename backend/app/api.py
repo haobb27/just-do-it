@@ -520,6 +520,7 @@ def translate_news_batch_endpoint(request: Request, db: DB, body: TranslateBatch
         settings,
         limit=req.limit,
         exclude_aggregators=req.exclude_aggregators,
+        news_ids=req.news_ids,
     )
 
 

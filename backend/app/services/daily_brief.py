@@ -158,7 +158,16 @@ def run_morning_warmup(
 
     if effective.llm_configured and translate_limit > 0:
         try:
-            tr = translate_news_batch(db, effective, limit=translate_limit, exclude_aggregators=True)
+            bj_date = utcnow().astimezone(_BJ_TZ).date().isoformat()
+            curated = get_curated_feed(db, target_date=bj_date, domain="all", limit=30)
+            curated_ids = [row[1].id for row in (curated.get("rows") or [])]
+            tr = translate_news_batch(
+                db,
+                effective,
+                limit=max(translate_limit, len(curated_ids)),
+                exclude_aggregators=True,
+                news_ids=curated_ids or None,
+            )
             translated = int(tr.get("translated", 0))
         except Exception:
             pass
