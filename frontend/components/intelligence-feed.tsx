@@ -53,12 +53,15 @@ function domainTagLabel(domain: string | undefined): string {
   }
 }
 
-const FEED_TABS: Array<{ id: FeedTab; label: string }> = [
+const PRIMARY_FEED_TABS: Array<{ id: FeedTab; label: string }> = [
   { id: "curated", label: "✦ 今日精选" },
   { id: "all", label: "全部" },
+  { id: "analyzed", label: "已有走向" },
+];
+
+const SECONDARY_FEED_TABS: Array<{ id: FeedTab; label: string }> = [
   { id: "official", label: "官方一手" },
   { id: "dossier", label: "多方报道" },
-  { id: "analyzed", label: "已有走向" },
   { id: "pending", label: "还没看" },
 ];
 
@@ -114,6 +117,9 @@ export default function IntelligenceFeed() {
   const paramQ = searchParams.get("q");
 
   const [tab, setTab] = useState<FeedTab>(paramTab || "curated");
+  const [showMoreTabs, setShowMoreTabs] = useState(
+    Boolean(paramTab && ["official", "dossier", "pending"].includes(paramTab)),
+  );
   const [domainScope, setDomainScope] = useState<DomainScope>(paramChannel || "all");
   const [directOnly, setDirectOnly] = useState(true);
   const [highSignalOnly, setHighSignalOnly] = useState(true);
@@ -533,7 +539,7 @@ export default function IntelligenceFeed() {
             style={{ borderColor: "var(--border-subtle)" }}
           >
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="动态筛选">
-              {FEED_TABS.map((t) => {
+              {PRIMARY_FEED_TABS.map((t) => {
                 const active = tab === t.id;
                 return (
                   <button
@@ -557,6 +563,46 @@ export default function IntelligenceFeed() {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setShowMoreTabs((v) => !v)}
+                className="px-2.5 py-1.5 rounded-full text-[12px] transition border"
+                style={{
+                  background:
+                    showMoreTabs || ["official", "dossier", "pending"].includes(tab)
+                      ? "rgba(240,242,246,0.08)"
+                      : "transparent",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-dim)",
+                }}
+              >
+                {showMoreTabs ? "收起筛选 ▴" : "更多筛选 ▾"}
+              </button>
+              {showMoreTabs &&
+                SECONDARY_FEED_TABS.map((t) => {
+                  const active = tab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setTab(t.id);
+                        setOffset(0);
+                      }}
+                      className="px-3 py-1.5 rounded-full text-[12.5px] transition border"
+                      style={{
+                        background: active ? "rgba(240,242,246,0.12)" : "transparent",
+                        borderColor: active ? "rgba(240,242,246,0.25)" : "transparent",
+                        color: active ? "var(--text-bright)" : "var(--text-secondary)",
+                        fontWeight: active ? 560 : 420,
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-xs">

@@ -4,12 +4,13 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.errors import AppError
+from app.rate_limit import check_rate_limit
 from app.services.market_anchor import ASSET_CATALOG
 from app.services.paper_portfolio import (
     OpenPaperPositionRequest,
@@ -26,6 +27,7 @@ from app.services.quant_engine import (
     fetch_yahoo_history,
     run_quant_backtest,
 )
+from app.services.team_auth import require_team_if_configured
 
 router = APIRouter(prefix="/quant", tags=["quant"])
 DB = Annotated[Session, Depends(get_db)]
@@ -90,7 +92,8 @@ def quant_signals(
 
 
 @router.post("/backtest")
-def quant_backtest(db: DB, body: QuantBacktestRequest):
+def quant_backtest(request: Request, db: DB, body: QuantBacktestRequest):
+    check_rate_limit(request, "quant_backtest", max_requests=20, window_seconds=60)
     return run_quant_backtest(db, body, get_settings())
 
 
@@ -111,15 +114,18 @@ def get_paper_positions(
 
 
 @router.post("/paper-positions")
-def create_paper_position(db: DB, body: OpenPaperPositionRequest):
+def create_paper_position(request: Request, db: DB, body: OpenPaperPositionRequest):
+    require_team_if_configured(request, get_settings())
     return open_paper_position(db, body, get_settings())
 
 
 @router.post("/paper-positions/{position_id}/close")
-def close_position(position_id: UUID, db: DB):
+def close_position(position_id: UUID, request: Request, db: DB):
+    require_team_if_configured(request, get_settings())
     return close_paper_position(db, position_id, get_settings())
 
 
 @router.delete("/paper-positions/{position_id}")
-def remove_position(position_id: UUID, db: DB):
+def remove_position(position_id: UUID, request: Request, db: DB):
+    require_team_if_configured(request, get_settings())
     return delete_paper_position(db, position_id)

@@ -671,7 +671,7 @@ export const v2Api = {
   },
   dailyBrief: (signal?: AbortSignal) => request<DailyBriefResponse>("/brief/today", { signal }),
   morningWarmup: (translateLimit = 10, analyzeLimit = 1) =>
-    request<{ llm_configured: boolean; translated: number; analyzed: number; checks_verified: number }>(
+    request<{ llm_configured: boolean; translated: number; analyzed: number; checks_verified: number; warnings?: string[] }>(
       `/brief/warmup?translate_limit=${translateLimit}&analyze_limit=${analyzeLimit}`,
       { method: "POST" },
     ),

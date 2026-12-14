@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import socket
 import time
 from typing import Callable
 from urllib.parse import urlsplit
@@ -179,9 +180,31 @@ def validate_byok_base_url(raw_url: str) -> tuple[str, bool]:
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
                 raise AppError("BYOK_URL_FORBIDDEN", "禁止将远端模型地址指向内网或云元数据 IP。", 422)
         except ValueError:
-            # Domain name: block obvious local metadata hostnames
+            # Domain name: block obvious local metadata hostnames and DNS-rebinding to private IPs
             if host.endswith(".internal") or host.endswith(".local") or host == "metadata.google.internal":
                 raise AppError("BYOK_URL_FORBIDDEN", "禁止将模型地址指向内部保留域名。", 422)
+            if not host.endswith(".invalid"):
+                try:
+                    addr_info = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+                except OSError:
+                    addr_info = []
+                for entry in addr_info:
+                    sockaddr = entry[4]
+                    if not sockaddr:
+                        continue
+                    try:
+                        resolved_ip = ipaddress.ip_address(sockaddr[0])
+                    except ValueError:
+                        continue
+                    if (
+                        resolved_ip.is_private
+                        or resolved_ip.is_loopback
+                        or resolved_ip.is_link_local
+                        or resolved_ip.is_multicast
+                        or resolved_ip.is_reserved
+                        or resolved_ip.is_unspecified
+                    ):
+                        raise AppError("BYOK_URL_FORBIDDEN", "禁止将远端模型地址解析到内网或云元数据 IP。", 422)
 
     return cleaned, is_loopback
 

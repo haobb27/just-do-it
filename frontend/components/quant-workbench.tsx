@@ -567,6 +567,24 @@ export default function QuantWorkbench() {
         </div>
       </header>
 
+      {tab === "backtest" && backtest && (
+        <div
+          className="px-4 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2"
+          style={{
+            background: "rgba(217,199,158,0.06)",
+            borderColor: "rgba(217,199,158,0.28)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <span>
+            <strong style={{ color: "var(--tone-beacon)" }}>研究样本提示：</strong>
+            当前回测窗口包含 <strong style={{ color: "var(--text-bright)" }}>{backtest.summary.evaluated_trades}</strong> 笔已结算/持有样本
+            {backtest.summary.evaluated_trades < 30 ? "（小样本阶段，统计波动较大）" : ""}
+            ，所有收益与 Alpha 均基于历史收盘价无前视偏差测算，仅用于量化研究与模型校准，不构成任何投资建议或收益承诺。
+          </span>
+        </div>
+      )}
+
       {/* Top Mode Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import secrets
 
 from fastapi import Request
@@ -127,8 +128,18 @@ def change_team_key(settings: Settings, body: TeamKeyChangePayload) -> dict:
 
 
 def require_team_if_configured(request: Request, settings: Settings) -> None:
-    """Enforce X-Team-Key on internal review/moderation endpoints once team passcode is configured."""
+    """Enforce X-Team-Key on internal review/moderation/admin endpoints.
+
+    In public-open deployments (`FUTURELENS_PUBLIC_OPEN=1`), admin mutations are ALWAYS locked
+    until `TEAM_ADMIN_KEY` is configured and supplied via `X-Team-Key`.
+    """
     if not is_team_configured(settings):
+        if os.environ.get("FUTURELENS_PUBLIC_OPEN") == "1":
+            raise AppError(
+                "TEAM_AUTH_REQUIRED",
+                "公网公开模式下此管理操作已锁定，请管理员在服务端配置 TEAM_ADMIN_KEY 后解锁。",
+                403,
+            )
         return
     supplied = (request.headers.get(TEAM_HEADER) or "").strip()
     if not check_team_key_value(settings, supplied):

@@ -19,6 +19,7 @@ from app.global_sources import catalog_source
 from app.models import Event, ModelCall, NewsItem, Source, utcnow
 from app.provenance_schemas import MaterialHistoryOut, SourceHistoryOut
 from app.quant_api import router as quant_router
+from app.rate_limit import check_rate_limit
 from app.scenario_schemas import (
     ScenarioComparison,
     ScenarioCreate,
@@ -115,6 +116,7 @@ from app.services.team_auth import (
     TeamKeyChangePayload,
     TeamKeyPayload,
     change_team_key,
+    require_team_if_configured,
     setup_team_key,
     team_status,
     verify_team_key,
@@ -251,8 +253,11 @@ def source_fetch_history(source_id: UUID, db: DB, limit: int = Query(10, ge=1, l
 
 
 @router.post("/ingestions", response_model=IngestionResponse)
-def ingest(body: IngestionRequest, db: DB):
-    results = [ingest_source(db, source, get_settings()) for source in select_sources(db, body.source_ids)]
+def ingest(request: Request, body: IngestionRequest, db: DB):
+    settings = get_settings()
+    require_team_if_configured(request, settings)
+    check_rate_limit(request, "ingestions", max_requests=4, window_seconds=60)
+    results = [ingest_source(db, source, settings) for source in select_sources(db, body.source_ids)]
     return IngestionResponse(results=results, inserted=sum(result.inserted for result in results))
 
 
@@ -502,17 +507,20 @@ def llm_presets():
 
 
 @router.post("/llm/test-connection")
-def llm_test_connection(body: LLMConnectionTestRequest):
+def llm_test_connection(request: Request, body: LLMConnectionTestRequest):
+    check_rate_limit(request, "llm_test", max_requests=15, window_seconds=60)
     return check_llm_connection(get_settings(), body)
 
 
 @router.post("/llm/fetch-models")
-def llm_fetch_models(body: LLMFetchModelsRequest):
+def llm_fetch_models(request: Request, body: LLMFetchModelsRequest):
+    check_rate_limit(request, "llm_models", max_requests=15, window_seconds=60)
     return fetch_remote_models(get_settings(), body)
 
 
 @router.post("/news/translate-batch")
 def translate_news_batch_endpoint(request: Request, db: DB, body: TranslateBatchRequest | None = None):
+    check_rate_limit(request, "translate_batch", max_requests=8, window_seconds=60)
     req = body or TranslateBatchRequest()
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     return translate_news_batch(
@@ -531,17 +539,23 @@ def auto_pipeline_status():
 
 @router.post("/pipeline/auto/run")
 def auto_pipeline_run_now(request: Request, db: DB):
-    settings, _ = resolve_request_llm_settings(get_settings(), request)
+    base = get_settings()
+    require_team_if_configured(request, base)
+    check_rate_limit(request, "pipeline_run", max_requests=2, window_seconds=60)
+    settings, _ = resolve_request_llm_settings(base, request)
     return run_auto_pipeline_once(db, settings, translate_limit=20)
 
 
 @router.post("/pipeline/auto/toggle")
-def auto_pipeline_toggle(enabled: bool = Query(...)):
-    return set_auto_pipeline_enabled(enabled, get_settings())
+def auto_pipeline_toggle(request: Request, enabled: bool = Query(...)):
+    settings = get_settings()
+    require_team_if_configured(request, settings)
+    return set_auto_pipeline_enabled(enabled, settings)
 
 
 @router.post("/predict/synthesize")
 def predict_synthesize_multi_news(body: MultiNewsSynthesizeRequest, request: Request, db: DB):
+    check_rate_limit(request, "llm_analyze", max_requests=8, window_seconds=60)
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     res = synthesize_multi_news(db, body, settings, request_id=request.state.request_id)
     ev = db.get(Event, UUID(res["event_id"]))
@@ -659,6 +673,7 @@ def brief_warmup(
     translate_limit: int = Query(default=10, ge=0, le=25),
     analyze_limit: int = Query(default=1, ge=0, le=3),
 ):
+    check_rate_limit(request, "brief_warmup", max_requests=4, window_seconds=60)
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     return run_morning_warmup(
         db,
@@ -808,6 +823,7 @@ def feed_highlights(db: DB, limit: int = Query(4, ge=1, le=8)):
 
 @router.post("/news/auto-analyze")
 def auto_analyze_news(request: Request, db: DB, body: AutoAnalyzeRequest | None = None):
+    check_rate_limit(request, "llm_analyze", max_requests=8, window_seconds=60)
     req = body or AutoAnalyzeRequest()
     settings, is_byok = resolve_request_llm_settings(get_settings(), request)
     result = auto_analyze_high_signal_news(
@@ -825,6 +841,7 @@ def auto_analyze_news(request: Request, db: DB, body: AutoAnalyzeRequest | None 
 
 @router.post("/news/{news_id}/analyze", response_model=EventOut)
 def analyze(news_id: UUID, request: Request, db: DB):
+    check_rate_limit(request, "llm_analyze", max_requests=8, window_seconds=60)
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     article = find_news(db, news_id)
     if catalog_source(article.source) and not settings.catalog_analysis_enabled and not article.event:
@@ -897,6 +914,7 @@ def entity_timeline(entity_id: UUID, db: DB, include_demo: bool = False):
 
 @router.post("/events/{event_id}/impacts/{impact_id}/expand", status_code=201)
 def expand_impact(event_id: UUID, impact_id: UUID, body: ImpactExpandRequest, request: Request, db: DB):
+    check_rate_limit(request, "llm_analyze", max_requests=8, window_seconds=60)
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     event = find_event(db, event_id)
     res = expand_impact_node(
@@ -1070,9 +1088,11 @@ def analysis_detail(event_id: UUID, db: DB):
 
 
 @router.post("/demo", response_model=DemoResponse)
-def demo(db: DB):
-    if not get_settings().allow_demo:
-        raise AppError("DEMO_DISABLED", "此环境未开放演示资料。", 403)
+def demo(request: Request, db: DB):
+    settings = get_settings()
+    if os.environ.get("FUTURELENS_PUBLIC_OPEN") == "1" or not settings.allow_demo:
+        raise AppError("DEMO_DISABLED", "公网环境下未开放写入演示资料。", 403)
+    require_team_if_configured(request, settings)
     event = seed_demo(db)
     return DemoResponse(
         news_id=event.news_item_id, event_id=event.id, message="已加载自编演示资料：非实时资讯、非模型输出。"

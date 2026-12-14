@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "@/lib/api";
+import { loadByokConfig, subscribeByokChange } from "@/lib/byok";
 import { v2Api, type DailyBriefResponse } from "@/lib/v2-api";
 
 function fmtUsdSigned(v: number): string {
@@ -13,15 +14,36 @@ function fmtUsdSigned(v: number): string {
 export default function DecisionCockpit({ onWarmedUp }: { onWarmedUp?: () => void }) {
   const [brief, setBrief] = useState<DailyBriefResponse | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const [userToggled, setUserToggled] = useState(false);
+  const [hasByok, setHasByok] = useState(false);
   const [warming, setWarming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const cfg = loadByokConfig();
+      setHasByok(Boolean(cfg.enabled && cfg.baseUrl.trim() && cfg.model.trim()));
+    };
+    sync();
+    return subscribeByokChange(sync);
+  }, []);
 
   const loadBrief = useCallback((signal?: AbortSignal) => {
     v2Api
       .dailyBrief(signal)
-      .then(setBrief)
+      .then((data) => {
+        setBrief(data);
+        if (
+          !userToggled &&
+          data.top_signals.length === 0 &&
+          data.accuracy.verified_total === 0 &&
+          data.portfolio.open_count === 0
+        ) {
+          setCollapsed(true);
+        }
+      })
       .catch(() => {});
-  }, []);
+  }, [userToggled]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,8 +60,9 @@ export default function DecisionCockpit({ onWarmedUp }: { onWarmedUp?: () => voi
       if (!res.llm_configured) {
         setNotice("请先在左下角「我的模型 API」填入 Key，再一键预热今日中文翻译与推演。");
       } else {
+        const warnSuffix = res.warnings && res.warnings.length > 0 ? `（提示：${res.warnings.join("；")}）` : "";
         setNotice(
-          `预热完成：翻译 ${res.translated} 条英文精选 · 新生成 ${res.analyzed} 条深度推演 · 核验 ${res.checks_verified} 条到期预测。`,
+          `预热完成：翻译 ${res.translated} 条英文精选 · 新生成 ${res.analyzed} 条深度推演 · 核验 ${res.checks_verified} 条到期预测。${warnSuffix}`,
         );
         loadBrief();
         onWarmedUp?.();
@@ -90,14 +113,36 @@ export default function DecisionCockpit({ onWarmedUp }: { onWarmedUp?: () => voi
           </button>
           <button
             type="button"
-            onClick={() => setCollapsed((v) => !v)}
+            onClick={() => {
+              setUserToggled(true);
+              setCollapsed((v) => !v);
+            }}
             className="px-2 py-1 text-[11px] opacity-70 hover:opacity-100"
             style={{ color: "var(--text-secondary)" }}
           >
-            {collapsed ? "展开 ▾" : "收起 ▴"}
+            {collapsed ? "展开驾驶舱 ▾" : "收起 ▴"}
           </button>
         </div>
       </div>
+
+      {!hasByok && !brief.worker.enabled && (
+        <div
+          className="px-3 py-2 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2"
+          style={{ background: "var(--bg-surface-inset)", borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+        >
+          <span>
+            <strong style={{ color: "var(--text-bright)" }}>首次访问指引：</strong>
+            可直接免费浏览下方全球情报与已有 3D 走向；如需实时中文翻译或新建推演，请先在左下角「我的模型 API」填入自己的 Key（仅存本机浏览器）。
+          </span>
+          <Link
+            href="/predict"
+            className="px-2.5 py-1 rounded-lg border text-[11px] font-medium shrink-0 transition hover:border-white/25"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)", color: "var(--text-bright)" }}
+          >
+            先看已有 3D 走向 →
+          </Link>
+        </div>
+      )}
 
       {notice && (
         <div

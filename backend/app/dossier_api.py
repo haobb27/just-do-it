@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.dossier_models import NewsMatch
 from app.errors import AppError
+from app.rate_limit import check_rate_limit
 from app.services.auto_dossier import auto_cluster_dossiers, list_dossiers
 from app.services.dossier_analysis import run as run_analysis
 from app.services.dossier_analysis import status as analysis_status
@@ -20,6 +21,7 @@ from app.services.dossiers import CONTENTION_LOCK, detail, match_out, review, sc
 from app.services.llm_byok import resolve_request_llm_settings
 from app.services.news_matching import links_evidence, load_articles
 from app.services.official_capture import capture_dossier_official_pages
+from app.services.team_auth import require_team_if_configured
 
 router = APIRouter()
 DB = Annotated[Session, Depends(get_db)]
@@ -100,7 +102,8 @@ def get_dossiers(
 
 
 @router.post("/dossiers/auto-cluster")
-def auto_cluster(db: DB, body: AutoClusterRequest | None = None):
+def auto_cluster(request: Request, db: DB, body: AutoClusterRequest | None = None):
+    require_team_if_configured(request, get_settings())
     req = body or AutoClusterRequest()
     return auto_cluster_dossiers(
         db,
@@ -118,7 +121,8 @@ def dossier_detail(dossier_id: UUID, db: DB):
 
 
 @router.post("/dossiers/{dossier_id}/capture-official")
-def capture_dossier_official(dossier_id: UUID, db: DB, body: OfficialCaptureRequest | None = None):
+def capture_dossier_official(dossier_id: UUID, request: Request, db: DB, body: OfficialCaptureRequest | None = None):
+    check_rate_limit(request, "capture_official", max_requests=6, window_seconds=60)
     req = body or OfficialCaptureRequest()
     return capture_dossier_official_pages(
         db,
@@ -136,6 +140,7 @@ def deep_analyze_dossier(
     db: DB,
     body: DeepDossierAnalyzeRequest | None = None,
 ):
+    check_rate_limit(request, "llm_analyze", max_requests=8, window_seconds=60)
     req = body or DeepDossierAnalyzeRequest()
     settings, _ = resolve_request_llm_settings(get_settings(), request)
     return run_deep_dossier_analysis(
@@ -163,17 +168,20 @@ def dossier_m1_evidence(dossier_id: UUID, db: DB):
 
 
 @router.post("/dossiers/scan")
-def scan_dossiers(db: DB):
+def scan_dossiers(request: Request, db: DB):
+    require_team_if_configured(request, get_settings())
     return scan(db)
 
 
 @router.post("/dossiers/candidates/{candidate_id}/review")
-def review_news(candidate_id: UUID, body: Review, db: DB):
+def review_news(candidate_id: UUID, request: Request, body: Review, db: DB):
+    require_team_if_configured(request, get_settings())
     return review(db, candidate_id, body.decision, body.note, body.dossier_id, body.verified_media)
 
 
 @router.post("/dossiers/editorial/review")
-def review_editorial(body: EditorialReview, db: DB):
+def review_editorial(request: Request, body: EditorialReview, db: DB):
+    require_team_if_configured(request, get_settings())
     db.execute(CONTENTION_LOCK)
     left_id, right_id = sorted((body.left_id, body.right_id))
     articles = load_articles(db, [left_id, right_id])
@@ -209,15 +217,18 @@ def review_editorial(body: EditorialReview, db: DB):
 
 
 @router.post("/dossiers/{dossier_id}/brief")
-def dossier_brief(dossier_id: UUID, body: Brief, db: DB):
+def dossier_brief(dossier_id: UUID, request: Request, body: Brief, db: DB):
+    require_team_if_configured(request, get_settings())
     return store_brief(db, dossier_id, body)
 
 
 @router.post("/dossiers/{dossier_id}/sources/{news_id}/split")
-def dossier_split(dossier_id: UUID, news_id: UUID, body: DecisionNote, db: DB):
+def dossier_split(dossier_id: UUID, news_id: UUID, request: Request, body: DecisionNote, db: DB):
+    require_team_if_configured(request, get_settings())
     return split_member(db, dossier_id, news_id, body.note)
 
 
 @router.post("/dossiers/actions/{action_id}/undo")
-def dossier_undo(action_id: UUID, body: DecisionNote, db: DB):
+def dossier_undo(action_id: UUID, request: Request, body: DecisionNote, db: DB):
+    require_team_if_configured(request, get_settings())
     return undo_action(db, action_id, body.note)

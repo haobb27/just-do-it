@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import timedelta, timezone
+import threading
+import time
 from typing import Any
 
 import httpx
@@ -26,6 +28,15 @@ from app.services.quant_engine import build_quant_radar
 from app.services.translations import news_translations
 
 _BJ_TZ = timezone(timedelta(hours=8))
+_BRIEF_CACHE_LOCK = threading.Lock()
+_BRIEF_CACHE: tuple[float, dict[str, Any]] | None = None
+_BRIEF_CACHE_TTL_SECONDS = 45.0
+
+
+def invalidate_daily_brief_cache() -> None:
+    global _BRIEF_CACHE
+    with _BRIEF_CACHE_LOCK:
+        _BRIEF_CACHE = None
 
 
 def build_daily_brief(
@@ -33,8 +44,15 @@ def build_daily_brief(
     settings: Settings | None = None,
     *,
     client: httpx.Client | None = None,
+    use_cache: bool = True,
 ) -> dict[str, Any]:
     """Assemble the unified 1-minute Morning Decision Cockpit payload."""
+    global _BRIEF_CACHE
+    if use_cache and client is None:
+        now_mono = time.monotonic()
+        with _BRIEF_CACHE_LOCK:
+            if _BRIEF_CACHE is not None and now_mono - _BRIEF_CACHE[0] < _BRIEF_CACHE_TTL_SECONDS:
+                return _BRIEF_CACHE[1]
     now = utcnow()
     bj_date = now.astimezone(_BJ_TZ).date().isoformat()
 
@@ -103,7 +121,7 @@ def build_daily_brief(
     lessons = collect_evolution_lessons(db, limit=4)
     worker = get_local_worker_status()
 
-    return {
+    result = {
         "as_of": now.isoformat(),
         "date": bj_date,
         "feed": {
@@ -137,6 +155,10 @@ def build_daily_brief(
         },
         "worker": worker,
     }
+    if use_cache and client is None:
+        with _BRIEF_CACHE_LOCK:
+            _BRIEF_CACHE = (time.monotonic(), result)
+    return result
 
 
 def run_morning_warmup(
@@ -155,6 +177,7 @@ def run_morning_warmup(
     translated = 0
     analyzed = 0
     checks_verified = 0
+    warnings: list[str] = []
 
     if effective.llm_configured and translate_limit > 0:
         try:
@@ -169,8 +192,9 @@ def run_morning_warmup(
                 news_ids=curated_ids or None,
             )
             translated = int(tr.get("translated", 0))
-        except Exception:
-            pass
+        except Exception as exc:
+            msg = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+            warnings.append(f"翻译步骤未完成：{msg[:120]}")
 
     if effective.llm_configured and analyze_limit > 0:
         try:
@@ -184,18 +208,22 @@ def run_morning_warmup(
                 request_id=request_id,
             )
             analyzed = int(an.get("analyzed_count", 0))
-        except Exception:
-            pass
+        except Exception as exc:
+            msg = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+            warnings.append(f"自动推演未完成：{msg[:120]}")
 
     try:
         chk = run_due_prediction_checks(db, effective, limit=4)
         checks_verified = int(chk.get("checked", 0))
-    except Exception:
-        pass
+    except Exception as exc:
+        msg = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+        warnings.append(f"到期预测核验跳过：{msg[:120]}")
 
+    invalidate_daily_brief_cache()
     return {
         "llm_configured": effective.llm_configured,
         "translated": translated,
         "analyzed": analyzed,
         "checks_verified": checks_verified,
+        "warnings": warnings,
     }
