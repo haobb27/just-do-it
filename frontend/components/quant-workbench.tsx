@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
+import {
+  closeLocalPaperPosition,
+  createLocalPaperPosition,
+  deleteLocalPaperPosition,
+  isLocalPaperId,
+  loadLocalPaperPositions,
+  mergeServerAndLocalPaper,
+} from "@/lib/local-paper";
 import {
   v2Api,
   type PaperPositionsResponse,
@@ -369,11 +377,30 @@ export default function QuantWorkbench() {
     Promise.allSettled([
       v2Api.quantCalibration(true, signal),
       v2Api.paperPositions("all", signal),
-    ]).then(([cRes, pRes]) => {
+    ]).then(async ([cRes, pRes]) => {
       if (signal?.aborted) return;
       if (cRes.status === "fulfilled") setCalibration(cRes.value);
-      if (pRes.status === "fulfilled") setPaper(pRes.value);
-      setPaperLoading(false);
+      const serverPaper = pRes.status === "fulfilled" ? pRes.value : null;
+
+      // Mark any browser-local open positions to live Yahoo market prices
+      const localOpenTickers = Array.from(
+        new Set(loadLocalPaperPositions().filter((p) => p.status === "open").map((p) => p.ticker)),
+      );
+      const priceMap: Record<string, number> = {};
+      if (localOpenTickers.length > 0) {
+        const quoteResults = await Promise.allSettled(
+          localOpenTickers.slice(0, 12).map((tk) => v2Api.quantTickerQuote(tk, signal)),
+        );
+        quoteResults.forEach((qr) => {
+          if (qr.status === "fulfilled" && qr.value.price != null) {
+            priceMap[qr.value.ticker] = qr.value.price;
+          }
+        });
+      }
+      if (!signal?.aborted) {
+        setPaper(mergeServerAndLocalPaper(serverPaper, priceMap));
+        setPaperLoading(false);
+      }
     });
   }, []);
 
@@ -418,6 +445,39 @@ export default function QuantWorkbench() {
       refreshPaperAndCalibration();
       setTab("paper");
     } catch (err) {
+      // Public visitors without team admin key get private browser-local paper trading backed by live Yahoo quotes!
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403 || err.code === "TEAM_AUTH_REQUIRED")) {
+        try {
+          const sym = opts.ticker.trim().toUpperCase();
+          const quote = await v2Api.quantTickerQuote(sym);
+          if (quote.price == null) {
+            throw new Error(`暂时无法获取 ${sym} 的实时行情，无法按真实市价开仓。`);
+          }
+          const created = createLocalPaperPosition({
+            ticker: quote.ticker,
+            name_zh: quote.name_zh,
+            sector: quote.sector,
+            currency: quote.currency,
+            entry_price: quote.price,
+            side: opts.side,
+            notional_usd: opts.notional_usd ?? 10000,
+            event_id: opts.event_id ?? null,
+            event_title: opts.event_title ?? null,
+            predicted_probability: opts.predicted_probability ?? 65,
+            target_hold_days: opts.target_hold_days ?? 3,
+            notes: opts.notes,
+          });
+          setPaperMsg(
+            `已按真实市价 ${fmtPrice(created.entry_price, created.currency)} ${created.side === "long" ? "模拟做多" : "模拟做空"} ${created.ticker}（$${created.notional_usd.toLocaleString()} · 保存在你的本机浏览器，互不干扰）`,
+          );
+          refreshPaperAndCalibration();
+          setTab("paper");
+          return;
+        } catch (localErr) {
+          setPaperError(errorMessage(localErr));
+          return;
+        }
+      }
       setPaperError(errorMessage(err));
     } finally {
       setPaperBusy(null);
@@ -429,6 +489,20 @@ export default function QuantWorkbench() {
     setPaperError(null);
     setPaperMsg(null);
     try {
+      if (isLocalPaperId(positionId)) {
+        const target = loadLocalPaperPositions().find((p) => p.id === positionId);
+        if (!target) throw new Error("未找到该笔本机模拟持仓。");
+        const quote = await v2Api.quantTickerQuote(target.ticker).catch(() => null);
+        const exitPrice = quote?.price ?? target.current_price ?? target.entry_price;
+        const closed = closeLocalPaperPosition(positionId, exitPrice);
+        if (closed) {
+          setPaperMsg(
+            `已按真实市价 ${fmtPrice(closed.exit_price, closed.currency)} 平仓 ${closed.ticker}，实现盈亏 ${fmtPct(closed.pnl_pct)}（${fmtUsdSigned(closed.pnl_usd)}）`,
+          );
+        }
+        refreshPaperAndCalibration();
+        return;
+      }
       const closed = await v2Api.closePaperPosition(positionId);
       setPaperMsg(
         `已按市价 ${fmtPrice(closed.exit_price, closed.currency)} 平仓 ${closed.ticker}，实现盈亏 ${fmtPct(closed.pnl_pct)}（${fmtUsdSigned(closed.pnl_usd)}）`,
@@ -444,6 +518,11 @@ export default function QuantWorkbench() {
   const handleDeletePosition = async (positionId: string) => {
     setPaperBusy(`del:${positionId}`);
     try {
+      if (isLocalPaperId(positionId)) {
+        deleteLocalPaperPosition(positionId);
+        refreshPaperAndCalibration();
+        return;
+      }
       await v2Api.deletePaperPosition(positionId);
       refreshPaperAndCalibration();
     } catch (err) {
