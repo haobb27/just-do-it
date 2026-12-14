@@ -393,10 +393,14 @@ export default function IntelligenceFeed() {
     setBanner(null);
     try {
       const activeItems = tab === "curated" ? visibleCurated.map((c) => c.news) : visibleNews;
-      const untranslatedIds = activeItems
+      const feedUntranslatedIds = activeItems
         .filter((item) => !item.translation?.title_zh && !/[\u4e00-\u9fff]/.test(item.title || ""))
-        .map((item) => item.id)
-        .slice(0, 30);
+        .map((item) => item.id);
+      const dossierUntranslatedIds = dossiers
+        .filter((d) => !/[\u4e00-\u9fff]/.test(d.title || ""))
+        .map((d) => d.sources_preview?.[0]?.news_id)
+        .filter((id): id is string => Boolean(id));
+      const untranslatedIds = Array.from(new Set([...dossierUntranslatedIds, ...feedUntranslatedIds])).slice(0, 30);
       const res = await v2Api.translateBatch({
         limit: Math.max(20, untranslatedIds.length),
         exclude_aggregators: directOnly,

@@ -17,6 +17,7 @@ from app.services.dossiers import CONTENTION_LOCK, ORIGINAL_ROLES, article_row, 
 from app.services.historical_context import extract_terms
 from app.services.news_matching import Article, host, load_articles
 from app.services.provenance import canonical_url, material_from_item, observe_material
+from app.services.translations import news_translations
 
 DISTINCTIVE_TOKEN = re.compile(r"\b(?:[a-z]{2,}-\d+(?:\.\d+)*|[a-z]+\d+(?:\.\d+)+)\b", re.I)
 
@@ -400,6 +401,21 @@ def list_dossiers(
             if mat.get("status") == "page_observed" and mat.get("body_excerpt"):
                 observed_pages.add(row.news_id)
 
+    # Load cached Chinese translations for dossier anchor/member news so titles reflect translations immediately
+    translations_by_news: dict[UUID, object] = {}
+    if all_news_ids:
+        news_objs = list(
+            db.scalars(
+                select(NewsItem)
+                .options(joinedload(NewsItem.source))
+                .where(NewsItem.id.in_(all_news_ids))
+            ).unique().all()
+        )
+        translations_by_news = news_translations(db, news_objs)
+
+    def _has_zh(text: str | None) -> bool:
+        return bool(text and any("\u4e00" <= ch <= "\u9fff" for ch in text))
+
     needle = q.strip().casefold() if q and q.strip() else None
     items = []
     for d in dossiers:
@@ -416,8 +432,22 @@ def list_dossiers(
             continue
         if has_analysis is False and effective_event_id is not None:
             continue
+
+        # Prefer Chinese translation from anchor news (or any translated member) when dossier.title is still English
+        display_title = d.title or ""
+        display_summary = d.summary_zh
+        if not _has_zh(display_title):
+            candidate_ids = ([d.anchor_news_id] if d.anchor_news_id else []) + [m.news_id for m in members]
+            for cid in candidate_ids:
+                tr = translations_by_news.get(cid)
+                if tr is not None and getattr(tr, "title_zh", None):
+                    display_title = tr.title_zh
+                    if not _has_zh(display_summary) and getattr(tr, "summary_zh", None):
+                        display_summary = tr.summary_zh
+                    break
+
         if needle:
-            haystack = " ".join([d.title or "", d.summary_zh or "", *(d.entities or [])]).casefold()
+            haystack = " ".join([d.title or "", display_title, display_summary or "", *(d.entities or [])]).casefold()
             if needle not in haystack:
                 continue
 
@@ -425,8 +455,8 @@ def list_dossiers(
         captured_count = sum(1 for m in members if m.news_id in observed_pages)
         items.append({
             "id": str(d.id),
-            "title": d.title,
-            "summary_zh": d.summary_zh,
+            "title": display_title,
+            "summary_zh": display_summary,
             "category": d.category,
             "entities": d.entities or [],
             "occurred_at": d.occurred_at.isoformat() if d.occurred_at else None,
