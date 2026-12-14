@@ -35,7 +35,7 @@ export default function EntitiesStudio() {
     const controller = new AbortController();
     setLoadingList(true);
     v2Api
-      .entities({ q: query.trim() || undefined, limit: 60 }, controller.signal)
+      .entities({ q: query.trim() || undefined, limit: 120 }, controller.signal)
       .then((res) => {
         setEntities(res.items);
         if (!selectedId && res.items.length > 0) {
@@ -193,7 +193,13 @@ export default function EntitiesStudio() {
 
               {/* Timeline Entries */}
               <div className="fl-timeline-group space-y-3">
-                {timeline.timeline.map((row) => (
+                {timeline.timeline.map((row) => {
+                  const isRawNews = row.event_id.startsWith("news:");
+                  const newsId = (row as { news_id?: string | null }).news_id || (isRawNews ? row.event_id.slice(5) : null);
+                  const href = isRawNews && newsId
+                    ? `/news/${encodeURIComponent(newsId)}`
+                    : `/predict?eventId=${encodeURIComponent(row.event_id)}`;
+                  return (
                   <article key={row.event_id} className="fl-feed-row">
                     <div className="pt-4 text-right text-[11px] technical" style={{ color: "var(--text-dim)" }}>
                       {(row.date || row.published_at) ? (row.date || row.published_at || "").slice(5, 10) : "--"}
@@ -204,15 +210,31 @@ export default function EntitiesStudio() {
                     </div>
                     <div className="fl-feed-card space-y-2.5">
                       <div className="flex items-start justify-between gap-3">
-                        <h3 className="fl-feed-title">
-                          <Link href={`/predict?eventId=${encodeURIComponent(row.event_id)}`}>{row.title}</Link>
-                        </h3>
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            <span
+                              className="px-1.5 py-0.5 rounded"
+                              style={{
+                                background: isRawNews ? "rgba(120,178,225,0.12)" : "rgba(217,199,158,0.14)",
+                                color: isRawNews ? "#8bc4f0" : "var(--tone-beacon)",
+                              }}
+                            >
+                              {isRawNews ? "📰 实时新闻" : "🧠 已做 3D 推演"}
+                            </span>
+                            {row.source_name && (
+                              <span style={{ color: "var(--text-dim)" }}>来自 {row.source_name}</span>
+                            )}
+                          </div>
+                          <h3 className="fl-feed-title">
+                            <Link href={href}>{row.title}</Link>
+                          </h3>
+                        </div>
                         <Link
-                          href={`/predict?eventId=${encodeURIComponent(row.event_id)}`}
+                          href={href}
                           className="fl-feed-cta px-2.5 py-1 rounded-md text-[11px] border shrink-0"
                           style={{ borderColor: "var(--border-default)", color: "var(--text-primary)" }}
                         >
-                          看走向 →
+                          {isRawNews ? "看详情 →" : "看走向 →"}
                         </Link>
                       </div>
                       <p className="fl-feed-summary line-clamp-2">{row.summary}</p>
@@ -244,7 +266,8 @@ export default function EntitiesStudio() {
                       )}
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}

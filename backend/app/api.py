@@ -904,7 +904,7 @@ def entities_index(
 
 
 @router.get("/entities/{entity_id}/timeline")
-def entity_timeline(entity_id: UUID, db: DB, include_demo: bool = False):
+def entity_timeline(entity_id: str, db: DB, include_demo: bool = False):
     return get_entity_timeline(db, entity_id, include_demo=include_demo)
 
 
