@@ -7,18 +7,19 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import Settings
-from app.models import Event, PredictionCheck, utcnow
+from app.models import Event, NewsItem, PredictionCheck, Source, utcnow
 from app.services.curated_feed import resolve_channel_domains
 from app.services.market_anchor import ASSET_CATALOG, map_text_to_tickers
 from app.services.prediction_tracker import record_event_predictions
+from app.services.translations import news_translations
 
 _HISTORY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _HISTORY_TTL_SECONDS = 900.0  # 15 minutes
@@ -50,6 +51,135 @@ class QuantBacktestRequest(BaseModel):
     allow_short: bool = Field(default=True)
     fee_bps: float = Field(default=10.0, ge=0.0, le=100.0)
     ticker: str | None = Field(default=None, max_length=16)
+    signal_layer: Literal["all", "deep_inference", "news_pulse"] = "all"
+
+
+_BULLISH_PULSE_RE = re.compile(
+    r"(?i)\b(?:beat\w*|surg\w*|rall\w*|record|breakthrough|launch\w*|unveil\w*|releas\w*|"
+    r"approv\w*|deal|partnership|acquir\w*|invest\w*|fund\w*|rais\w*|growth|expand\w*|"
+    r"rate cut|stimulus|upgrade\w*|open[- ]source|strong|boost\w*|accelerat\w*|win\w*|order\w*)\b|"
+    r"(?:突破|大涨|飙升|创新高|发布|推出|获批|达成合作|合作|融资|增持|降息|刺激|超预期|扩张|利好|签约|开源|强劲|加速|订单)"
+)
+_BEARISH_PULSE_RE = re.compile(
+    r"(?i)\b(?:ban\w*|sanction\w*|tariff\w*|lawsuit|sue\w*|indict\w*|fine\w*|probe|antitrust|"
+    r"restrict\w*|block\w*|curb\w*|drop\w*|plung\w*|slump\w*|layoff\w*|cut jobs|recall\w*|"
+    r"hack\w*|breach|delay\w*|warn\w*|deficit|recession|rate hike|war|strike|attack\w*|shortage|cancel\w*)\b|"
+    r"(?:禁令|禁止|制裁|关税|起诉|诉讼|罚款|调查|反垄断|限制|封杀|下滑|暴跌|大跌|裁员|召回|漏洞|泄露|延期|推迟|警告|衰退|加息|袭击|冲突|利空|承压|短缺|取消)"
+)
+
+
+def _infer_news_pulse_signal(text: str, source_kind: str) -> tuple[str, str, int, float]:
+    """Deterministic zero-LLM directional pulse from raw news headline/summary."""
+    pos_hits = len(set(m.group(0).lower() for m in _BULLISH_PULSE_RE.finditer(text)))
+    neg_hits = len(set(m.group(0).lower() for m in _BEARISH_PULSE_RE.finditer(text)))
+    tier_bonus = 3 if source_kind == "official" else 0
+    if pos_hits > neg_hits:
+        margin = pos_hits - neg_hits
+        prob = min(68, 54 + margin * 4 + tier_bonus)
+        return "long", "positive", prob, round(prob * 0.72, 1)
+    if neg_hits > pos_hits:
+        margin = neg_hits - pos_hits
+        prob = min(68, 54 + margin * 4 + tier_bonus)
+        return "short", "negative", prob, round(-prob * 0.72, 1)
+    return "neutral", "mixed", 50, 0.0
+
+
+def collect_news_pulse_signals(
+    db: Session,
+    *,
+    days: int = 90,
+    domain: str = "all",
+    ticker: str | None = None,
+    limit: int = 220,
+) -> list[dict[str, Any]]:
+    """Zero-LLM real-time quant pulse signals derived directly from recent global news items."""
+    cutoff = utcnow() - timedelta(days=days)
+    allowed_domains = set(resolve_channel_domains(domain)) if domain and domain != "all" else None
+    filter_tk = ticker.strip().upper() if ticker and ticker.strip() else None
+
+    ts_col = func.coalesce(NewsItem.published_at, NewsItem.fetched_at)
+    query = (
+        select(NewsItem)
+        .join(Source, NewsItem.source_id == Source.id)
+        .options(joinedload(NewsItem.source), joinedload(NewsItem.event))
+        .where(
+            NewsItem.is_demo.is_(False),
+            ts_col >= cutoff,
+            Source.source_kind != "aggregator",
+            ~Source.adapter_type.in_(("github_releases", "gdelt_doc")),
+            ~Source.name.like("Eurostat%"),
+        )
+        .order_by(ts_col.desc(), NewsItem.id)
+        .limit(320)
+    )
+    items = list(db.scalars(query).unique().all())
+    if not items:
+        return []
+
+    tr_map = news_translations(db, items)
+    signals: list[dict[str, Any]] = []
+
+    for item in items:
+        dom = item.domain or "ai"
+        if allowed_domains is not None and dom not in allowed_domains:
+            continue
+        tr = tr_map.get(item.id)
+        title_zh = (tr.title_zh if tr and tr.title_zh else "") or ""
+        summary_zh = (tr.summary_zh if tr and tr.summary_zh else "") or ""
+        display_title = title_zh or (item.title or "")
+        combined_text = " ".join(p for p in (item.title or "", item.summary or "", title_zh, summary_zh) if p)
+        if len(combined_text.strip()) < 12:
+            continue
+
+        mapped = map_text_to_tickers(item.title or "", item.summary or "", title_zh, summary_zh, domain=dom, limit=3)
+        if not mapped:
+            continue
+
+        src_kind = item.source.source_kind if item.source else "media"
+        src_name = item.source.name if item.source else "全球信源"
+        side, direction, prob, conviction = _infer_news_pulse_signal(combined_text, src_kind)
+
+        sig_dt = item.published_at or item.fetched_at or utcnow()
+        if sig_dt.tzinfo is None:
+            sig_dt = sig_dt.replace(tzinfo=timezone.utc)
+        sig_date = sig_dt.date().isoformat()
+
+        for entry in mapped[:3]:
+            tk = (entry.get("ticker") if isinstance(entry, dict) else str(entry)).strip().upper()
+            if not tk:
+                continue
+            if filter_tk and tk != filter_tk:
+                continue
+            info = _ASSET_BY_TICKER.get(tk)
+            signals.append(
+                {
+                    "check_id": f"pulse:{item.id}:{tk}",
+                    "event_id": str(item.event.id) if item.event else f"news:{item.id}",
+                    "news_id": str(item.id),
+                    "signal_layer": "news_pulse",
+                    "source_name": src_name,
+                    "event_title": display_title[:180],
+                    "domain": dom,
+                    "target": (entry.get("name_zh") if isinstance(entry, dict) else None) or (info["name_zh"] if info else tk),
+                    "prediction_text": (summary_zh or item.summary or display_title)[:220],
+                    "ticker": tk,
+                    "name_zh": (entry.get("name_zh") if isinstance(entry, dict) else None)
+                    or (info["name_zh"] if info else tk),
+                    "sector": (entry.get("sector") if isinstance(entry, dict) else None)
+                    or (info["sector"] if info else "全球资产"),
+                    "direction": direction,
+                    "side": side,
+                    "depth_layer": 1,
+                    "predicted_probability": prob,
+                    "conviction_score": conviction,
+                    "verification_status": "pulse_live",
+                    "signal_at": sig_dt.isoformat(),
+                    "signal_date": sig_date,
+                }
+            )
+            if len(signals) >= limit:
+                return signals
+    return signals
 
 
 def fetch_yahoo_history(
@@ -211,80 +341,133 @@ def collect_quant_signals(
     domain: str = "all",
     ticker: str | None = None,
     limit: int = 200,
+    signal_layer: str = "all",
 ) -> list[dict[str, Any]]:
-    """Collect structured event-to-asset signals with conviction score and strict event timestamp."""
-    _ensure_recent_events_tracked(db)
-    cutoff = utcnow() - timedelta(days=days)
-    allowed_domains = set(resolve_channel_domains(domain)) if domain and domain != "all" else None
-    filter_tk = ticker.strip().upper() if ticker and ticker.strip() else None
+    """Collect dual-layer quant signals: deep 3D causal inference (`deep_inference`) + real-time news pulse (`news_pulse`)."""
+    deep_signals: list[dict[str, Any]] = []
+    pulse_signals: list[dict[str, Any]] = []
 
-    rows = list(
-        db.execute(
-            select(PredictionCheck, Event.domain)
-            .join(Event, Event.id == PredictionCheck.event_id)
-            .where(Event.is_demo.is_(False), PredictionCheck.created_at >= cutoff)
-            .order_by(PredictionCheck.created_at.desc())
-            .limit(300)
-        ).all()
+    if signal_layer in ("all", "deep_inference"):
+        _ensure_recent_events_tracked(db)
+        cutoff = utcnow() - timedelta(days=days)
+        allowed_domains = set(resolve_channel_domains(domain)) if domain and domain != "all" else None
+        filter_tk = ticker.strip().upper() if ticker and ticker.strip() else None
+
+        rows = list(
+            db.execute(
+                select(PredictionCheck, Event.domain, Event.news_item_id)
+                .join(Event, Event.id == PredictionCheck.event_id)
+                .where(Event.is_demo.is_(False), PredictionCheck.created_at >= cutoff)
+                .order_by(PredictionCheck.created_at.desc())
+                .limit(300)
+            ).all()
+        )
+
+        for rec, ev_domain, ev_news_id in rows:
+            dom = ev_domain or "ai"
+            if allowed_domains is not None and dom not in allowed_domains:
+                continue
+
+            mapped = list(rec.mapped_tickers or [])
+            if not mapped:
+                mapped = map_text_to_tickers(rec.event_title, rec.target, rec.prediction_text, domain=dom, limit=2)
+            if not mapped:
+                continue
+
+            side = "long" if rec.direction == "positive" else ("short" if rec.direction == "negative" else "neutral")
+            sign = 1 if side == "long" else (-1 if side == "short" else 0)
+            depth = max(1, int(rec.depth_layer or 1))
+            depth_weight = 1.0 if depth == 1 else (0.72 if depth == 2 else 0.50)
+            prob = int(rec.predicted_probability or 55)
+            conviction = round(sign * prob * depth_weight, 1)
+
+            sig_dt = rec.created_at or utcnow()
+            if sig_dt.tzinfo is None:
+                sig_dt = sig_dt.replace(tzinfo=timezone.utc)
+            sig_date = sig_dt.date().isoformat()
+
+            for entry in mapped[:3]:
+                tk = (entry.get("ticker") if isinstance(entry, dict) else str(entry)).strip().upper()
+                if not tk:
+                    continue
+                if filter_tk and tk != filter_tk:
+                    continue
+                info = _ASSET_BY_TICKER.get(tk)
+                deep_signals.append(
+                    {
+                        "check_id": str(rec.id),
+                        "event_id": str(rec.event_id),
+                        "news_id": str(ev_news_id) if ev_news_id else None,
+                        "signal_layer": "deep_inference",
+                        "source_name": "3D 因果推演",
+                        "event_title": rec.event_title,
+                        "domain": dom,
+                        "target": rec.target,
+                        "prediction_text": rec.prediction_text,
+                        "ticker": tk,
+                        "name_zh": (entry.get("name_zh") if isinstance(entry, dict) else None)
+                        or (info["name_zh"] if info else tk),
+                        "sector": (entry.get("sector") if isinstance(entry, dict) else None)
+                        or (info["sector"] if info else "全球资产"),
+                        "direction": rec.direction,
+                        "side": side,
+                        "depth_layer": depth,
+                        "predicted_probability": prob,
+                        "conviction_score": conviction,
+                        "verification_status": rec.status,
+                        "signal_at": sig_dt.isoformat(),
+                        "signal_date": sig_date,
+                    }
+                )
+                if len(deep_signals) >= limit:
+                    break
+            if len(deep_signals) >= limit:
+                break
+
+    if signal_layer in ("all", "news_pulse"):
+        pulse_limit = limit if signal_layer == "news_pulse" else max(limit, 240)
+        pulse_signals = collect_news_pulse_signals(
+            db,
+            days=days,
+            domain=domain,
+            ticker=ticker,
+            limit=pulse_limit,
+        )
+
+    if signal_layer == "deep_inference":
+        return deep_signals[:limit]
+    if signal_layer == "news_pulse":
+        return pulse_signals[:limit]
+
+    combined = deep_signals + pulse_signals
+    combined.sort(
+        key=lambda s: (s["signal_at"], 1 if s["signal_layer"] == "deep_inference" else 0, abs(s["conviction_score"])),
+        reverse=True,
     )
+    return combined[: max(limit, len(deep_signals) + min(len(pulse_signals), limit))]
 
-    signals: list[dict[str, Any]] = []
-    for rec, ev_domain in rows:
-        dom = ev_domain or "ai"
-        if allowed_domains is not None and dom not in allowed_domains:
-            continue
 
-        mapped = list(rec.mapped_tickers or [])
-        if not mapped:
-            mapped = map_text_to_tickers(rec.event_title, rec.target, rec.prediction_text, domain=dom, limit=2)
-        if not mapped:
-            continue
-
-        side = "long" if rec.direction == "positive" else ("short" if rec.direction == "negative" else "neutral")
-        sign = 1 if side == "long" else (-1 if side == "short" else 0)
-        depth = max(1, int(rec.depth_layer or 1))
-        depth_weight = 1.0 if depth == 1 else (0.72 if depth == 2 else 0.50)
-        prob = int(rec.predicted_probability or 55)
-        conviction = round(sign * prob * depth_weight, 1)
-
-        sig_dt = rec.created_at or utcnow()
-        if sig_dt.tzinfo is None:
-            sig_dt = sig_dt.replace(tzinfo=timezone.utc)
-        sig_date = sig_dt.date().isoformat()
-
-        for entry in mapped[:3]:
-            tk = (entry.get("ticker") if isinstance(entry, dict) else str(entry)).strip().upper()
-            if not tk:
-                continue
-            if filter_tk and tk != filter_tk:
-                continue
-            info = _ASSET_BY_TICKER.get(tk)
-            signals.append(
-                {
-                    "check_id": str(rec.id),
-                    "event_id": str(rec.event_id),
-                    "event_title": rec.event_title,
-                    "domain": dom,
-                    "target": rec.target,
-                    "prediction_text": rec.prediction_text,
-                    "ticker": tk,
-                    "name_zh": (entry.get("name_zh") if isinstance(entry, dict) else None)
-                    or (info["name_zh"] if info else tk),
-                    "sector": (entry.get("sector") if isinstance(entry, dict) else None)
-                    or (info["sector"] if info else "全球资产"),
-                    "direction": rec.direction,
-                    "side": side,
-                    "depth_layer": depth,
-                    "predicted_probability": prob,
-                    "conviction_score": conviction,
-                    "verification_status": rec.status,
-                    "signal_at": sig_dt.isoformat(),
-                    "signal_date": sig_date,
-                }
-            )
-            if len(signals) >= limit:
-                return signals
-    return signals
+def _aggregate_layer_score(sigs: list[dict[str, Any]]) -> tuple[float, str, int]:
+    """Compute (net_score, stance, count) for a deduplicated list of signals."""
+    if not sigs:
+        return 0.0, "neutral", 0
+    bullish = [s for s in sigs if s["side"] == "long"]
+    bearish = [s for s in sigs if s["side"] == "short"]
+    directional = bullish + bearish
+    if directional:
+        raw_sum = sum(s["conviction_score"] for s in directional)
+        net = round(max(-100.0, min(100.0, raw_sum / math.sqrt(len(directional)))), 1)
+    else:
+        net = 0.0
+    if net >= 18.0:
+        stance = "bullish"
+    elif net <= -18.0:
+        stance = "bearish"
+    elif bullish and bearish:
+        stance = "contested"
+    else:
+        stance = "neutral"
+    return net, stance, len(sigs)
 
 
 def build_quant_radar(
@@ -294,11 +477,12 @@ def build_quant_radar(
     days: int = 30,
     domain: str = "all",
     market: str = "all",
+    signal_layer: str = "all",
     extra_tickers: list[str] | None = None,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
-    """Aggregate event signals per global asset and enrich with live Yahoo Finance prices + 25D sparklines."""
-    signals = collect_quant_signals(db, days=days, domain=domain, limit=250)
+    """Aggregate dual-layer signals per global asset and enrich with live Yahoo Finance prices + 25D sparklines."""
+    signals = collect_quant_signals(db, days=days, domain=domain, limit=300, signal_layer=signal_layer)
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for sig in signals:
@@ -343,40 +527,36 @@ def build_quant_radar(
         hist = histories.get(tk)
         info = _ASSET_BY_TICKER.get(tk)
 
-        # Deduplicate per event_id for cleaner net score aggregation
-        by_event: dict[str, dict[str, Any]] = {}
+        # Deduplicate per (signal_layer, event_id) so deep 3D inference and real-time news pulse remain distinct tracks
+        by_key: dict[tuple[str, str], dict[str, Any]] = {}
         for s in sigs:
-            prev = by_event.get(s["event_id"])
+            dedup_key = (s.get("signal_layer", "deep_inference"), s["event_id"])
+            prev = by_key.get(dedup_key)
             if prev is None or abs(s["conviction_score"]) > abs(prev["conviction_score"]):
-                by_event[s["event_id"]] = s
-        dedup_sigs = list(by_event.values())
+                by_key[dedup_key] = s
+        dedup_sigs = list(by_key.values())
+
+        deep_sigs = [s for s in dedup_sigs if s.get("signal_layer") == "deep_inference"]
+        pulse_sigs = [s for s in dedup_sigs if s.get("signal_layer") == "news_pulse"]
+
+        deep_net_score, deep_stance, deep_count = _aggregate_layer_score(deep_sigs)
+        pulse_net_score, pulse_stance, pulse_count = _aggregate_layer_score(pulse_sigs)
 
         bullish = [s for s in dedup_sigs if s["side"] == "long"]
         bearish = [s for s in dedup_sigs if s["side"] == "short"]
         neutral = [s for s in dedup_sigs if s["side"] == "neutral"]
-        directional = bullish + bearish
-
-        if directional:
-            raw_sum = sum(s["conviction_score"] for s in directional)
-            scaled = raw_sum / math.sqrt(len(directional))
-            net_score = round(max(-100.0, min(100.0, scaled)), 1)
-        else:
-            net_score = 0.0
-
-        if net_score >= 18.0:
-            stance = "bullish"
-        elif net_score <= -18.0:
-            stance = "bearish"
-        elif bullish and bearish:
-            stance = "contested"
-        else:
-            stance = "neutral"
+        net_score, stance, _ = _aggregate_layer_score(dedup_sigs)
 
         avg_prob = (
             round(sum(s["predicted_probability"] for s in dedup_sigs) / len(dedup_sigs), 1)
             if dedup_sigs
             else None
         )
+
+        # Keep up to 3 deep + 3 news pulse signals so both layers are clearly visible on each card
+        top_deep = sorted(deep_sigs, key=lambda x: (x["signal_at"], abs(x["conviction_score"])), reverse=True)[:3]
+        top_pulse = sorted(pulse_sigs, key=lambda x: (x["signal_at"], abs(x["conviction_score"])), reverse=True)[:3]
+        top_mixed = top_deep + top_pulse
 
         assets_out.append(
             {
@@ -395,6 +575,12 @@ def build_quant_radar(
                 "net_score": net_score,
                 "stance": stance,
                 "signal_count": len(dedup_sigs),
+                "deep_signal_count": deep_count,
+                "deep_net_score": deep_net_score,
+                "deep_stance": deep_stance,
+                "pulse_signal_count": pulse_count,
+                "pulse_net_score": pulse_net_score,
+                "pulse_stance": pulse_stance,
                 "bullish_count": len(bullish),
                 "bearish_count": len(bearish),
                 "neutral_count": len(neutral),
@@ -402,6 +588,9 @@ def build_quant_radar(
                 "top_signals": [
                     {
                         "event_id": s["event_id"],
+                        "news_id": s.get("news_id"),
+                        "signal_layer": s.get("signal_layer", "deep_inference"),
+                        "source_name": s.get("source_name") or "",
                         "event_title": s["event_title"],
                         "target": s["target"],
                         "direction": s["direction"],
@@ -411,28 +600,39 @@ def build_quant_radar(
                         "conviction_score": s["conviction_score"],
                         "signal_date": s["signal_date"],
                     }
-                    for s in sorted(dedup_sigs, key=lambda x: (x["signal_at"], abs(x["conviction_score"])), reverse=True)[:4]
+                    for s in top_mixed
                 ],
             }
         )
 
     assets_out.sort(
-        key=lambda a: (1 if a.get("is_custom") else 0, 1 if a["signal_count"] > 0 else 0, abs(a["net_score"]), a["signal_count"]),
+        key=lambda a: (
+            1 if a.get("is_custom") else 0,
+            1 if a["deep_signal_count"] > 0 else 0,
+            1 if a["signal_count"] > 0 else 0,
+            abs(a["net_score"]),
+            a["signal_count"],
+        ),
         reverse=True,
     )
 
     bullish_assets = sum(1 for a in assets_out if a["stance"] == "bullish")
     bearish_assets = sum(1 for a in assets_out if a["stance"] == "bearish")
     contested_assets = sum(1 for a in assets_out if a["stance"] == "contested")
+    deep_total = sum(1 for s in signals if s.get("signal_layer") == "deep_inference")
+    pulse_total = sum(1 for s in signals if s.get("signal_layer") == "news_pulse")
 
     return {
         "as_of": utcnow().isoformat(),
         "days": days,
         "domain": domain,
+        "signal_layer": signal_layer,
         "summary": {
             "tracked_assets": len(assets_out),
             "active_signal_assets": sum(1 for a in assets_out if a["signal_count"] > 0),
             "total_signals": len(signals),
+            "deep_signals_total": deep_total,
+            "pulse_signals_total": pulse_total,
             "bullish_assets": bullish_assets,
             "bearish_assets": bearish_assets,
             "contested_assets": contested_assets,
@@ -485,10 +685,11 @@ def run_quant_backtest(
         domain=req.domain,
         ticker=req.ticker,
         limit=300,
+        signal_layer=req.signal_layer,
     )
 
-    # Filter by probability, depth, direction, and deduplicate (event_id, ticker) by max conviction
-    dedup: dict[tuple[str, str], dict[str, Any]] = {}
+    # Filter by probability, depth, direction, and deduplicate (signal_layer, event_id, ticker) by max conviction
+    dedup: dict[tuple[str, str, str], dict[str, Any]] = {}
     for sig in raw_signals:
         if sig["predicted_probability"] < req.min_probability:
             continue
@@ -498,7 +699,7 @@ def run_quant_backtest(
             continue
         if sig["side"] == "short" and not req.allow_short:
             continue
-        key = (sig["event_id"], sig["ticker"])
+        key = (sig.get("signal_layer", "deep_inference"), sig["event_id"], sig["ticker"])
         prev = dedup.get(key)
         if prev is None or abs(sig["conviction_score"]) > abs(prev["conviction_score"]):
             dedup[key] = sig

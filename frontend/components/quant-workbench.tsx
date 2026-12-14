@@ -256,6 +256,7 @@ export default function QuantWorkbench() {
   const [radarDomain, setRadarDomain] = useState("all");
   const [radarMarket, setRadarMarket] = useState("all");
   const [radarDays, setRadarDays] = useState(30);
+  const [radarLayer, setRadarLayer] = useState<"all" | "deep_inference" | "news_pulse">("all");
   const [radar, setRadar] = useState<QuantRadarResponse | null>(null);
   const [radarLoading, setRadarLoading] = useState(true);
   const [radarError, setRadarError] = useState<string | null>(null);
@@ -309,7 +310,13 @@ export default function QuantWorkbench() {
     setRadarError(null);
     v2Api
       .quantRadar(
-        { days: radarDays, domain: radarDomain, market: radarMarket, extra_tickers: customTickers },
+        {
+          days: radarDays,
+          domain: radarDomain,
+          market: radarMarket,
+          signal_layer: radarLayer,
+          extra_tickers: customTickers,
+        },
         controller.signal,
       )
       .then(setRadar)
@@ -320,7 +327,7 @@ export default function QuantWorkbench() {
         if (!controller.signal.aborted) setRadarLoading(false);
       });
     return () => controller.abort();
-  }, [radarDays, radarDomain, radarMarket, customTickers]);
+  }, [radarDays, radarDomain, radarMarket, radarLayer, customTickers]);
 
   const handleAddCustomTicker = async (rawSymbol: string) => {
     const sym = rawSymbol.trim().toUpperCase();
@@ -837,6 +844,43 @@ export default function QuantWorkbench() {
             )}
           </div>
 
+          {/* Dual-Layer Signal Orbit Switcher: Deep 3D Causal Inference vs Real-Time Zero-LLM News Pulse */}
+          <div
+            className="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3"
+            style={{ background: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: "⚡ 全部双轨信号", count: radar?.summary.total_signals },
+                  { id: "deep_inference", label: "🧠 仅深度 3D 推演", count: radar?.summary.deep_signals_total },
+                  { id: "news_pulse", label: "📰 仅新闻实时快讯（免推演）", count: radar?.summary.pulse_signals_total },
+                ] as const
+              ).map((opt) => {
+                const active = radarLayer === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRadarLayer(opt.id)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium border transition"
+                    style={{
+                      background: active ? "rgba(240,242,246,0.12)" : "var(--bg-surface-inset)",
+                      borderColor: active ? "var(--border-default)" : "var(--border-subtle)",
+                      color: active ? "var(--text-bright)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {opt.label}
+                    {typeof opt.count === "number" ? ` (${opt.count})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+              📰 实时快讯由全球 26 源新闻自动实时驱动（无需 API） · 🧠 深度推演来自 3D 因果链分析
+            </div>
+          </div>
+
           {radarError && <div className="error-banner">{radarError}</div>}
 
           {radar && (
@@ -940,31 +984,109 @@ export default function QuantWorkbench() {
                         <MiniSparkline values={asset.sparkline} positive={sparkUp} />
                       </div>
 
+                      {/* Dual-Track Score Badges: Deep 3D Inference vs Zero-LLM Real-Time News Pulse */}
+                      <div className="grid grid-cols-2 gap-1.5 text-[10.5px] technical">
+                        <div
+                          className="px-2 py-1 rounded-lg border flex items-center justify-between"
+                          style={{
+                            background: (asset.deep_signal_count ?? 0) > 0 ? "rgba(217,199,158,0.08)" : "var(--bg-surface-inset)",
+                            borderColor: (asset.deep_signal_count ?? 0) > 0 ? "rgba(217,199,158,0.3)" : "var(--border-subtle)",
+                          }}
+                        >
+                          <span style={{ color: (asset.deep_signal_count ?? 0) > 0 ? "var(--tone-beacon)" : "var(--text-dim)" }}>
+                            🧠 推演 ({asset.deep_signal_count ?? 0})
+                          </span>
+                          <span
+                            className="font-semibold"
+                            style={{
+                              color:
+                                (asset.deep_net_score ?? 0) > 0
+                                  ? "var(--tone-pos)"
+                                  : (asset.deep_net_score ?? 0) < 0
+                                    ? "var(--tone-neg)"
+                                    : "var(--text-dim)",
+                            }}
+                          >
+                            {(asset.deep_signal_count ?? 0) > 0
+                              ? (asset.deep_net_score ?? 0) > 0
+                                ? `+${asset.deep_net_score}`
+                                : asset.deep_net_score
+                              : "--"}
+                          </span>
+                        </div>
+                        <div
+                          className="px-2 py-1 rounded-lg border flex items-center justify-between"
+                          style={{
+                            background: (asset.pulse_signal_count ?? 0) > 0 ? "rgba(120,178,225,0.08)" : "var(--bg-surface-inset)",
+                            borderColor: (asset.pulse_signal_count ?? 0) > 0 ? "rgba(120,178,225,0.28)" : "var(--border-subtle)",
+                          }}
+                        >
+                          <span style={{ color: (asset.pulse_signal_count ?? 0) > 0 ? "#8bc4f0" : "var(--text-dim)" }}>
+                            📰 快讯 ({asset.pulse_signal_count ?? 0})
+                          </span>
+                          <span
+                            className="font-semibold"
+                            style={{
+                              color:
+                                (asset.pulse_net_score ?? 0) > 0
+                                  ? "var(--tone-pos)"
+                                  : (asset.pulse_net_score ?? 0) < 0
+                                    ? "var(--tone-neg)"
+                                    : "var(--text-dim)",
+                            }}
+                          >
+                            {(asset.pulse_signal_count ?? 0) > 0
+                              ? (asset.pulse_net_score ?? 0) > 0
+                                ? `+${asset.pulse_net_score}`
+                                : asset.pulse_net_score
+                              : "--"}
+                          </span>
+                        </div>
+                      </div>
+
                       {asset.top_signals.length > 0 ? (
                         <div className="space-y-1.5">
-                          {asset.top_signals.slice(0, 2).map((s) => (
-                            <Link
-                              key={`${asset.ticker}-${s.event_id}`}
-                              href={`/predict?eventId=${encodeURIComponent(s.event_id)}`}
-                              className="block text-xs leading-snug hover:underline truncate"
-                              style={{ color: "var(--text-primary)" }}
-                              title={s.event_title}
-                            >
-                              <span
-                                className="mr-1.5 technical"
-                                style={{
-                                  color: s.side === "long" ? "var(--tone-pos)" : s.side === "short" ? "var(--tone-neg)" : "var(--text-dim)",
-                                }}
+                          {asset.top_signals.slice(0, 3).map((s) => {
+                            const isDeep = s.signal_layer !== "news_pulse";
+                            const href =
+                              isDeep || (s.event_id && !s.event_id.startsWith("news:"))
+                                ? `/predict?eventId=${encodeURIComponent(s.event_id)}`
+                                : s.news_id
+                                  ? `/news/${encodeURIComponent(s.news_id)}`
+                                  : "/predict";
+                            return (
+                              <Link
+                                key={`${asset.ticker}-${s.signal_layer ?? "deep"}-${s.event_id}-${s.news_id ?? ""}`}
+                                href={href}
+                                className="block text-xs leading-snug hover:underline truncate"
+                                style={{ color: "var(--text-primary)" }}
+                                title={`${isDeep ? "[深度3D推演]" : `[实时快讯 · ${s.source_name || "新闻"}]`} ${s.event_title}`}
                               >
-                                {s.side === "long" ? "↗" : s.side === "short" ? "↘" : "⇄"} {s.predicted_probability}%
-                              </span>
-                              {s.event_title}
-                            </Link>
-                          ))}
+                                <span
+                                  className="mr-1 px-1 py-0.2 rounded text-[10px]"
+                                  style={{
+                                    background: isDeep ? "rgba(217,199,158,0.14)" : "rgba(120,178,225,0.14)",
+                                    color: isDeep ? "var(--tone-beacon)" : "#8bc4f0",
+                                  }}
+                                >
+                                  {isDeep ? "推演" : "快讯"}
+                                </span>
+                                <span
+                                  className="mr-1.5 technical"
+                                  style={{
+                                    color: s.side === "long" ? "var(--tone-pos)" : s.side === "short" ? "var(--tone-neg)" : "var(--text-dim)",
+                                  }}
+                                >
+                                  {s.side === "long" ? "↗" : s.side === "short" ? "↘" : "⇄"} {s.predicted_probability}%
+                                </span>
+                                {s.event_title}
+                              </Link>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-                          近期暂无直接映射到该标的的已推演事件。
+                          近期暂无直接映射到该标的新闻或推演信号。
                         </div>
                       )}
                     </div>
@@ -977,7 +1099,8 @@ export default function QuantWorkbench() {
                           handleQuickPaperOpen({
                             ticker: asset.ticker,
                             side: defaultSide,
-                            event_id: topEv?.event_id ?? null,
+                            event_id:
+                              topEv?.event_id && !topEv.event_id.startsWith("news:") ? topEv.event_id : null,
                             event_title: topEv?.event_title ?? `${asset.name_zh} 信号跟踪`,
                             predicted_probability: Math.round(asset.avg_probability ?? 65),
                           })
@@ -1016,16 +1139,42 @@ export default function QuantWorkbench() {
               <div className="text-xs font-semibold" style={{ color: "var(--text-bright)" }}>
                 事件驱动策略参数（严格按信号发布后首个真实交易日收盘价入场）
               </div>
-              {btParams.ticker && (
-                <button
-                  type="button"
-                  onClick={() => setBtParams((p) => ({ ...p, ticker: null }))}
-                  className="px-2.5 py-1 rounded-lg border text-[11px] technical transition hover:border-white/30"
-                  style={{ background: "rgba(240,242,246,0.1)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
-                >
-                  当前仅看标的：{btParams.ticker} ✕
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all", label: "⚡ 双轨合并" },
+                    { id: "deep_inference", label: "🧠 仅深度推演" },
+                    { id: "news_pulse", label: "📰 仅新闻实时" },
+                  ] as const
+                ).map((opt) => {
+                  const active = (btParams.signal_layer ?? "all") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBtParams((p) => ({ ...p, signal_layer: opt.id }))}
+                      className="px-2.5 py-1 rounded-lg border text-[11px] transition"
+                      style={{
+                        background: active ? "rgba(240,242,246,0.12)" : "var(--bg-surface-inset)",
+                        borderColor: active ? "var(--border-default)" : "var(--border-subtle)",
+                        color: active ? "var(--text-bright)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+                {btParams.ticker && (
+                  <button
+                    type="button"
+                    onClick={() => setBtParams((p) => ({ ...p, ticker: null }))}
+                    className="px-2.5 py-1 rounded-lg border text-[11px] technical transition hover:border-white/30"
+                    style={{ background: "rgba(240,242,246,0.1)", borderColor: "var(--border-default)", color: "var(--text-bright)" }}
+                  >
+                    当前仅看标的：{btParams.ticker} ✕
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">

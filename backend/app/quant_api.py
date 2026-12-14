@@ -1,7 +1,7 @@
 """Quant Signal Radar, Empirical Calibration, Event-Driven Backtest & Paper Portfolio API routes."""
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -72,10 +72,19 @@ def quant_radar(
     days: int = Query(default=30, ge=7, le=365),
     domain: str = Query(default="all", max_length=40),
     market: str = Query(default="all", max_length=30),
+    signal_layer: Literal["all", "deep_inference", "news_pulse"] = Query(default="all"),
     extra_tickers: str | None = Query(default=None, max_length=240),
 ):
     extras = [t.strip() for t in (extra_tickers or "").split(",") if t.strip()]
-    return build_quant_radar(db, get_settings(), days=days, domain=domain, market=market, extra_tickers=extras)
+    return build_quant_radar(
+        db,
+        get_settings(),
+        days=days,
+        domain=domain,
+        market=market,
+        signal_layer=signal_layer,
+        extra_tickers=extras,
+    )
 
 
 @router.get("/signals")
@@ -84,10 +93,18 @@ def quant_signals(
     days: int = Query(default=30, ge=7, le=365),
     domain: str = Query(default="all", max_length=40),
     ticker: str | None = Query(default=None, max_length=16),
+    signal_layer: Literal["all", "deep_inference", "news_pulse"] = Query(default="all"),
     limit: int = Query(default=80, ge=1, le=250),
 ):
-    items = collect_quant_signals(db, days=days, domain=domain, ticker=ticker, limit=limit)
-    return {"total": len(items), "days": days, "domain": domain, "items": items}
+    items = collect_quant_signals(
+        db,
+        days=days,
+        domain=domain,
+        ticker=ticker,
+        limit=limit,
+        signal_layer=signal_layer,
+    )
+    return {"total": len(items), "days": days, "domain": domain, "signal_layer": signal_layer, "items": items}
 
 
 @router.post("/backtest")

@@ -596,11 +596,21 @@ export const v2Api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  quantRadar: (params: { days?: number; domain?: string; market?: string; extra_tickers?: string[] } = {}, signal?: AbortSignal) => {
+  quantRadar: (
+    params: {
+      days?: number;
+      domain?: string;
+      market?: string;
+      signal_layer?: "all" | "deep_inference" | "news_pulse";
+      extra_tickers?: string[];
+    } = {},
+    signal?: AbortSignal,
+  ) => {
     const sp = new URLSearchParams();
     if (params.days) sp.set("days", String(params.days));
     if (params.domain) sp.set("domain", params.domain);
     if (params.market) sp.set("market", params.market);
+    if (params.signal_layer) sp.set("signal_layer", params.signal_layer);
     if (params.extra_tickers && params.extra_tickers.length > 0) {
       sp.set("extra_tickers", params.extra_tickers.join(","));
     }
@@ -690,6 +700,9 @@ export const v2Api = {
 export interface QuantSignalItem {
   check_id: string;
   event_id: string;
+  news_id?: string | null;
+  signal_layer?: "deep_inference" | "news_pulse";
+  source_name?: string;
   event_title: string;
   domain: string;
   target: string;
@@ -723,12 +736,21 @@ export interface QuantRadarAsset {
   net_score: number;
   stance: "bullish" | "bearish" | "contested" | "neutral";
   signal_count: number;
+  deep_signal_count?: number;
+  deep_net_score?: number;
+  deep_stance?: "bullish" | "bearish" | "contested" | "neutral";
+  pulse_signal_count?: number;
+  pulse_net_score?: number;
+  pulse_stance?: "bullish" | "bearish" | "contested" | "neutral";
   bullish_count: number;
   bearish_count: number;
   neutral_count: number;
   avg_probability: number | null;
   top_signals: Array<{
     event_id: string;
+    news_id?: string | null;
+    signal_layer?: "deep_inference" | "news_pulse";
+    source_name?: string;
     event_title: string;
     target: string;
     direction: string;
@@ -744,10 +766,13 @@ export interface QuantRadarResponse {
   as_of: string;
   days: number;
   domain: string;
+  signal_layer?: "all" | "deep_inference" | "news_pulse";
   summary: {
     tracked_assets: number;
     active_signal_assets: number;
     total_signals: number;
+    deep_signals_total?: number;
+    pulse_signals_total?: number;
     bullish_assets: number;
     bearish_assets: number;
     contested_assets: number;
@@ -764,6 +789,7 @@ export interface QuantBacktestParams {
   allow_short: boolean;
   fee_bps: number;
   ticker?: string | null;
+  signal_layer?: "all" | "deep_inference" | "news_pulse";
 }
 
 export interface QuantTradeRow extends QuantSignalItem {
