@@ -27,7 +27,6 @@ from app.services.quant_engine import (
     fetch_yahoo_history,
     run_quant_backtest,
 )
-from app.services.team_auth import require_team_if_configured
 
 router = APIRouter(prefix="/quant", tags=["quant"])
 DB = Annotated[Session, Depends(get_db)]
@@ -115,17 +114,17 @@ def get_paper_positions(
 
 @router.post("/paper-positions")
 def create_paper_position(request: Request, db: DB, body: OpenPaperPositionRequest):
-    require_team_if_configured(request, get_settings())
+    check_rate_limit(request, "paper_write", max_requests=20, window_seconds=60)
     return open_paper_position(db, body, get_settings())
 
 
 @router.post("/paper-positions/{position_id}/close")
 def close_position(position_id: UUID, request: Request, db: DB):
-    require_team_if_configured(request, get_settings())
+    check_rate_limit(request, "paper_write", max_requests=20, window_seconds=60)
     return close_paper_position(db, position_id, get_settings())
 
 
 @router.delete("/paper-positions/{position_id}")
 def remove_position(position_id: UUID, request: Request, db: DB):
-    require_team_if_configured(request, get_settings())
+    check_rate_limit(request, "paper_write", max_requests=20, window_seconds=60)
     return delete_paper_position(db, position_id)

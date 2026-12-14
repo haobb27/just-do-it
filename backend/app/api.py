@@ -116,7 +116,6 @@ from app.services.team_auth import (
     TeamKeyChangePayload,
     TeamKeyPayload,
     change_team_key,
-    require_team_if_configured,
     setup_team_key,
     team_status,
     verify_team_key,
@@ -255,7 +254,6 @@ def source_fetch_history(source_id: UUID, db: DB, limit: int = Query(10, ge=1, l
 @router.post("/ingestions", response_model=IngestionResponse)
 def ingest(request: Request, body: IngestionRequest, db: DB):
     settings = get_settings()
-    require_team_if_configured(request, settings)
     check_rate_limit(request, "ingestions", max_requests=4, window_seconds=60)
     results = [ingest_source(db, source, settings) for source in select_sources(db, body.source_ids)]
     return IngestionResponse(results=results, inserted=sum(result.inserted for result in results))
@@ -540,17 +538,15 @@ def auto_pipeline_status():
 @router.post("/pipeline/auto/run")
 def auto_pipeline_run_now(request: Request, db: DB):
     base = get_settings()
-    require_team_if_configured(request, base)
-    check_rate_limit(request, "pipeline_run", max_requests=2, window_seconds=60)
+    check_rate_limit(request, "pipeline_run", max_requests=3, window_seconds=60)
     settings, _ = resolve_request_llm_settings(base, request)
     return run_auto_pipeline_once(db, settings, translate_limit=20)
 
 
 @router.post("/pipeline/auto/toggle")
 def auto_pipeline_toggle(request: Request, enabled: bool = Query(...)):
-    settings = get_settings()
-    require_team_if_configured(request, settings)
-    return set_auto_pipeline_enabled(enabled, settings)
+    check_rate_limit(request, "pipeline_toggle", max_requests=10, window_seconds=60)
+    return set_auto_pipeline_enabled(enabled, get_settings())
 
 
 @router.post("/predict/synthesize")
@@ -1092,7 +1088,6 @@ def demo(request: Request, db: DB):
     settings = get_settings()
     if os.environ.get("FUTURELENS_PUBLIC_OPEN") == "1" or not settings.allow_demo:
         raise AppError("DEMO_DISABLED", "公网环境下未开放写入演示资料。", 403)
-    require_team_if_configured(request, settings)
     event = seed_demo(db)
     return DemoResponse(
         news_id=event.news_item_id, event_id=event.id, message="已加载自编演示资料：非实时资讯、非模型输出。"

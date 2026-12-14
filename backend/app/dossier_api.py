@@ -103,7 +103,7 @@ def get_dossiers(
 
 @router.post("/dossiers/auto-cluster")
 def auto_cluster(request: Request, db: DB, body: AutoClusterRequest | None = None):
-    require_team_if_configured(request, get_settings())
+    check_rate_limit(request, "dossier_cluster", max_requests=6, window_seconds=60)
     req = body or AutoClusterRequest()
     return auto_cluster_dossiers(
         db,
@@ -169,7 +169,7 @@ def dossier_m1_evidence(dossier_id: UUID, db: DB):
 
 @router.post("/dossiers/scan")
 def scan_dossiers(request: Request, db: DB):
-    require_team_if_configured(request, get_settings())
+    check_rate_limit(request, "dossier_cluster", max_requests=6, window_seconds=60)
     return scan(db)
 
 
